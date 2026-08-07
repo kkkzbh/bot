@@ -1,4 +1,4 @@
-import crypto, { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
@@ -87,15 +87,10 @@ const ACADEMIC_ORIGIN_ALIASES = ['https://zhjw.hbu.cn', 'https://zhjw.hbu.edu.cn
 const CAS_ORIGIN = 'https://cas.hbu.edu.cn';
 const CAS_SERVICE = 'https://zhjw.hbu.cn/login';
 const CAS_RESEND_DELAY_MS = 120_000;
-const RSA_MODULUS_HEX = '00b5eeb166e069920e80bebd1fea4829d3d1f3216f2aabe79b6c47a3c18dcee5fd22c2e7ac519cab59198ece036dcf289ea8201e2a0b9ded307f8fb704136eaeb670286f5ad44e691005ba9ea5af04ada5367cd724b5a26fdb5120cc95b6431604bd219c6b7d83a6f8f24b43918ea988a76f93c333aa5a20991493d4eb1117e7b1';
-const CAS_PUBLIC_KEY = crypto.createPublicKey({
-  key: {
-    kty: 'RSA',
-    n: bigintBytes(RSA_MODULUS_HEX).toString('base64url'),
-    e: bigintBytes('010001').toString('base64url'),
-  },
-  format: 'jwk',
-});
+const CAS_RSA_MODULUS_HEX = '00b5eeb166e069920e80bebd1fea4829d3d1f3216f2aabe79b6c47a3c18dcee5fd22c2e7ac519cab59198ece036dcf289ea8201e2a0b9ded307f8fb704136eaeb670286f5ad44e691005ba9ea5af04ada5367cd724b5a26fdb5120cc95b6431604bd219c6b7d83a6f8f24b43918ea988a76f93c333aa5a20991493d4eb1117e7b1';
+const CAS_RSA_MODULUS = BigInt(`0x${CAS_RSA_MODULUS_HEX}`);
+const CAS_RSA_EXPONENT = 0x10001n;
+const CAS_RSA_CHUNK_SIZE = 2 * (Math.ceil(CAS_RSA_MODULUS_HEX.replace(/^00+/, '').length / 4) - 1);
 
 export class HbuJwLoginError extends Error {
   readonly code: string;
@@ -195,9 +190,11 @@ export class HbuJwHttpClient {
     password: string,
     existingCasSession?: HbuJwCasSession,
   ): Promise<HbuJwLoginStartResult> {
+    const normalizedUsername = username.replace(/\s+/g, '');
+    const normalizedPassword = password.replace(/\s+/g, '');
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       try {
-        return await this.beginLoginOnce(username, password, existingCasSession);
+        return await this.beginLoginOnce(normalizedUsername, normalizedPassword, existingCasSession);
       } catch (error) {
         const failure = normalizeJwLoginFailure(error);
         if (attempt === 1 && failure.retryable) continue;
@@ -323,12 +320,12 @@ export class HbuJwHttpClient {
   ): Promise<any> {
     const form = new URLSearchParams({
       username,
-      password,
+      password: encryptCasPassword(password),
       service: CAS_SERVICE,
       loginType: '',
     });
     if (captcha) {
-      form.set('uid', captcha.uid);
+      form.set('id', captcha.uid);
       form.set('code', captcha.answer);
     }
     const response = await this.requestCas('/lyuapServer/v1/tickets', casJar, {
@@ -1476,15 +1473,78 @@ function casLoginUrl(): string {
 }
 
 function encryptCasToken(): string {
-  return crypto.publicEncrypt(
-    { key: CAS_PUBLIC_KEY, padding: crypto.constants.RSA_PKCS1_PADDING },
-    Buffer.from(`lyasp${Date.now()}`, 'utf8'),
-  ).toString('hex');
+  return encryptCasValue(`lyasp${Date.now()}`);
 }
 
-function bigintBytes(hex: string): Buffer {
-  const normalized = hex.replace(/^00+/, '');
-  return Buffer.from(normalized.length % 2 === 0 ? normalized : `0${normalized}`, 'hex');
+function encryptCasPassword(password: string): string {
+  return encryptCasValue(password.replace(/\s+/g, ''));
+}
+
+function encryptCasValue(value: string): string {
+  // The HBU CAS browser bundle defines this raw, little-endian RSA wire format.
+  const codeUnits = Array.from({ length: value.length }, (_, index) => value.charCodeAt(index));
+  while (codeUnits.length % CAS_RSA_CHUNK_SIZE !== 0) codeUnits.push(0);
+
+  const blocks: string[] = [];
+  for (let offset = 0; offset < codeUnits.length; offset += CAS_RSA_CHUNK_SIZE) {
+    const digits: number[] = [];
+    for (let index = 0; index < CAS_RSA_CHUNK_SIZE; index += 2) {
+      digits.push(codeUnits[offset + index]! + (codeUnits[offset + index + 1]! << 8));
+    }
+    const ciphertext = encryptCasBlock(digits).toString(16);
+    blocks.push(ciphertext.padStart(Math.ceil(ciphertext.length / 4) * 4, '0'));
+  }
+  return blocks.join(' ');
+}
+
+function encryptCasBlock(digits: number[]): bigint {
+  let result = 1n;
+  let base = casDigitsToBigInt(legacyMultiplyCasDigits([1], digits)) % CAS_RSA_MODULUS;
+  let exponent = CAS_RSA_EXPONENT;
+  let needsLegacySquare = true;
+  while (exponent > 0n) {
+    if ((exponent & 1n) === 1n) result = (result * base) % CAS_RSA_MODULUS;
+    exponent >>= 1n;
+    if (exponent === 0n) break;
+    if (needsLegacySquare) {
+      base = casDigitsToBigInt(legacyMultiplyCasDigits(digits, digits)) % CAS_RSA_MODULUS;
+      needsLegacySquare = false;
+    } else {
+      base = (base * base) % CAS_RSA_MODULUS;
+    }
+  }
+  return result;
+}
+
+function legacyMultiplyCasDigits(left: number[], right: number[]): number[] {
+  const leftHigh = casHighDigitIndex(left);
+  const rightHigh = casHighDigitIndex(right);
+  const result = Array<number>(leftHigh + rightHigh + 2).fill(0);
+  for (let rightIndex = 0; rightIndex <= rightHigh; rightIndex += 1) {
+    let carry = 0;
+    let resultIndex = rightIndex;
+    for (let leftIndex = 0; leftIndex <= leftHigh; leftIndex += 1, resultIndex += 1) {
+      const value = result[resultIndex]! + left[leftIndex]! * right[rightIndex]! + carry;
+      result[resultIndex] = value & 0xffff;
+      carry = value >>> 16;
+    }
+    result[rightIndex + leftHigh + 1] = carry;
+  }
+  return result;
+}
+
+function casHighDigitIndex(digits: number[]): number {
+  let index = digits.length - 1;
+  while (index > 0 && digits[index] === 0) index -= 1;
+  return index;
+}
+
+function casDigitsToBigInt(digits: number[]): bigint {
+  let value = 0n;
+  for (let index = 0; index < digits.length; index += 1) {
+    value += BigInt(digits[index]!) << (16n * BigInt(index));
+  }
+  return value;
 }
 
 function parseCasJson(response: { text: string }, label: string): any {

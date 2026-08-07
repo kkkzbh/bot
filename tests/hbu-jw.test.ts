@@ -3366,9 +3366,15 @@ describe('hbu-jw http client', () => {
         ticketRequests += 1;
         const form = new URLSearchParams(body);
         expect(form.get('username')).toBe('20231202052');
-        expect(form.get('password')).toBe('secret-password');
+        expect(form.get('password')).toBe(
+          'b2f1de6daf4adc8f186d84319cee30a1e34959ea911931e472af646f8dbf9c8b719040fde549ec52d9ef6e2f15b4a47f'
+          + 'ea96c6a2a39516ed298bb525cd3bab9ac6393900ca912fae26185ecd462a69093b46c265a119db2bd3b9b77eb06d62f800'
+          + 'fb05af78b37fc4a8a45da5c98de89b2c22b898c804219ead1cb0e15060bc90',
+        );
+        expect(form.get('loginType')).toBe('');
         if (ticketRequests === 1) {
-          expect(form.get('uid')).toBe('captcha-uid');
+          expect(form.get('id')).toBe('captcha-uid');
+          expect(form.has('uid')).toBe(false);
           expect(form.get('code')).toBe('14');
           return respond(200, JSON.stringify({
             meta: { success: true },
@@ -3379,7 +3385,9 @@ describe('hbu-jw http client', () => {
             },
           }));
         }
+        expect(form.has('id')).toBe(false);
         expect(form.has('uid')).toBe(false);
+        expect(form.has('code')).toBe(false);
         return respond(201, JSON.stringify({ ticket: 'ST-academic-ticket', tgt: 'TGT-persisted' }));
       }
       if (target.pathname === '/lyuapServer/login/mobile/generateCode') {
@@ -3412,10 +3420,11 @@ describe('hbu-jw http client', () => {
       webVpnBroker: { url: 'http://127.0.0.1:8789', token, fetchImpl: brokerFetch as never },
     });
 
-    const started = await client.beginLogin('20231202052', 'secret-password');
+    const started = await client.beginLogin(' 2023 1202052 ', ' secret-password\t');
     expect(started).toMatchObject({ kind: 'awaiting_sms', maskedPhone: '139****9000' });
     if (started.kind !== 'awaiting_sms') throw new Error('expected CAS SMS challenge');
-    const completed = await client.completeSmsLogin(started.challenge, 'secret-password', '123456');
+    expect(started.challenge.username).toBe('20231202052');
+    const completed = await client.completeSmsLogin(started.challenge, '\tsecret-password ', '123456');
 
     expect(completed).toMatchObject({
       kind: 'authenticated',
@@ -3424,6 +3433,44 @@ describe('hbu-jw http client', () => {
     });
     expect(requests.find((request) => request.path.endsWith('/generateCode'))?.cookies)
       .toContainEqual({ name: 'CASSESSION', value: 'cas-one' });
+  });
+
+  it('matches the CAS legacy RSA wire format for Unicode passwords', async () => {
+    const token = Buffer.alloc(32, 12);
+    let encryptedPassword = '';
+    const brokerFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith('/v1/captcha/solve')) {
+        return Response.json({ ok: true, result: { answer: 7 } });
+      }
+      const request = JSON.parse(String(init?.body)) as { targetUrl: string; bodyBase64?: string };
+      const target = new URL(request.targetUrl);
+      const respond = (status: number, value: string) => Response.json({
+        ok: true,
+        status,
+        headers: { 'content-type': 'application/json; charset=UTF-8' },
+        setCookies: [],
+        bodyBase64: Buffer.from(value).toString('base64'),
+      });
+      if (target.pathname === '/lyuapServer/kaptcha') {
+        return respond(200, JSON.stringify({ uid: 'captcha-unicode', content: 'data:image/png;base64,AA==' }));
+      }
+      if (target.pathname === '/lyuapServer/v1/tickets') {
+        const form = new URLSearchParams(Buffer.from(request.bodyBase64 ?? '', 'base64').toString());
+        encryptedPassword = form.get('password') ?? '';
+        return respond(200, JSON.stringify({ meta: { success: true }, data: { code: 'CODEFALSE' } }));
+      }
+      return respond(404, '{}');
+    });
+    const client = new HbuJwHttpClient({
+      webVpnBroker: { url: 'http://127.0.0.1:8789', token, fetchImpl: brokerFetch as never },
+    });
+
+    await expect(client.beginLogin('20231202052', ' 密码\t')).rejects.toMatchObject({ code: 'cas_codefalse' });
+    expect(encryptedPassword).toBe(
+      'b547362bdc320a9f42cd960f6a8dd4b1b32a1c1cdf77b682e15c2008580dc076cbecc2bb29187ff8eb74f31ef80894aa'
+      + 'afa2521ef95c8a27dac57c0799fb58de649e1df5eef5e98c0aeb6fa4a4ec5e853ce2cbae6231ebaa44568d8933a0df51'
+      + 'e777b538b013149082288ba7c00f478ccca828306f9196fc2590518d6b7ff0a2',
+    );
   });
 
   it('loads all passing scores from the dynamic callback endpoint', async () => {
