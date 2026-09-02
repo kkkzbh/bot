@@ -3416,7 +3416,7 @@ describe('hbu-jw http client', () => {
             data: {
               code: 'TWOVERIFY',
               uid: 'two-verify-uid',
-              content: { phone: '13900139000', twoVerifyType: 'REMOTE_LOGIN', isCommonIP: false },
+              data: JSON.stringify({ phone: '13900139000', twoVerifyType: 'REMOTE_LOGIN', isCommonIP: false }),
             },
           }));
         }

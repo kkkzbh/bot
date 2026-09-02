@@ -1634,7 +1634,18 @@ function parseCasTicket(text: string, contentType: string): string | null {
 }
 
 function parseTwoVerify(data: any): HbuJwCasChallenge['verification'] {
-  const content = data?.content;
+  const serializedContent = data?.data;
+  let content: any;
+  try {
+    content = typeof serializedContent === 'string' ? JSON.parse(serializedContent) : null;
+  } catch (error) {
+    throw new HbuJwLoginError('统一认证二次验证响应结构发生变化。', {
+      code: 'cas_two_verify_changed',
+      diagnostic: 'TWOVERIFY response data is not valid JSON',
+      category: 'protocol',
+      cause: error,
+    });
+  }
   const uid = String(data?.uid ?? '');
   const phone = String(content?.phone ?? '');
   const twoVerifyType = String(content?.twoVerifyType ?? '');
@@ -1659,7 +1670,7 @@ function validateCasChallenge(value: HbuJwCasChallenge): void {
     throw new Error('HBU CAS SMS challenge is invalid');
   }
   CasCookieJar.from(value.casSession);
-  parseTwoVerify({ uid: value.verification.uid, content: value.verification });
+  parseTwoVerify({ uid: value.verification.uid, data: JSON.stringify(value.verification) });
 }
 
 function maskCasPhone(value: string): string {
