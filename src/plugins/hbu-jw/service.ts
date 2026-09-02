@@ -23,7 +23,7 @@ import {
   type HbuJwKek,
 } from './crypto.js';
 import { HbuJwStore } from './store.js';
-import { HbuJwSharedSessionCoordinator } from './shared-session.js';
+import { HbuJwCasPool } from './cas-pool.js';
 import {
   HBU_JW_SERVICE_ID,
   HbuJwUserError,
@@ -40,11 +40,8 @@ export interface HbuJwRuntimeConfig {
   bindPagePath: string;
   publicBaseUrl: string;
   bindTokenTtlMs: number;
+  casSessionTtlMs?: number;
   autoReloginEnabled: boolean;
-  sharedCasIdentity?: {
-    ownerKey: string;
-    studentId: string;
-  };
 }
 
 export interface StartBindingResult {
@@ -97,26 +94,24 @@ export class HbuJwService {
     private readonly kek: HbuJwKek,
     private readonly config: HbuJwRuntimeConfig,
     private readonly now: () => number = () => Date.now(),
-    private readonly sharedSession = new HbuJwSharedSessionCoordinator(),
+    private readonly casPool = new HbuJwCasPool(),
   ) {}
 
-  runExclusive<T>(operation: () => Promise<T>): Promise<T> {
-    return this.sharedSession.runExclusive(operation);
-  }
-
   async startBinding(identity: OwnerIdentity): Promise<StartBindingResult> {
-    const now = this.now();
-    await this.store.cleanupExpiredChallenges(now);
-    await this.store.cancelActiveChallenges(identity.ownerKey, now);
-    const token = createRandomToken();
-    const tokenHash = sha256Hex(token);
-    const expiresAt = now + this.config.bindTokenTtlMs;
-    await this.store.createChallenge(identity, tokenHash, expiresAt, now);
-    await this.audit(identity.ownerKey, 'bind_started', 'ok');
-    return {
-      link: `${this.config.publicBaseUrl}${this.config.bindPagePath}?token=${encodeURIComponent(token)}`,
-      expiresAt,
-    };
+    return this.casPool.runExclusive(identity.ownerKey, async () => {
+      const now = this.now();
+      await this.store.cleanupExpiredChallenges(now);
+      await this.store.cancelActiveChallenges(identity.ownerKey, now);
+      const token = createRandomToken();
+      const tokenHash = sha256Hex(token);
+      const expiresAt = now + this.config.bindTokenTtlMs;
+      await this.store.createChallenge(identity, tokenHash, expiresAt, now);
+      await this.audit(identity.ownerKey, 'bind_started', 'ok');
+      return {
+        link: `${this.config.publicBaseUrl}${this.config.bindPagePath}?token=${encodeURIComponent(token)}`,
+        expiresAt,
+      };
+    });
   }
 
   async resolveBindPageChallenge(token: string): Promise<BindPageChallenge> {
@@ -166,6 +161,16 @@ export class HbuJwService {
     persistCredentialConsent: boolean;
   }): Promise<SubmitCredentialsResult> {
     const challenge = await this.requireUsableChallenge(args.token);
+    return this.casPool.runExclusive(challenge.ownerKey, () => this.submitCredentialsUnlocked(args));
+  }
+
+  private async submitCredentialsUnlocked(args: {
+    token: string;
+    username: string;
+    password: string;
+    persistCredentialConsent: boolean;
+  }): Promise<SubmitCredentialsResult> {
+    const challenge = await this.requireUsableChallenge(args.token);
     if (challenge.status === 'login_succeeded') {
       return this.completedSubmitResult(challenge);
     }
@@ -204,7 +209,7 @@ export class HbuJwService {
         pendingCredentialAad(claimedChallenge),
         this.kek,
       );
-      const login = await this.loginForIdentity(claimedChallenge.ownerKey, username, args.password);
+      const login = await this.loginForIdentity(username, args.password);
       if (login.kind === 'awaiting_sms') {
         const encryptedChallenge = encryptEnvelopeJson(
           login.challenge,
@@ -214,6 +219,7 @@ export class HbuJwService {
         const waiting = await this.store.setChallengeAwaitingSms(claimedChallenge.id, loginAttemptId, {
           pendingCasChallengeCipher: encryptedChallenge.cipherText,
           pendingCasChallengeMeta: encryptedChallenge.meta,
+          pendingCasAuthenticatedAt: null,
           pendingCredentialCipher: credential.cipherText,
           pendingCredentialMeta: credential.meta,
           maskedPhone: login.maskedPhone,
@@ -241,50 +247,60 @@ export class HbuJwService {
 
   async submitSmsCode(token: string, code: string): Promise<SubmitCredentialsResult> {
     const challenge = await this.requireUsableChallenge(token);
-    if (challenge.status === 'login_succeeded') return this.completedSubmitResult(challenge);
-    if (challenge.status !== 'awaiting_sms') throw new HbuJwUserError('当前绑定流程没有等待短信验证码。');
-    return this.completeSmsChallenge(challenge, code);
+    return this.casPool.runExclusive(challenge.ownerKey, async () => {
+      const current = await this.requireUsableChallenge(token);
+      if (current.status === 'login_succeeded') return this.completedSubmitResult(current);
+      if (current.status !== 'awaiting_sms') throw new HbuJwUserError('当前绑定流程没有等待短信验证码。');
+      return this.completeSmsChallenge(current, code);
+    });
   }
 
-  async submitWebVpnCode(identity: OwnerIdentity, code: string): Promise<void> {
+  async submitSmsCodeForIdentity(identity: OwnerIdentity, code: string): Promise<SubmitCredentialsResult> {
     const normalizedCode = code.trim();
     if (!/^\d{6}$/.test(normalizedCode)) {
       throw new HbuJwUserError('请发送完整命令：教务验证码 <6位数字>。');
     }
-    const credential = await this.store.getActiveCredential(identity.ownerKey);
-    if (!credential) throw new HbuJwUserError('请先发送“教务绑定”并完成账号绑定。');
-    let payload: HbuJwCredentialPayload;
-    try {
-      payload = decryptEnvelopeJson<HbuJwCredentialPayload>(
-        credential.credentialCipher,
-        credential.credentialMeta,
-        credentialAad(identity.ownerKey, HBU_JW_SERVICE_ID, credential.id),
-        this.kek,
-      );
-    } catch {
-      throw new HbuJwUserError('教务账号凭据无法读取，需要重新绑定。');
-    }
-    await this.jwClient.submitWebVpnCode(payload.username, normalizedCode);
+    return this.casPool.runExclusive(identity.ownerKey, async () => {
+      const now = this.now();
+      await this.store.cleanupExpiredChallenges(now);
+      const waiting = (await this.store.findActiveChallenges(identity.ownerKey))
+        .filter((challenge) => challenge.status === 'awaiting_sms');
+      if (waiting.length === 0) {
+        throw new HbuJwUserError('当前没有等待中的统一认证短信验证码，请重新发起教务绑定或查询。');
+      }
+      if (waiting.length !== 1) {
+        throw new HbuJwUserError('当前存在多个统一认证验证码事务，请重新发起教务绑定或查询。');
+      }
+      const [challenge] = waiting;
+      if (challenge.channelId !== identity.channelId) {
+        throw new HbuJwUserError('请回到发起教务操作的原群聊发送验证码。');
+      }
+      const result = await this.completeSmsChallenge(challenge, normalizedCode);
+      await this.audit(identity.ownerKey, 'cas_sms_command_submitted', 'ok');
+      return result;
+    });
   }
 
   async getSmsAutomationTokens(ownerKey: string): Promise<SmsAutomationTokens> {
-    return {
+    return this.casPool.runExclusive(ownerKey, async () => ({
       ios: await this.getOrCreateSmsDeviceToken(ownerKey, 'ios'),
       android: await this.getOrCreateSmsDeviceToken(ownerKey, 'android'),
-    };
+    }));
   }
 
   async ingestSmsMessage(deviceToken: string, message: string): Promise<void> {
     if (!/^[A-Za-z0-9_-]{43}$/.test(deviceToken)) throw new HbuJwUserError('短信自动转发 Token 无效。');
     const device = await this.store.findSmsDeviceByTokenHash(sha256Hex(deviceToken));
     if (!device) throw new HbuJwUserError('短信自动转发 Token 无效。');
-    const codes = [...message.matchAll(/(?<!\d)\d{6}(?!\d)/g)].map((match) => match[0]);
-    const uniqueCodes = [...new Set(codes)];
-    if (uniqueCodes.length !== 1) throw new HbuJwUserError('短信中没有唯一的六位验证码。');
-    const waiting = (await this.store.findActiveChallenges(device.ownerKey))
-      .filter((challenge) => challenge.status === 'awaiting_sms');
-    if (waiting.length !== 1) throw new HbuJwUserError('当前没有唯一的教务验证码事务。');
-    await this.completeSmsChallenge(waiting[0]!, uniqueCodes[0]!);
+    await this.casPool.runExclusive(device.ownerKey, async () => {
+      const codes = [...message.matchAll(/(?<!\d)\d{6}(?!\d)/g)].map((match) => match[0]);
+      const uniqueCodes = [...new Set(codes)];
+      if (uniqueCodes.length !== 1) throw new HbuJwUserError('短信中没有唯一的六位验证码。');
+      const waiting = (await this.store.findActiveChallenges(device.ownerKey))
+        .filter((challenge) => challenge.status === 'awaiting_sms');
+      if (waiting.length !== 1) throw new HbuJwUserError('当前没有唯一的教务验证码事务。');
+      await this.completeSmsChallenge(waiting[0]!, uniqueCodes[0]!);
+    });
   }
 
   private async completeSmsChallenge(challenge: HbuJwBindChallenge, code: string): Promise<SubmitCredentialsResult> {
@@ -337,23 +353,26 @@ export class HbuJwService {
 
   async resendSmsCode(token: string): Promise<number> {
     const challenge = await this.requireUsableChallenge(token);
-    if (challenge.status !== 'awaiting_sms') throw new HbuJwUserError('当前绑定流程没有等待短信验证码。');
-    const now = this.now();
-    if ((challenge.resendAvailableAt ?? 0) > now) {
-      throw new HbuJwUserError('验证码发送间隔尚未结束，请稍后重试。');
-    }
-    const casChallenge = this.decryptPendingCasChallenge(challenge);
-    const resendAvailableAt = await this.jwClient.resendSmsCode(casChallenge);
-    const encryptedChallenge = encryptEnvelopeJson(casChallenge, pendingCasChallengeAad(challenge), this.kek);
-    await this.store.updateChallenge(challenge.id, {
-      pendingCasChallengeCipher: encryptedChallenge.cipherText,
-      pendingCasChallengeMeta: encryptedChallenge.meta,
-      resendAvailableAt,
-      errorMessage: null,
-      updatedAt: now,
+    return this.casPool.runExclusive(challenge.ownerKey, async () => {
+      const current = await this.requireUsableChallenge(token);
+      if (current.status !== 'awaiting_sms') throw new HbuJwUserError('当前绑定流程没有等待短信验证码。');
+      const now = this.now();
+      if ((current.resendAvailableAt ?? 0) > now) {
+        throw new HbuJwUserError('验证码发送间隔尚未结束，请稍后重试。');
+      }
+      const casChallenge = this.decryptPendingCasChallenge(current);
+      const resendAvailableAt = await this.jwClient.resendSmsCode(casChallenge);
+      const encryptedChallenge = encryptEnvelopeJson(casChallenge, pendingCasChallengeAad(current), this.kek);
+      await this.store.updateChallenge(current.id, {
+        pendingCasChallengeCipher: encryptedChallenge.cipherText,
+        pendingCasChallengeMeta: encryptedChallenge.meta,
+        resendAvailableAt,
+        errorMessage: null,
+        updatedAt: now,
+      });
+      await this.audit(current.ownerKey, 'cas_sms_resent', 'ok');
+      return resendAvailableAt;
     });
-    await this.audit(challenge.ownerKey, 'cas_sms_resent', 'ok');
-    return resendAvailableAt;
   }
 
   private async completeBindingLogin(
@@ -364,6 +383,7 @@ export class HbuJwService {
     source: 'login_pending' | 'awaiting_sms',
   ): Promise<SubmitCredentialsResult> {
     const now = this.now();
+    const casAuthenticatedAt = login.casAuthenticatedAt ?? now;
     const confirmCode = createConfirmCode();
     const pendingConfirmCode = encryptEnvelopeJson(
       { confirmCode } satisfies PendingConfirmCodePayload,
@@ -379,6 +399,7 @@ export class HbuJwService {
       pendingCasSessionCipher: login.casSession
         ? encryptSelfContainedJson(login.casSession, casSessionAad(challenge.ownerKey), this.kek)
         : null,
+      pendingCasAuthenticatedAt: casAuthenticatedAt,
       pendingCasChallengeCipher: null,
       pendingCasChallengeMeta: null,
       pendingCredentialCipher: credential.cipherText,
@@ -401,12 +422,21 @@ export class HbuJwService {
     credentialPayload: HbuJwCredentialPayload,
   ): Promise<void> {
     const now = this.now();
+    const casAuthenticatedAt = login.casAuthenticatedAt ?? now;
     const identity = challengeIdentity(challenge);
     const cookieJarCipher = encryptSelfContainedJson(login.cookieJar, cookieAad(challenge.ownerKey), this.kek);
     const casSessionCipher = login.casSession
       ? encryptSelfContainedJson(login.casSession, casSessionAad(challenge.ownerKey), this.kek)
       : null;
-    await this.store.replaceSession(identity, cookieJarCipher, 'active', now, casSessionCipher);
+    await this.store.replaceSession(
+      identity,
+      cookieJarCipher,
+      'active',
+      now,
+      casSessionCipher,
+      login.casSession ? casAuthenticatedAt : null,
+      login.casSession ? casAuthenticatedAt + this.casSessionTtlMs() : null,
+    );
     const credential = await this.store.getActiveCredential(challenge.ownerKey);
     if (!credential || credentialPayload.username.length === 0) {
       throw new Error('hbu-jw reauthentication challenge is missing its credential.');
@@ -452,84 +482,101 @@ export class HbuJwService {
   }
 
   async confirmBinding(identity: OwnerIdentity, confirmCode: string): Promise<void> {
-    const now = this.now();
-    await this.store.cleanupExpiredChallenges(now);
-    const challenge = await this.store.findLoginSucceededChallenge(identity.ownerKey);
-    if (!challenge) {
-      throw new HbuJwUserError('没有待确认的教务绑定流程。');
-    }
-    if (challenge.expiresAt <= now) {
-      await this.store.clearChallengeSecrets(challenge.id, 'expired', now);
-      throw new HbuJwUserError('教务绑定确认码已过期，请重新发送“教务绑定”。');
-    }
-    if (challenge.channelId !== identity.channelId) {
-      throw new HbuJwUserError('请回到发起绑定的原群聊发送确认码。');
-    }
-    if (!challenge.confirmCodeHash || !constantTimeEqualHex(challenge.confirmCodeHash, hashConfirmCode(challenge, confirmCode.trim()))) {
-      throw new HbuJwUserError('教务确认码不正确。');
-    }
-    if (!challenge.pendingCookieJarCipher || !challenge.pendingCredentialCipher || !challenge.pendingCredentialMeta) {
-      throw new Error('hbu-jw login_succeeded challenge is missing pending encrypted state.');
-    }
+    await this.casPool.runExclusive(identity.ownerKey, async () => {
+      const now = this.now();
+      await this.store.cleanupExpiredChallenges(now);
+      const challenge = await this.store.findLoginSucceededChallenge(identity.ownerKey);
+      if (!challenge) {
+        throw new HbuJwUserError('没有待确认的教务绑定流程。');
+      }
+      if (challenge.expiresAt <= now) {
+        await this.store.clearChallengeSecrets(challenge.id, 'expired', now);
+        throw new HbuJwUserError('教务绑定确认码已过期，请重新发送“教务绑定”。');
+      }
+      if (challenge.channelId !== identity.channelId) {
+        throw new HbuJwUserError('请回到发起绑定的原群聊发送确认码。');
+      }
+      if (!challenge.confirmCodeHash || !constantTimeEqualHex(challenge.confirmCodeHash, hashConfirmCode(challenge, confirmCode.trim()))) {
+        throw new HbuJwUserError('教务确认码不正确。');
+      }
+      if (!challenge.pendingCookieJarCipher || !challenge.pendingCredentialCipher || !challenge.pendingCredentialMeta) {
+        throw new Error('hbu-jw login_succeeded challenge is missing pending encrypted state.');
+      }
 
-    const credentialPayload = decryptEnvelopeJson<HbuJwCredentialPayload>(
-      challenge.pendingCredentialCipher,
-      challenge.pendingCredentialMeta,
-      pendingCredentialAad(challenge),
-      this.kek,
-    );
-    const credentialRow = await this.store.upsertCredentialPlaceholder(identity, this.kek.id, now);
-    const credential = encryptEnvelopeJson(
-      credentialPayload,
-      credentialAad(identity.ownerKey, HBU_JW_SERVICE_ID, credentialRow.id),
-      this.kek,
-    );
-    await this.store.updateCredentialEnvelope(credentialRow, credential.cipherText, credential.meta, now);
-    await this.store.removeAcademicData(identity.ownerKey);
-    await this.store.replaceSession(
-      identity,
-      challenge.pendingCookieJarCipher,
-      'active',
-      now,
-      challenge.pendingCasSessionCipher ?? null,
-    );
-    await this.store.clearChallengeSecrets(challenge.id, 'confirmed', now);
-    await this.audit(identity.ownerKey, 'bind_confirmed', 'ok');
+      const credentialPayload = decryptEnvelopeJson<HbuJwCredentialPayload>(
+        challenge.pendingCredentialCipher,
+        challenge.pendingCredentialMeta,
+        pendingCredentialAad(challenge),
+        this.kek,
+      );
+      const credentialRow = await this.store.upsertCredentialPlaceholder(identity, this.kek.id, now);
+      const credential = encryptEnvelopeJson(
+        credentialPayload,
+        credentialAad(identity.ownerKey, HBU_JW_SERVICE_ID, credentialRow.id),
+        this.kek,
+      );
+      await this.store.updateCredentialEnvelope(credentialRow, credential.cipherText, credential.meta, now);
+      await this.store.removeAcademicData(identity.ownerKey);
+      await this.store.replaceSession(
+        identity,
+        challenge.pendingCookieJarCipher,
+        'active',
+        now,
+        challenge.pendingCasSessionCipher ?? null,
+        challenge.pendingCasAuthenticatedAt ?? null,
+        challenge.pendingCasAuthenticatedAt ? challenge.pendingCasAuthenticatedAt + this.casSessionTtlMs() : null,
+      );
+      await this.store.clearChallengeSecrets(challenge.id, 'confirmed', now);
+      await this.audit(identity.ownerKey, 'bind_confirmed', 'ok');
+    });
   }
 
   async getStatus(identity: OwnerIdentity): Promise<string> {
-    const now = this.now();
-    await this.store.cleanupExpiredChallenges(now);
-    const session = await this.store.getSession(identity.ownerKey);
-    if (session?.status === 'active') return '已绑定';
-    if (session?.status === 'expired') {
-      return session.lastFailureReason && session.lastFailureReason !== 'session_expired'
-        ? `已绑定；${session.lastFailureReason}`
-        : '已绑定；教务登录态已过期，下次查询时会自动续登';
-    }
-    if (session?.status === 'invalid') return session.lastFailureReason ?? '教务账号凭据已失效，需要重新绑定';
-    const challenges = await this.store.findActiveChallenges(identity.ownerKey);
-    if (challenges.some((challenge) => challenge.status === 'login_succeeded')) return '绑定流程待确认';
-    if (challenges.some((challenge) => challenge.status === 'awaiting_sms')) return '统一认证验证码已发送，等待验证';
-    if (challenges.some((challenge) => challenge.status === 'login_pending')) return '正在验证统一认证账号';
-    if (challenges.some((challenge) => challenge.status === 'created')) return '绑定链接已生成，等待网页登录';
-    const latestChallenge = await this.store.findLatestChallenge(identity.ownerKey);
-    if (latestChallenge?.status === 'expired') return '绑定链接已过期';
-    return '未绑定';
+    return this.casPool.runExclusive(identity.ownerKey, async () => {
+      const now = this.now();
+      await this.store.cleanupExpiredChallenges(now);
+      const session = await this.store.getSession(identity.ownerKey);
+      if (session?.status === 'active') {
+        if (!session.casSessionCipher || !session.casAuthenticatedAt || !session.casExpiresAt || session.casExpiresAt <= now) {
+          return '已绑定；CAS 登录态已超过三天，下次查询时会重新验证';
+        }
+        return '已绑定';
+      }
+      if (session?.status === 'expired') {
+        return session.lastFailureReason && session.lastFailureReason !== 'session_expired'
+          ? `已绑定；${session.lastFailureReason}`
+          : '已绑定；教务登录态已过期，下次查询时会自动续登';
+      }
+      if (session?.status === 'invalid') return session.lastFailureReason ?? '教务账号凭据已失效，需要重新绑定';
+      const challenges = await this.store.findActiveChallenges(identity.ownerKey);
+      if (challenges.some((challenge) => challenge.status === 'login_succeeded')) return '绑定流程待确认';
+      if (challenges.some((challenge) => challenge.status === 'awaiting_sms')) return '统一认证验证码已发送，等待验证';
+      if (challenges.some((challenge) => challenge.status === 'login_pending')) return '正在验证统一认证账号';
+      if (challenges.some((challenge) => challenge.status === 'created')) return '绑定链接已生成，等待网页登录';
+      const latestChallenge = await this.store.findLatestChallenge(identity.ownerKey);
+      if (latestChallenge?.status === 'expired') return '绑定链接已过期';
+      return '未绑定';
+    });
   }
 
   async unbind(identity: OwnerIdentity): Promise<void> {
-    const now = this.now();
-    await this.store.removeSession(identity.ownerKey);
-    await this.store.revokeCredential(identity.ownerKey, now);
-    await this.store.removeAcademicData(identity.ownerKey);
-    await this.store.removeSmsDevices(identity.ownerKey);
-    await this.store.cancelActiveChallenges(identity.ownerKey, now);
-    await this.store.clearOwnerChallengeSecrets(identity.ownerKey, now);
-    await this.audit(identity.ownerKey, 'unbind', 'ok');
+    await this.casPool.runExclusive(identity.ownerKey, async () => {
+      const now = this.now();
+      await this.store.removeSession(identity.ownerKey);
+      await this.store.revokeCredential(identity.ownerKey, now);
+      await this.store.removeAcademicData(identity.ownerKey);
+      await this.store.removeSmsDevices(identity.ownerKey);
+      await this.store.cancelActiveChallenges(identity.ownerKey, now);
+      await this.store.clearOwnerChallengeSecrets(identity.ownerKey, now);
+      await this.audit(identity.ownerKey, 'unbind', 'ok');
+    });
   }
 
   async ensureAuthenticated(identity: OwnerIdentity): Promise<AuthenticatedSessionResult> {
+    return this.casPool.runExclusive(identity.ownerKey, () => this.ensureAuthenticatedUnlocked(identity));
+  }
+
+  private async ensureAuthenticatedUnlocked(identity: OwnerIdentity): Promise<AuthenticatedSessionResult> {
     const now = this.now();
     const session = await this.store.getSession(identity.ownerKey);
     const credential = await this.store.getActiveCredential(identity.ownerKey);
@@ -554,22 +601,30 @@ export class HbuJwService {
       if (!credential || !credentialPayload) {
         throw new Error(`active hbu-jw session is missing credential: owner=${identity.ownerKey}`);
       }
-      try {
-        const cookieJar = this.jwClient.prepareSession(
-          this.decryptCookieJar(identity.ownerKey, session.cookieJarCipher),
-          credentialPayload.username,
-        );
-        if (await this.jwClient.validate(cookieJar)) {
-          await this.store.markSessionValidated(identity.ownerKey, now);
-          await this.audit(identity.ownerKey, 'session_validated', 'ok');
-          return { kind: 'authenticated', cookieJar, credentialVersion: credential.version };
+      const casExpired = !session.casSessionCipher
+        || !session.casAuthenticatedAt
+        || !session.casExpiresAt
+        || session.casExpiresAt <= now;
+      if (!casExpired) {
+        try {
+          const cookieJar = this.jwClient.prepareSession(
+            this.decryptCookieJar(identity.ownerKey, session.cookieJarCipher),
+            credentialPayload.username,
+          );
+          if (await this.jwClient.validate(cookieJar)) {
+            await this.store.markSessionValidated(identity.ownerKey, now);
+            await this.audit(identity.ownerKey, 'session_validated', 'ok');
+            return { kind: 'authenticated', cookieJar, credentialVersion: credential.version };
+          }
+        } catch (error) {
+          logger.info(
+            'hbu jw stored session rejected: owner=%s reason=%s',
+            identity.ownerKey,
+            error instanceof Error ? error.message : String(error),
+          );
         }
-      } catch (error) {
-        logger.info(
-          'hbu jw stored session rejected: owner=%s reason=%s',
-          identity.ownerKey,
-          error instanceof Error ? error.message : String(error),
-        );
+      } else {
+        await this.audit(identity.ownerKey, 'cas_session_expired', 'expired');
       }
       await this.store.setSessionStatus(identity.ownerKey, 'expired', 'session_expired', now);
       await this.audit(identity.ownerKey, 'session_expired', 'expired');
@@ -589,13 +644,15 @@ export class HbuJwService {
     }
 
     try {
-      const usesSharedCas = this.matchesSharedCasIdentity(identity.ownerKey, credentialPayload.username);
       const previousCasSession = session?.casSessionCipher
         ? decryptSelfContainedJson<HbuJwCasSession>(session.casSessionCipher, casSessionAad(identity.ownerKey), this.kek)
         : undefined;
-      const login = usesSharedCas
-        ? await this.jwClient.loginSharedCas(credentialPayload.username)
-        : await this.jwClient.beginLogin(credentialPayload.username, credentialPayload.password, previousCasSession);
+      const login = await this.jwClient.beginLogin(
+        credentialPayload.username,
+        credentialPayload.password,
+        previousCasSession,
+        session?.casAuthenticatedAt ?? undefined,
+      );
       if (login.kind === 'awaiting_sms') {
         const challenge = await this.createReauthenticationChallenge(identity, credentialPayload, login);
         await this.audit(identity.ownerKey, 'cas_sms_sent', 'ok');
@@ -605,9 +662,18 @@ export class HbuJwService {
       const casSessionCipher = login.casSession
         ? encryptSelfContainedJson(login.casSession, casSessionAad(identity.ownerKey), this.kek)
         : null;
-      await this.store.replaceSession(identity, cookieJarCipher, 'active', now, casSessionCipher);
+      const casAuthenticatedAt = login.casAuthenticatedAt ?? now;
+      await this.store.replaceSession(
+        identity,
+        cookieJarCipher,
+        'active',
+        now,
+        casSessionCipher,
+        login.casSession ? casAuthenticatedAt : null,
+        login.casSession ? casAuthenticatedAt + this.casSessionTtlMs() : null,
+      );
       await this.store.markCredentialUsed(credential.id, now);
-      await this.audit(identity.ownerKey, usesSharedCas ? 'shared_cas_session_acquired' : 'credential_refresh_succeeded', 'ok');
+      await this.audit(identity.ownerKey, 'cas_session_refresh_succeeded', 'ok');
       return { kind: 'authenticated', cookieJar: login.cookieJar, credentialVersion: credential.version };
     } catch (error) {
       const failure = classifyCredentialRefreshFailure(error);
@@ -621,10 +687,12 @@ export class HbuJwService {
     }
   }
 
-  private loginForIdentity(ownerKey: string, username: string, password: string): Promise<HbuJwLoginStartResult> {
-    return this.matchesSharedCasIdentity(ownerKey, username)
-      ? this.jwClient.loginSharedCas(username)
-      : this.jwClient.beginLogin(username, password);
+  private loginForIdentity(username: string, password: string): Promise<HbuJwLoginStartResult> {
+    return this.jwClient.beginLogin(username, password);
+  }
+
+  private casSessionTtlMs(): number {
+    return this.config.casSessionTtlMs ?? 259_200_000;
   }
 
   private async createReauthenticationChallenge(
@@ -682,19 +750,16 @@ export class HbuJwService {
     return `统一认证验证码已发送至 ${challenge.maskedPhone ?? '账号绑定手机'}，请打开链接完成验证：\n${link}`;
   }
 
-  private matchesSharedCasIdentity(ownerKey: string, username: string): boolean {
-    const configured = this.config.sharedCasIdentity;
-    return configured !== undefined
-      && configured.ownerKey === ownerKey
-      && configured.studentId === username;
-  }
-
   async runKeepAlive(recentUseWindowMs: number): Promise<void> {
     if (this.jwClient.usesSharedBroker()) return;
     const now = this.now();
     const sessions = await this.store.listRecentActiveSessions(now - recentUseWindowMs);
     await Promise.all(sessions.map(async (session) => {
       try {
+        if (!session.casSessionCipher || !session.casAuthenticatedAt || !session.casExpiresAt || session.casExpiresAt <= now) {
+          await this.store.setSessionStatus(session.ownerKey, 'expired', 'cas_session_expired', now);
+          return;
+        }
         const credential = await this.store.getActiveCredential(session.ownerKey);
         if (!credential) throw new Error('active session is missing its credential');
         const credentialPayload = decryptEnvelopeJson<HbuJwCredentialPayload>(

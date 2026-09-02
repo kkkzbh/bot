@@ -131,7 +131,7 @@ import {
   renderHbuJwScheduleImage,
 } from '../src/plugins/hbu-jw/schedule.js';
 import { HbuJwService } from '../src/plugins/hbu-jw/service.js';
-import { HbuJwSharedSessionCoordinator } from '../src/plugins/hbu-jw/shared-session.js';
+import { HbuJwCasPool } from '../src/plugins/hbu-jw/cas-pool.js';
 import { HbuJwStore } from '../src/plugins/hbu-jw/store.js';
 import {
   HbuJwTermScoresService,
@@ -258,44 +258,45 @@ function createService(options: {
   database?: ReturnType<typeof createDatabase>;
   now?: () => number;
   validate?: (cookieJar: SerializedCookieJar) => Promise<boolean>;
-  login?: (username: string, password: string) => Promise<{ kind: 'authenticated'; cookieJar: SerializedCookieJar }>;
-  beginLogin?: (username: string, password: string) => Promise<HbuJwLoginStartResult>;
+  login?: (username: string, password: string) => Promise<{ kind: 'authenticated'; cookieJar: SerializedCookieJar; casSession?: HbuJwLoginResult['casSession']; casAuthenticatedAt?: number }>;
+  beginLogin?: (username: string, password: string, existingCasSession?: HbuJwLoginResult['casSession'], existingCasAuthenticatedAt?: number) => Promise<HbuJwLoginStartResult>;
   completeSmsLogin?: (challenge: HbuJwCasChallenge, password: string, code: string) => Promise<HbuJwLoginResult>;
   resendSmsCode?: (challenge: HbuJwCasChallenge) => Promise<number>;
-  loginSharedCas?: (username: string) => Promise<{ kind: 'authenticated'; cookieJar: SerializedCookieJar }>;
-  sharedBroker?: boolean;
-  sharedCasIdentity?: { ownerKey: string; studentId: string };
+  casSessionTtlMs?: number;
 } = {}) {
   const dir = createTempDir();
   const database = options.database ?? createDatabase();
-  const login = vi.fn(options.login ?? (async () => ({ kind: 'authenticated' as const, cookieJar: cookieJar() })));
+  const login = vi.fn(options.login ?? (async () => ({
+    kind: 'authenticated' as const,
+    cookieJar: cookieJar(),
+    casSession: { version: 1 as const, cookies: [{ name: 'CASTGC', value: 'tgt-test' }] },
+    casAuthenticatedAt: 1_000,
+  })));
   const beginLogin = vi.fn(options.beginLogin ?? login);
   const completeSmsLogin = vi.fn(options.completeSmsLogin ?? (async () => ({
     kind: 'authenticated' as const,
     cookieJar: cookieJar(),
+    casSession: { version: 1 as const, cookies: [{ name: 'CASTGC', value: 'tgt-test' }] },
+    casAuthenticatedAt: 1_000,
   })));
   const resendSmsCode = vi.fn(options.resendSmsCode ?? (async () => 121_000));
-  const loginSharedCas = vi.fn(options.loginSharedCas ?? (async () => ({
-    kind: 'authenticated' as const,
-    cookieJar: { ...cookieJar(null), transport: 'broker-cas' as const },
-  })));
   const validate = vi.fn(options.validate ?? (async () => true));
   const prepareSession = vi.fn((cookieJar: SerializedCookieJar) => cookieJar);
-  const usesSharedBroker = vi.fn(() => options.sharedBroker === true);
+  const usesSharedBroker = vi.fn(() => false);
   const service = new HbuJwService(
     new HbuJwStore(database as unknown as DatabaseLike),
-    { login, beginLogin, completeSmsLogin, resendSmsCode, loginSharedCas, validate, prepareSession, usesSharedBroker } as never,
+    { login, beginLogin, completeSmsLogin, resendSmsCode, validate, prepareSession, usesSharedBroker } as never,
     loadOrCreateKek(join(dir, 'kek.key')),
     {
       bindPagePath: '/jw/bind',
       publicBaseUrl: 'https://bot.example',
       bindTokenTtlMs: 600_000,
       autoReloginEnabled: true,
-      sharedCasIdentity: options.sharedCasIdentity,
+      casSessionTtlMs: options.casSessionTtlMs ?? 259_200_000,
     },
     options.now ?? (() => 1_000),
   );
-  return { service, database, login: beginLogin, loginSharedCas, completeSmsLogin, resendSmsCode, validate, prepareSession, usesSharedBroker };
+  return { service, database, login: beginLogin, completeSmsLogin, resendSmsCode, validate, prepareSession, usesSharedBroker };
 }
 
 function scoreRow(overrides: Partial<HbuJwScoreRow> = {}): HbuJwScoreRow {
@@ -826,13 +827,76 @@ describe('hbu-jw binding service', () => {
     expect(JSON.stringify(waitingRow)).not.toContain('13900139000');
     expect(JSON.stringify(waitingRow)).not.toContain('secret-password');
 
-    const verified = await service.submitSmsCode(token, '123456');
+    const verified = await service.submitSmsCodeForIdentity(identity(), '123456');
     expect(completeSmsLogin).toHaveBeenCalledWith(expect.objectContaining({ username: '20231202052' }), 'secret-password', '123456');
     expect(verified.state).toBe('success');
     await service.confirmBinding(identity(), verified.confirmCode);
     const session = database.tables.get('hbu_jw_session')?.[0];
     expect(session).toMatchObject({ status: 'active', casSessionCipher: expect.any(String) });
     expect(JSON.stringify(session)).not.toContain('tgt-secret');
+  });
+
+  it('rejects a CAS SMS command from a different channel', async () => {
+    const casChallenge: HbuJwCasChallenge = {
+      version: 1,
+      username: '20231202052',
+      casSession: { version: 1, cookies: [{ name: 'CASSESSION', value: 'cas-secret' }] },
+      verification: {
+        uid: 'two-verify-uid',
+        phone: '13900139000',
+        twoVerifyType: 'REMOTE_LOGIN',
+        isCommonIP: false,
+      },
+    };
+    const { service } = createService({
+      beginLogin: async () => ({
+        kind: 'awaiting_sms',
+        challenge: casChallenge,
+        maskedPhone: '139****9000',
+        resendAvailableAt: 121_000,
+      }),
+    });
+    const started = await service.startBinding(identity());
+    await service.submitCredentials({
+      token: extractToken(started.link),
+      username: '20231202052',
+      password: 'secret-password',
+      persistCredentialConsent: true,
+    });
+
+    await expect(service.submitSmsCodeForIdentity(identity({ channelId: 'group:200' }), '123456'))
+      .rejects.toThrow('发起教务操作的原群聊');
+  });
+
+  it('expires a persisted CAS session at the three-day boundary', async () => {
+    let currentNow = 1_000;
+    const { service, database, login } = createService({
+      now: () => currentNow,
+      login: async () => ({
+        kind: 'authenticated',
+        cookieJar: cookieJar('session'),
+        casSession: { version: 1, cookies: [{ name: 'CASTGC', value: `tgt-${currentNow}` }] },
+        casAuthenticatedAt: currentNow,
+      }),
+    });
+    const started = await service.startBinding(identity());
+    const submitted = await service.submitCredentials({
+      token: extractToken(started.link),
+      username: '20231202052',
+      password: 'secret-password',
+      persistCredentialConsent: true,
+    });
+    await service.confirmBinding(identity(), submitted.confirmCode);
+    login.mockClear();
+
+    currentNow += 259_200_000;
+    await expect(service.getStatus(identity())).resolves.toContain('CAS 登录态已超过三天');
+    await expect(service.ensureAuthenticated(identity())).resolves.toMatchObject({ kind: 'authenticated' });
+    expect(login).toHaveBeenCalledTimes(1);
+    expect(database.tables.get('hbu_jw_session')?.[0]).toMatchObject({
+      casAuthenticatedAt: currentNow,
+      casExpiresAt: currentNow + 259_200_000,
+    });
   });
 
   it('uses a device-scoped webhook token to complete the current SMS challenge', async () => {
@@ -1452,8 +1516,8 @@ describe('hbu-jw menu module', () => {
 
   it('parses the trailing course query argument as a sequence offset', () => {
     expect(parseHbuJwCommand('教务自动化')).toEqual({ kind: 'automation' });
-    expect(parseHbuJwCommand('教务验证码')).toEqual({ kind: 'webvpn_code_help' });
-    expect(parseHbuJwCommand('教务验证码 123456')).toEqual({ kind: 'webvpn_code', code: '123456' });
+    expect(parseHbuJwCommand('教务验证码')).toEqual({ kind: 'cas_sms_code_help' });
+    expect(parseHbuJwCommand('教务验证码 123456')).toEqual({ kind: 'cas_sms_code', code: '123456' });
     expect(parseHbuJwCommand('教务验证码 12345')).toBeNull();
     expect(parseCourseQueryCommand('课程查询 软件工程')).toEqual({
       kind: 'course_query',
@@ -1518,7 +1582,7 @@ describe('hbu-jw menu module', () => {
         [
           ['教务绑定', '绑定教务账号'],
           ['教务确认 <确认码>', '网页登录成功后确认绑定'],
-          ['教务验证码 <6位数字>', '提交 WebVPN 短信验证码'],
+          ['教务验证码 <6位数字>', '提交统一认证短信验证码'],
           ['教务状态', '检查当前绑定状态'],
           ['教务解绑', '解除教务账号与QQ的绑定，相关加密数据也会清除'],
         ],
@@ -3104,39 +3168,37 @@ describe('hbu-jw course query module', () => {
   });
 });
 
-describe('hbu-jw shared session coordinator', () => {
-  it('serializes complete shared-session transactions and remains reentrant', async () => {
-    const coordinator = new HbuJwSharedSessionCoordinator();
+describe('hbu-jw CAS pool', () => {
+  it('serializes the same owner while allowing different owners to proceed', async () => {
+    const pool = new HbuJwCasPool();
     const events: string[] = [];
     let releaseFirst!: () => void;
     const firstGate = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
 
-    const first = coordinator.runExclusive(async () => {
+    const first = pool.runExclusive('owner-a', async () => {
       events.push('first:start');
-      await coordinator.runExclusive(async () => {
-        events.push('first:reentrant');
-      });
       await firstGate;
       events.push('first:end');
     });
-    const second = coordinator.runExclusive(async () => {
+    const second = pool.runExclusive('owner-a', async () => {
       events.push('second:start');
       events.push('second:end');
     });
+    const other = pool.runExclusive('owner-b', async () => {
+      events.push('other:start');
+      events.push('other:end');
+    });
 
-    await vi.waitFor(() => expect(events).toEqual(['first:start', 'first:reentrant']));
+    await vi.waitFor(() => expect(events).toEqual(['first:start', 'other:start', 'other:end']));
     releaseFirst();
-    await Promise.all([first, second]);
-    expect(events).toEqual(['first:start', 'first:reentrant', 'first:end', 'second:start', 'second:end']);
+    await Promise.all([first, second, other]);
+    expect(events).toEqual(['first:start', 'other:start', 'other:end', 'first:end', 'second:start', 'second:end']);
   });
 
-  it('reuses independent owner sessions without switching a shared academic slot', async () => {
-    const { service, login, database } = createService({
-      sharedBroker: true,
-      login: async (username) => ({ kind: 'authenticated', cookieJar: cookieJar(username) }),
-    });
+  it('reuses independent owner CAS sessions without a shared owner slot', async () => {
+    const { service, login, database } = createService();
     const firstIdentity = identity();
     const secondIdentity = identity({ ownerKey: 'onebot:2', qqUserId: '2' });
     for (const [owner, username, password] of [
@@ -3144,12 +3206,12 @@ describe('hbu-jw shared session coordinator', () => {
       [secondIdentity, 'student-2', 'password-2'],
     ] as const) {
       const started = await service.startBinding(owner);
-      const submitted = await service.runExclusive(() => service.submitCredentials({
+      const submitted = await service.submitCredentials({
         token: extractToken(started.link),
         username,
         password,
         persistCredentialConsent: true,
-      }));
+      });
       await service.confirmBinding(owner, submitted.confirmCode);
     }
     login.mockClear();
@@ -3160,44 +3222,6 @@ describe('hbu-jw shared session coordinator', () => {
 
     expect(first).toEqual(repeated);
     expect(second).toMatchObject({ kind: 'authenticated', credentialVersion: 1 });
-    expect(login).not.toHaveBeenCalled();
-    expect(database.tables.get('hbu_jw_session')).toHaveLength(2);
-  });
-
-  it('uses the shared CAS session only for the configured owner and student identity', async () => {
-    const sharedIdentity = identity();
-    const otherIdentity = identity({ ownerKey: 'onebot:2', qqUserId: '2' });
-    const { service, login, loginSharedCas, database } = createService({
-      sharedBroker: true,
-      sharedCasIdentity: { ownerKey: sharedIdentity.ownerKey, studentId: '20231202051' },
-      loginSharedCas: async () => ({
-        kind: 'authenticated',
-        cookieJar: { ...cookieJar(null), transport: 'broker-cas' },
-      }),
-    });
-
-    for (const owner of [sharedIdentity, otherIdentity]) {
-      const started = await service.startBinding(owner);
-      const submitted = await service.runExclusive(() => service.submitCredentials({
-        token: extractToken(started.link),
-        username: '20231202051',
-        password: 'stored-password',
-        persistCredentialConsent: true,
-      }));
-      await service.confirmBinding(owner, submitted.confirmCode);
-    }
-    login.mockClear();
-    loginSharedCas.mockClear();
-
-    const shared = await service.runExclusive(() => service.ensureAuthenticated(sharedIdentity));
-    const separate = await service.runExclusive(() => service.ensureAuthenticated(otherIdentity));
-
-    expect(shared).toMatchObject({
-      kind: 'authenticated',
-      cookieJar: { transport: 'broker-cas', cookies: [] },
-    });
-    expect(separate).toMatchObject({ kind: 'authenticated', cookieJar: { transport: 'direct' } });
-    expect(loginSharedCas).not.toHaveBeenCalled();
     expect(login).not.toHaveBeenCalled();
     expect(database.tables.get('hbu_jw_session')).toHaveLength(2);
   });
@@ -3248,31 +3272,6 @@ describe('hbu-jw http client', () => {
     });
   });
 
-  it('turns a WebVPN challenge into an actionable user message', async () => {
-    const client = new HbuJwHttpClient({
-      webVpnBroker: {
-        url: 'http://127.0.0.1:8789',
-        token: Buffer.alloc(32, 7),
-        fetchImpl: vi.fn(async () => new Response(JSON.stringify({
-          ok: false,
-          code: 'webvpn_interaction_required',
-          challenge: 'sms',
-          message: '需要短信双重验证',
-          verificationUrl: 'https://private.invalid/',
-        }), {
-          status: 503,
-          headers: { 'content-type': 'application/json' },
-        })),
-      },
-    });
-
-    await expect(client.login('20231202051', 'secret')).rejects.toMatchObject({
-      code: 'webvpn_interaction_required',
-      message: '学校 WebVPN 需要短信验证，验证完成前无法查询。',
-      diagnostic: 'broker status=503 code=webvpn_interaction_required challenge=sms message=需要短信双重验证',
-    });
-  });
-
   it('reports an unexpected academic redirect without presenting it as session expiry', async () => {
     const client = new HbuJwHttpClient({
       webVpnBroker: {
@@ -3294,77 +3293,6 @@ describe('hbu-jw http client', () => {
       message: '教务系统返回了异常跳转，本次查询无法继续，请稍后重试。',
       diagnostic: 'broker status=502 code=unexpected_resource_redirect message=HBU WebVPN returned an unexpected resource redirect',
     });
-  });
-
-  it('submits a WebVPN SMS code through the broker with the account session key', async () => {
-    const token = Buffer.alloc(32, 8);
-    const brokerFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      expect(String(url)).toBe('http://127.0.0.1:8789/v1/challenge/code');
-      expect(JSON.parse(String(init?.body))).toEqual({
-        webVpnSessionKey: '20251202045',
-        code: '123456',
-      });
-      return new Response(JSON.stringify({ ok: true }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
-    });
-    const client = new HbuJwHttpClient({
-      webVpnBroker: { url: 'http://127.0.0.1:8789', token, fetchImpl: brokerFetch as never },
-    });
-
-    await expect(client.submitWebVpnCode('20251202045', '123456')).resolves.toBeUndefined();
-    await expect(client.submitWebVpnCode('20251202045', '12345')).rejects.toMatchObject({
-      code: 'invalid_challenge_code',
-    });
-  });
-
-  it('acquires a cookie-free shared CAS transport without calling legacy sign-in', async () => {
-    const token = Buffer.alloc(32, 9);
-    const paths: string[] = [];
-    const brokerFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      expect(String(url)).toBe('http://127.0.0.1:8789/v1/cas/fetch');
-      const request = JSON.parse(String(init?.body)) as {
-        webVpnSessionKey: string;
-        targetUrl: string;
-        cookies?: unknown;
-        bodyBase64?: string;
-      };
-      expect(request).not.toHaveProperty('cookies');
-      expect(request).not.toHaveProperty('bodyBase64');
-      expect(request.webVpnSessionKey).toBe('20231202051');
-      const path = new URL(request.targetUrl).pathname;
-      paths.push(path);
-      const body = path.endsWith('/rollInfo/index')
-        ? '<div class="profile-info-name">学号</div><div class="profile-info-value">20231202051</div>'
-        : '<html><body>URP综合教务系统首页</body></html>';
-      return new Response(JSON.stringify({
-        ok: true,
-        status: 200,
-        headers: { 'content-type': 'text/html; charset=UTF-8' },
-        setCookies: [],
-        bodyBase64: Buffer.from(body).toString('base64'),
-      }), { status: 200, headers: { 'content-type': 'application/json' } });
-    });
-    const client = new HbuJwHttpClient({
-      webVpnBroker: { url: 'http://127.0.0.1:8789', token, fetchImpl: brokerFetch as never },
-    });
-
-    const login = await client.loginSharedCas('20231202051');
-    expect(login.cookieJar).toEqual({
-      version: 3,
-      transport: 'broker-cas',
-      origin: 'https://zhjw.hbu.cn',
-      webVpnSessionKey: '20231202051',
-      studentId: '20231202051',
-      cookies: [],
-    });
-    await expect(client.validate(login.cookieJar)).resolves.toBe(true);
-    expect(paths).toEqual([
-      '/student/rollManagement/rollInfo/index',
-      '/index',
-      '/student/rollManagement/rollInfo/index',
-    ]);
   });
 
   it('keeps A and B in independent WEngine sessions across an A-B-A identity check', async () => {
@@ -3408,7 +3336,7 @@ describe('hbu-jw http client', () => {
       studentId,
       cookies: [],
     });
-    const sessionA = session('20231202051', 'broker-cas');
+    const sessionA = session('20231202051', 'broker');
     const sessionB = session('20251202045', 'broker');
 
     await expect(client.validate(sessionA)).resolves.toBe(true);
@@ -3423,12 +3351,12 @@ describe('hbu-jw http client', () => {
     expect(observed.slice(0, 6).map(({ endpoint, sessionKey, path }) => (
       `${endpoint}:${sessionKey}:${path}`
     ))).toEqual([
-      '/v1/cas/fetch:20231202051:/index',
-      '/v1/cas/fetch:20231202051:/student/rollManagement/rollInfo/index',
+      '/v1/fetch:20231202051:/index',
+      '/v1/fetch:20231202051:/student/rollManagement/rollInfo/index',
       '/v1/fetch:20251202045:/index',
       '/v1/fetch:20251202045:/student/rollManagement/rollInfo/index',
-      '/v1/cas/fetch:20231202051:/index',
-      '/v1/cas/fetch:20231202051:/student/rollManagement/rollInfo/index',
+      '/v1/fetch:20231202051:/index',
+      '/v1/fetch:20231202051:/student/rollManagement/rollInfo/index',
     ]);
   });
 
@@ -4442,7 +4370,7 @@ describe('hbu-jw plugin integration', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it('explains the WebVPN code command when the code is missing', async () => {
+  it('explains the CAS SMS code command when the code is missing', async () => {
     const dir = createTempDir();
     const middleware = vi.fn();
     const ctx = {
@@ -4475,7 +4403,7 @@ describe('hbu-jw plugin integration', () => {
       send,
     }, next);
 
-    expect(send).toHaveBeenCalledWith('请发送完整命令：教务验证码 <6位数字>。仅在学校 WebVPN 等待短信验证时使用；教务绑定页面显示的验证码请直接填在绑定页面。');
+    expect(send).toHaveBeenCalledWith('请发送完整命令：教务验证码 <6位数字>。该命令用于填写统一认证短信验证码。');
     expect(next).not.toHaveBeenCalled();
   });
 

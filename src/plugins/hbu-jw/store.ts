@@ -27,6 +27,7 @@ const CLEARED_CHALLENGE_SECRETS = {
   pendingConfirmCodeMeta: null,
   pendingCookieJarCipher: null,
   pendingCasSessionCipher: null,
+  pendingCasAuthenticatedAt: null,
   pendingCasChallengeCipher: null,
   pendingCasChallengeMeta: null,
   pendingCredentialCipher: null,
@@ -62,6 +63,7 @@ export function ensureHbuJwTables(ctx: Context): void {
       pendingConfirmCodeMeta: { type: 'text', nullable: true },
       pendingCookieJarCipher: { type: 'text', nullable: true },
       pendingCasSessionCipher: { type: 'text', nullable: true },
+      pendingCasAuthenticatedAt: { type: 'double', nullable: true },
       pendingCasChallengeCipher: { type: 'text', nullable: true },
       pendingCasChallengeMeta: { type: 'text', nullable: true },
       pendingCredentialCipher: { type: 'text', nullable: true },
@@ -89,6 +91,8 @@ export function ensureHbuJwTables(ctx: Context): void {
       qqUserId: 'string',
       cookieJarCipher: 'text',
       casSessionCipher: { type: 'text', nullable: true },
+      casAuthenticatedAt: { type: 'double', nullable: true },
+      casExpiresAt: { type: 'double', nullable: true },
       status: 'string',
       validatedAt: 'double',
       lastRefreshAt: { type: 'double', nullable: true },
@@ -383,6 +387,8 @@ export class HbuJwStore {
     status: HbuJwSessionStatus,
     now: number,
     casSessionCipher: string | null = null,
+    casAuthenticatedAt: number | null = null,
+    casExpiresAt: number | null = null,
   ): Promise<void> {
     const [existing] = await this.database.get<HbuJwSession>('hbu_jw_session', { ownerKey: identity.ownerKey });
     const row = {
@@ -391,6 +397,8 @@ export class HbuJwStore {
       qqUserId: identity.qqUserId,
       cookieJarCipher,
       casSessionCipher,
+      casAuthenticatedAt,
+      casExpiresAt,
       status,
       validatedAt: now,
       lastRefreshAt: now,

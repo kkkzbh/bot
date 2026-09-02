@@ -29,6 +29,7 @@ export interface HbuJwLoginResult {
   kind: 'authenticated';
   cookieJar: SerializedCookieJar;
   casSession?: HbuJwCasSession;
+  casAuthenticatedAt?: number;
 }
 
 export interface HbuJwCasSession {
@@ -165,7 +166,7 @@ export class HbuJwHttpClient {
       && cookieJar.studentId === expectedStudentId
       && cookieJar.webVpnSessionKey === expectedStudentId
       && this.academicOrigins.has(cookieJar.origin)
-      && (cookieJar.transport === transport || (transport === 'broker' && cookieJar.transport === 'broker-cas'))) {
+      && cookieJar.transport === transport) {
       return cookieJar;
     }
     throw new HbuJwLoginError('已保存的教务登录态不属于当前学号，需要重新建立。', {
@@ -191,12 +192,13 @@ export class HbuJwHttpClient {
     username: string,
     password: string,
     existingCasSession?: HbuJwCasSession,
+    existingCasAuthenticatedAt?: number,
   ): Promise<HbuJwLoginStartResult> {
     const normalizedUsername = username.replace(/\s+/g, '');
     const normalizedPassword = password.replace(/\s+/g, '');
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       try {
-        return await this.beginLoginOnce(normalizedUsername, normalizedPassword, existingCasSession);
+        return await this.beginLoginOnce(normalizedUsername, normalizedPassword, existingCasSession, existingCasAuthenticatedAt);
       } catch (error) {
         const failure = normalizeJwLoginFailure(error);
         if (attempt === 1 && failure.retryable) continue;
@@ -204,77 +206,6 @@ export class HbuJwHttpClient {
       }
     }
     throw new Error('unreachable login attempt loop');
-  }
-
-  async loginSharedCas(expectedUsername: string): Promise<HbuJwLoginResult> {
-    if (!this.webVpnBroker) {
-      throw new HbuJwLoginError('共享 CAS 教务会话要求配置本机 WebVPN broker。', {
-        code: 'shared_cas_broker_missing',
-        diagnostic: 'shared CAS login requested without broker transport',
-        category: 'protocol',
-      });
-    }
-    const jar = new CookieJar('broker-cas', this.baseOrigin, expectedUsername, expectedUsername);
-    await this.assertAuthenticatedStudent(jar, expectedUsername);
-    return { kind: 'authenticated', cookieJar: jar.serialize() };
-  }
-
-  async submitWebVpnCode(webVpnSessionKey: string, code: string): Promise<void> {
-    if (!/^\d{8,20}$/.test(webVpnSessionKey)) {
-      throw new HbuJwLoginError('教务账号与 WebVPN 会话的绑定关系无效，本次请求已被拒绝。', {
-        code: 'invalid_webvpn_session_key',
-        diagnostic: 'WebVPN challenge submission received an invalid session key',
-        category: 'protocol',
-      });
-    }
-    const normalizedCode = code.trim();
-    if (!/^\d{6}$/.test(normalizedCode)) {
-      throw new HbuJwLoginError('请输入六位 WebVPN 短信验证码。', {
-        code: 'invalid_challenge_code',
-        diagnostic: 'WebVPN challenge code is not six digits',
-        category: 'interaction_required',
-      });
-    }
-    const broker = this.webVpnBroker;
-    if (!broker) {
-      throw new HbuJwLoginError('教务验证码提交要求配置本机 WebVPN broker。', {
-        code: 'webvpn_broker_missing',
-        diagnostic: 'WebVPN challenge submission requested without broker transport',
-        category: 'protocol',
-      });
-    }
-    let response: Response;
-    try {
-      response = await broker.fetchImpl(`${broker.url}/v1/challenge/code`, {
-        method: 'POST',
-        headers: {
-          authorization: broker.authorization,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({ webVpnSessionKey, code: normalizedCode }),
-        signal: AbortSignal.timeout(25_000),
-      });
-    } catch (error) {
-      throw new HbuJwLoginError('学校 WebVPN 连接服务当前无法访问，请稍后重试。', {
-        code: 'webvpn_broker_unreachable',
-        diagnostic: describeError(error),
-        category: 'upstream',
-        cause: error,
-      });
-    }
-    const payload = await parseBrokerPayload(response);
-    if (!response.ok || payload.ok !== true) {
-      const brokerCode = typeof payload.code === 'string' ? payload.code : 'webvpn_broker_failed';
-      const brokerMessage = typeof payload.message === 'string' ? payload.message : null;
-      const challenge = typeof payload.challenge === 'string' ? payload.challenge : null;
-      throw new HbuJwLoginError(webVpnBrokerUserMessage(brokerCode, challenge), {
-        code: brokerCode,
-        diagnostic: `broker status=${response.status} code=${brokerCode}${challenge ? ` challenge=${challenge}` : ''}${brokerMessage ? ` message=${brokerMessage}` : ''}`,
-        category: ['invalid_challenge_code', 'webvpn_challenge_not_found', 'webvpn_challenge_rejected'].includes(brokerCode)
-          ? 'interaction_required'
-          : 'upstream',
-      });
-    }
   }
 
   async completeSmsLogin(
@@ -326,7 +257,7 @@ export class HbuJwHttpClient {
         category: 'interaction_required',
       });
     }
-    return this.consumeCasTicket(challenge.username, ticketPayload, casJar);
+    return this.consumeCasTicket(challenge.username, ticketPayload, casJar, Date.now());
   }
 
   async resendSmsCode(challenge: HbuJwCasChallenge): Promise<number> {
@@ -341,6 +272,7 @@ export class HbuJwHttpClient {
     username: string,
     password: string,
     existingCasSession?: HbuJwCasSession,
+    existingCasAuthenticatedAt?: number,
   ): Promise<HbuJwLoginStartResult> {
     if (!this.webVpnBroker) {
       throw new HbuJwLoginError('统一认证登录要求配置本机 WebVPN broker。', {
@@ -351,11 +283,11 @@ export class HbuJwHttpClient {
     }
     const casJar = CasCookieJar.from(existingCasSession);
     const reused = await this.tryReuseCasTicket(username, casJar);
-    if (reused) return this.consumeCasTicket(username, reused, casJar);
+    if (reused) return this.consumeCasTicket(username, reused, casJar, existingCasAuthenticatedAt ?? Date.now());
 
     const captcha = await this.createSolvedCasCaptcha(username, casJar);
     const payload = await this.requestAccountTicket(username, password, casJar, captcha);
-    if (!payload?.data?.code) return this.consumeCasTicket(username, payload, casJar);
+    if (!payload?.data?.code) return this.consumeCasTicket(username, payload, casJar, Date.now());
     if (payload.data.code !== 'TWOVERIFY') throw casAccountStateError(payload.data);
     const verification = parseTwoVerify(payload.data);
     await this.sendCasSms(username, verification.phone, casJar);
@@ -429,7 +361,12 @@ export class HbuJwHttpClient {
     return ticket ? { ticket, username } : null;
   }
 
-  private async consumeCasTicket(username: string, payload: any, casJar: CasCookieJar): Promise<HbuJwLoginResult> {
+  private async consumeCasTicket(
+    username: string,
+    payload: any,
+    casJar: CasCookieJar,
+    casAuthenticatedAt: number,
+  ): Promise<HbuJwLoginResult> {
     const ticket = typeof payload?.ticket === 'string' ? payload.ticket : '';
     if (!ticket) throw casPayloadError(payload, 'cas_ticket_missing', '统一认证没有返回教务 service ticket。');
     if (typeof payload.tgt === 'string' && payload.tgt.length > 0) casJar.set('CASTGC', payload.tgt);
@@ -461,6 +398,7 @@ export class HbuJwHttpClient {
       kind: 'authenticated',
       cookieJar: academicJar.serialize(),
       casSession: casJar.serialize(),
+      casAuthenticatedAt,
     };
   }
 
@@ -1182,7 +1120,7 @@ export class HbuJwHttpClient {
 
     let brokerResponse: Response;
     try {
-      brokerResponse = await broker.fetchImpl(`${broker.url}${args.transport === 'broker-cas' ? '/v1/cas/fetch' : '/v1/fetch'}`, {
+      brokerResponse = await broker.fetchImpl(`${broker.url}/v1/fetch`, {
         method: 'POST',
         headers: {
           authorization: broker.authorization,
@@ -1193,7 +1131,7 @@ export class HbuJwHttpClient {
           targetUrl: args.target.href,
           method: args.method,
           headers: args.headers,
-          ...(args.transport === 'broker-cas' ? {} : { cookies: args.cookies }),
+          cookies: args.cookies,
           ...(bodyBase64 === undefined ? {} : { bodyBase64 }),
         }),
         signal: AbortSignal.timeout(25_000),
@@ -1212,7 +1150,7 @@ export class HbuJwHttpClient {
       const code = typeof payload.code === 'string' ? payload.code : 'webvpn_broker_failed';
       const brokerMessage = typeof payload.message === 'string' ? payload.message : null;
       const challenge = typeof payload.challenge === 'string' ? payload.challenge : null;
-      throw new HbuJwLoginError(webVpnBrokerUserMessage(code, challenge), {
+      throw new HbuJwLoginError(webVpnBrokerUserMessage(code), {
         code,
         diagnostic: `broker status=${brokerResponse.status} code=${code}${challenge ? ` challenge=${challenge}` : ''}${brokerMessage ? ` message=${brokerMessage}` : ''}`,
         category: 'upstream',
@@ -1226,28 +1164,12 @@ export class HbuJwHttpClient {
   }
 }
 
-function webVpnBrokerUserMessage(code: string, challenge: string | null): string {
+function webVpnBrokerUserMessage(code: string): string {
   switch (code) {
-    case 'webvpn_interaction_required':
-      return `学校 WebVPN 需要${webVpnChallengeLabel(challenge)}，验证完成前无法查询。`;
     case 'webvpn_session_expired':
       return '学校 WebVPN 的资源会话已失效，自动重新登录后仍未恢复。请稍后重试；如果持续出现，请先完成 WebVPN 验证。';
     case 'webvpn_unavailable':
       return '学校 WebVPN 当前未连接，自动重新登录尚未完成。如果收到了验证通知，请完成验证后重试。';
-    case 'webvpn_provisioning_busy':
-      return '另一条独立 WebVPN 会话正在完成首次验证；管理员完成后请重试本次教务登录。';
-    case 'webvpn_challenge_not_found':
-      return '当前没有等待中的 WebVPN 短信验证，请重新发起教务查询。';
-    case 'webvpn_challenge_rejected':
-      return 'WebVPN 短信验证码不正确或已失效，请重新发起教务查询后再试。';
-    case 'invalid_challenge_code':
-      return '请输入六位 WebVPN 短信验证码。';
-    case 'primary_session_requires_cas_broker':
-    case 'cas_session_owner_mismatch':
-    case 'invalid_webvpn_session_key':
-      return '教务账号与 WebVPN 会话的绑定关系无效，本次请求已被拒绝。';
-    case 'academic_cas_session_unavailable':
-      return '共享 CAS 教务登录态当前不可用，请先在 WebVPN 控制页完成 CAS 登录。';
     case 'unexpected_resource_redirect':
       return '教务系统返回了异常跳转，本次查询无法继续，请稍后重试。';
     case 'response_too_large':
@@ -1256,23 +1178,6 @@ function webVpnBrokerUserMessage(code: string, challenge: string | null): string
       return '学校 WebVPN 请求失败，教务系统暂时无法访问，请稍后重试。';
     default:
       return '学校 WebVPN 访问失败，请稍后重试；如果持续出现，请联系管理员并提供错误码。';
-  }
-}
-
-function webVpnChallengeLabel(challenge: string | null): string {
-  switch (challenge) {
-    case 'sms':
-    case 'sms_slider':
-    case 'sms_code':
-      return '短信验证';
-    case 'captcha':
-      return '图形验证码';
-    case 'totp':
-      return '动态口令验证';
-    case 'confirm':
-      return '登录确认';
-    default:
-      return '人工验证';
   }
 }
 
@@ -1350,7 +1255,7 @@ function isCurrentCookieJar(value: unknown): value is SerializedCookieJar {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const jar = value as Partial<SerializedCookieJar>;
   return jar.version === 3
-    && (jar.transport === 'direct' || jar.transport === 'broker' || jar.transport === 'broker-cas')
+    && (jar.transport === 'direct' || jar.transport === 'broker')
     && typeof jar.origin === 'string'
     && typeof jar.webVpnSessionKey === 'string'
     && /^\d{8,20}$/.test(jar.webVpnSessionKey)

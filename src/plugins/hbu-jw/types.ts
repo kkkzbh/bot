@@ -21,6 +21,7 @@ export interface HbuJwBindChallenge {
   pendingConfirmCodeMeta?: string | null;
   pendingCookieJarCipher?: string | null;
   pendingCasSessionCipher?: string | null;
+  pendingCasAuthenticatedAt?: number | null;
   pendingCasChallengeCipher?: string | null;
   pendingCasChallengeMeta?: string | null;
   pendingCredentialCipher?: string | null;
@@ -40,6 +41,8 @@ export interface HbuJwSession {
   qqUserId: string;
   cookieJarCipher: string;
   casSessionCipher?: string | null;
+  casAuthenticatedAt?: number | null;
+  casExpiresAt?: number | null;
   status: HbuJwSessionStatus;
   validatedAt: number;
   lastRefreshAt?: number | null;
@@ -128,7 +131,7 @@ export interface HbuJwAcademicItem {
 
 export interface SerializedCookieJar {
   version: 3;
-  transport: 'direct' | 'broker' | 'broker-cas';
+  transport: 'direct' | 'broker';
   origin: string;
   webVpnSessionKey: string;
   studentId: string;

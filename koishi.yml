@@ -115,6 +115,7 @@ plugins:
         ${{ env.HBU_JW_PUBLIC_BASE_URL || ('http://127.0.0.1:' +
         (+env.KOISHI_PORT || 5140)) }}
       bindTokenTtlMs: ${{ +env.HBU_JW_BIND_TOKEN_TTL_MS || 600000 }}
+      casSessionTtlMs: ${{ +env.HBU_JW_CAS_SESSION_TTL_MS || 259200000 }}
       credentialKekPath: >-
         ${{ env.HBU_JW_CREDENTIAL_KEK_PATH ||
         './.runtime/hbu-jw/credential-kek.key' }}
@@ -124,8 +125,6 @@ plugins:
       keepAliveRecentUseWindowMs: ${{ +env.HBU_JW_KEEP_ALIVE_RECENT_USE_WINDOW_MS || 86400000 }}
       webVpnBrokerUrl: ${{ env.HBU_JW_WEBVPN_BROKER_URL || '' }}
       webVpnBrokerTokenFile: ${{ env.HBU_JW_WEBVPN_BROKER_TOKEN_FILE || '' }}
-      sharedCasOwnerKey: ${{ env.HBU_JW_SHARED_CAS_OWNER_KEY || '' }}
-      sharedCasStudentId: ${{ env.HBU_JW_SHARED_CAS_STUDENT_ID || '' }}
       allowedGroups: ${{ env.HBU_JW_ALLOWED_GROUPS || '' }}
       naturalTriggerEnabled: ${{ env.HBU_JW_NATURAL_TRIGGER_ENABLED === 'true' }}
       naturalTriggerGroups: ${{ env.HBU_JW_NATURAL_TRIGGER_GROUPS || '' }}

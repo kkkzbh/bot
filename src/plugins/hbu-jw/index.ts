@@ -45,6 +45,7 @@ const CAMPUS_BACKGROUND_FILE = join(__dirname, 'assets/campus-bg.jpg');
 const DEFAULT_BIND_PAGE_PATH = '/jw/bind';
 const DEFAULT_AUTOMATION_PAGE_PATH = '/jw/automation';
 const DEFAULT_BIND_TOKEN_TTL_MS = 600_000;
+const DEFAULT_CAS_SESSION_TTL_MS = 259_200_000;
 const DEFAULT_KEEP_ALIVE_INTERVAL_MS = 180_000;
 const DEFAULT_KEEP_ALIVE_RECENT_USE_WINDOW_MS = 86_400_000;
 
@@ -52,6 +53,7 @@ export interface Config {
   bindPagePath?: string;
   publicBaseUrl?: string;
   bindTokenTtlMs?: number;
+  casSessionTtlMs?: number;
   credentialKekPath?: string;
   autoReloginEnabled?: boolean;
   keepAliveEnabled?: boolean;
@@ -59,8 +61,6 @@ export interface Config {
   keepAliveRecentUseWindowMs?: number;
   webVpnBrokerUrl?: string;
   webVpnBrokerTokenFile?: string;
-  sharedCasOwnerKey?: string;
-  sharedCasStudentId?: string;
   allowedGroups?: string[] | string;
   naturalTriggerEnabled?: boolean;
   naturalTriggerGroups?: string[] | string;
@@ -71,14 +71,13 @@ export const Config: Schema<Config> = Schema.object({
   publicBaseUrl: Schema.string().description('群聊回复中使用的外部可访问基础 URL。'),
   bindTokenTtlMs: Schema.natural().role('time').default(DEFAULT_BIND_TOKEN_TTL_MS).description('绑定链接有效期。'),
   credentialKekPath: Schema.string().description('教务凭据 KEK 文件路径。文件必须为 0600 权限。'),
-  autoReloginEnabled: Schema.boolean().default(true).description('河北大学 WebVPN 或教务 session 失效后是否自动重新登录。'),
+  autoReloginEnabled: Schema.boolean().default(true).description('CAS 或教务 session 失效后是否自动重新登录。'),
   keepAliveEnabled: Schema.boolean().default(false).description('是否启用教务 session 轻量保活。'),
   keepAliveIntervalMs: Schema.natural().role('time').default(DEFAULT_KEEP_ALIVE_INTERVAL_MS).description('保活周期。'),
   keepAliveRecentUseWindowMs: Schema.natural().role('time').default(DEFAULT_KEEP_ALIVE_RECENT_USE_WINDOW_MS).description('只保活最近使用过的登录态。'),
   webVpnBrokerUrl: Schema.string().description('所有教务账号共享的本机 HBU WebVPN broker URL。'),
   webVpnBrokerTokenFile: Schema.string().description('HBU WebVPN broker 的 systemd credential 文件。'),
-  sharedCasOwnerKey: Schema.string().description('允许复用 Agent CAS session 的唯一 QQ owner key。'),
-  sharedCasStudentId: Schema.string().description('Agent CAS session 必须匹配的教务学号。'),
+  casSessionTtlMs: Schema.natural().role('time').default(DEFAULT_CAS_SESSION_TTL_MS).description('统一认证会话最长复用时间，默认三天。'),
   allowedGroups: Schema.union([
     Schema.array(Schema.string()).role('table').description('允许使用教务系统功能的群号列表。只限制群聊，私聊仍允许使用。'),
     Schema.string().description('允许使用教务系统功能的群号，多个群号用英文逗号分隔。只限制群聊，私聊仍允许使用。'),
@@ -131,16 +130,13 @@ interface RuntimeConfig {
   bindPagePath: string;
   publicBaseUrl: string;
   bindTokenTtlMs: number;
+  casSessionTtlMs: number;
   credentialKekPath: string;
   autoReloginEnabled: boolean;
   keepAliveEnabled: boolean;
   keepAliveIntervalMs: number;
   keepAliveRecentUseWindowMs: number;
   webVpnBroker?: HbuWebVpnBrokerOptions;
-  sharedCasIdentity?: {
-    ownerKey: string;
-    studentId: string;
-  };
   allowedGroups: Set<string>;
   naturalTriggerEnabled: boolean;
   naturalTriggerGroups: Set<string>;
@@ -171,8 +167,8 @@ export function apply(ctx: Context, config: Config): void {
     bindPagePath: runtime.bindPagePath,
     publicBaseUrl: runtime.publicBaseUrl,
     bindTokenTtlMs: runtime.bindTokenTtlMs,
+    casSessionTtlMs: runtime.casSessionTtlMs,
     autoReloginEnabled: runtime.autoReloginEnabled,
-    sharedCasIdentity: runtime.sharedCasIdentity,
   });
   const gpaService = new HbuJwGpaService(service, jwClient, hbuCtx.puppeteer, academicCache);
   const scheduleService = new HbuJwScheduleService(service, jwClient, hbuCtx.puppeteer, undefined, academicCache);
@@ -306,13 +302,13 @@ function resolveRuntimeConfig(ctx: Context, config: Config): RuntimeConfig {
     bindPagePath,
     publicBaseUrl,
     bindTokenTtlMs: requirePositiveInteger(config.bindTokenTtlMs ?? DEFAULT_BIND_TOKEN_TTL_MS, 'hbu-jw.bindTokenTtlMs'),
+    casSessionTtlMs: requirePositiveInteger(config.casSessionTtlMs ?? DEFAULT_CAS_SESSION_TTL_MS, 'hbu-jw.casSessionTtlMs'),
     credentialKekPath,
     autoReloginEnabled: config.autoReloginEnabled ?? true,
     keepAliveEnabled: config.keepAliveEnabled ?? false,
     keepAliveIntervalMs: requirePositiveInteger(config.keepAliveIntervalMs ?? DEFAULT_KEEP_ALIVE_INTERVAL_MS, 'hbu-jw.keepAliveIntervalMs'),
     keepAliveRecentUseWindowMs: requirePositiveInteger(config.keepAliveRecentUseWindowMs ?? DEFAULT_KEEP_ALIVE_RECENT_USE_WINDOW_MS, 'hbu-jw.keepAliveRecentUseWindowMs'),
     webVpnBroker,
-    sharedCasIdentity: resolveSharedCasIdentity(config, webVpnBroker !== undefined),
     allowedGroups: requireAllowedGroups(config.allowedGroups, 'hbu-jw.allowedGroups'),
     naturalTriggerEnabled: config.naturalTriggerEnabled === true,
     naturalTriggerGroups: parseGroupSet(config.naturalTriggerGroups ?? ''),
@@ -324,18 +320,6 @@ function resolveRuntimeConfig(ctx: Context, config: Config): RuntimeConfig {
     automationIngestPath: `${DEFAULT_AUTOMATION_PAGE_PATH}/ingest`,
     campusBackgroundPath: `${bindPagePath}/assets/campus-bg.jpg`,
   };
-}
-
-function resolveSharedCasIdentity(config: Config, brokerConfigured: boolean): RuntimeConfig['sharedCasIdentity'] {
-  const ownerKey = config.sharedCasOwnerKey?.trim() ?? '';
-  const studentId = config.sharedCasStudentId?.trim() ?? '';
-  const configured = [ownerKey, studentId].filter(Boolean).length;
-  if (configured === 0) return undefined;
-  if (configured !== 2) throw new Error('hbu-jw shared CAS identity requires owner key and student ID together.');
-  if (!brokerConfigured) throw new Error('hbu-jw shared CAS identity requires the WebVPN broker.');
-  if (!/^[a-z0-9_-]+:[^\s:]+$/i.test(ownerKey)) throw new Error('hbu-jw shared CAS owner key is invalid.');
-  if (!/^\d{8,20}$/.test(studentId)) throw new Error('hbu-jw shared CAS student ID is invalid.');
-  return { ownerKey, studentId };
 }
 
 function resolveWebVpnBroker(config: Config): HbuWebVpnBrokerOptions | undefined {
@@ -369,10 +353,10 @@ function registerWebRoutes(ctx: HbuJwServicesLike, service: HbuJwService, runtim
   ctx.server.post(`${runtime.automationIngestPath}/:token`, async (koaCtx: any) => {
     try {
       const body = await readRequestBody(koaCtx);
-      await service.runExclusive(() => service.ingestSmsMessage(
+      await service.ingestSmsMessage(
         String(koaCtx.params?.token ?? ''),
         String(body.message ?? ''),
-      ));
+      );
       writeJson(koaCtx, 200, { ok: true });
     } catch (error) {
       writeJson(koaCtx, 400, { ok: false, message: toUserMessage(error) });
@@ -419,12 +403,12 @@ function registerWebRoutes(ctx: HbuJwServicesLike, service: HbuJwService, runtim
         writeRedirect(koaCtx, bindPageLocation(runtime, token));
         return;
       }
-      await service.runExclusive(() => service.submitCredentials({
+      await service.submitCredentials({
         token,
         username,
         password: String(body.password ?? ''),
         persistCredentialConsent,
-      }));
+      });
       writeRedirect(koaCtx, bindPageLocation(runtime, token));
     } catch (error) {
       if (error instanceof HbuJwBindSubmissionPendingError) {
@@ -450,7 +434,7 @@ function registerWebRoutes(ctx: HbuJwServicesLike, service: HbuJwService, runtim
     const body = await readRequestBody(koaCtx);
     const token = String(body.token ?? '').trim();
     try {
-      await service.runExclusive(() => service.submitSmsCode(token, String(body.code ?? '')));
+      await service.submitSmsCode(token, String(body.code ?? ''));
       writeRedirect(koaCtx, bindPageLocation(runtime, token));
     } catch (error) {
       const challenge = await service.resolveBindPageChallenge(token).catch(() => null);
@@ -473,7 +457,7 @@ function registerWebRoutes(ctx: HbuJwServicesLike, service: HbuJwService, runtim
     const body = await readRequestBody(koaCtx);
     const token = String(body.token ?? '').trim();
     try {
-      await service.runExclusive(() => service.resendSmsCode(token));
+      await service.resendSmsCode(token);
       writeRedirect(koaCtx, bindPageLocation(runtime, token));
     } catch (error) {
       const challenge = await service.resolveBindPageChallenge(token).catch(() => null);
@@ -532,7 +516,7 @@ function registerKeywordMiddleware(
       return;
     }
 
-    return service.runExclusive(async () => {
+    {
       if (command.kind === 'course_guidance') {
         try {
           const identity = resolveOwnerIdentity(session);
@@ -561,7 +545,7 @@ function registerKeywordMiddleware(
         try {
           const identity = resolveOwnerIdentity(session);
           const result = await service.startBinding(identity);
-          await sendHbuJwReply(nativeFeatureChat, session, command, text, createMentionedReply(identity.qqUserId, `请打开链接完成教务绑定：\n${result.link}\n链接 10 分钟内有效。\n\n网页登录成功后，页面会显示 6 位确认码。请回到这里发送：\n教务确认 <确认码>\n完成绑定。`), {
+          await sendHbuJwReply(nativeFeatureChat, session, command, text, createMentionedReply(identity.qqUserId, `请打开链接完成教务绑定：\n${result.link}\n链接 10 分钟内有效。\n\nCAS 登录遇到短信验证时，短信验证码请回到这里发送：\n教务验证码 <6位短信验证码>\n验证通过后按页面提示继续。\n\n网页登录成功后，页面会显示 6 位确认码。请回到这里发送：\n教务确认 <确认码>\n完成绑定。`), {
             summary: '机器人提供了教务绑定流程；一次性绑定链接未写入历史。',
             includeReplyPayload: false,
           });
@@ -574,17 +558,6 @@ function registerKeywordMiddleware(
       if (command.kind === 'automation') {
         try {
           const identity = resolveOwnerIdentity(session);
-          if (runtime.sharedCasIdentity?.ownerKey === identity.ownerKey) {
-            await sendHbuJwReply(nativeFeatureChat, session, command, text, createMentionedReply(
-              identity.qqUserId,
-              '当前教务账号继续使用服务器上已配置的 iPhone 验证码自动转发，无需重新配置。',
-              'space',
-            ), {
-              summary: '机器人确认该账号继续使用服务器已有的验证码自动转发。',
-              includeReplyPayload: false,
-            });
-            return;
-          }
           const tokens = await service.getSmsAutomationTokens(identity.ownerKey);
           const iosLink = `${runtime.publicBaseUrl}${runtime.automationIosPath}#token=${encodeURIComponent(tokens.ios)}`;
           const androidLink = `${runtime.publicBaseUrl}${runtime.automationAndroidPath}#token=${encodeURIComponent(tokens.android)}`;
@@ -608,19 +581,22 @@ function registerKeywordMiddleware(
         return;
       }
 
-      if (command.kind === 'webvpn_code_help') {
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, '请发送完整命令：教务验证码 <6位数字>。仅在学校 WebVPN 等待短信验证时使用；教务绑定页面显示的验证码请直接填在绑定页面。', {
-          summary: '机器人说明 WebVPN 短信验证码命令格式。',
+      if (command.kind === 'cas_sms_code_help') {
+        await sendHbuJwReply(nativeFeatureChat, session, command, text, '请发送完整命令：教务验证码 <6位数字>。该命令用于填写统一认证短信验证码。', {
+          summary: '机器人说明统一认证短信验证码命令格式。',
         });
         return;
       }
 
-      if (command.kind === 'webvpn_code') {
+      if (command.kind === 'cas_sms_code') {
         try {
           const identity = resolveOwnerIdentity(session);
-          await service.submitWebVpnCode(identity, command.code);
-          await sendHbuJwReply(nativeFeatureChat, session, command, text, createMentionedReply(identity.qqUserId, 'WebVPN 验证码已提交，请重试刚才的教务查询。', 'space'), {
-            summary: 'WebVPN 短信验证码已提交。',
+          const result = await service.submitSmsCodeForIdentity(identity, command.code);
+          const message = result.confirmCode
+            ? `统一认证短信验证码已验证。请发送“教务确认 ${result.confirmCode}”完成绑定。`
+            : '统一认证短信验证码已验证，请重试刚才的教务查询。';
+          await sendHbuJwReply(nativeFeatureChat, session, command, text, createMentionedReply(identity.qqUserId, message, 'space'), {
+            summary: '统一认证短信验证码已提交。',
           });
         } catch (error) {
           await sendHbuJwError(nativeFeatureChat, session, command, text, error);
@@ -772,7 +748,7 @@ function registerKeywordMiddleware(
           await sendHbuJwError(nativeFeatureChat, session, command, text, error);
         }
       }
-    });
+    }
   });
 }
 
@@ -841,8 +817,8 @@ type HbuJwCommand =
   | { kind: 'automation' }
   | { kind: 'confirm_help' }
   | { kind: 'confirm'; confirmCode: string }
-  | { kind: 'webvpn_code_help' }
-  | { kind: 'webvpn_code'; code: string }
+  | { kind: 'cas_sms_code_help' }
+  | { kind: 'cas_sms_code'; code: string }
   | { kind: 'status' }
   | { kind: 'unbind' }
   | { kind: 'gpa' }
@@ -863,7 +839,7 @@ interface HbuJwHistoryReplyOptions {
 
 function hbuJwHistoryUserText(command: HbuJwCommand, text: string): string {
   if (command.kind === 'confirm') return '教务确认 <确认码已隐藏>';
-  if (command.kind === 'webvpn_code') return '教务验证码 <验证码已隐藏>';
+  if (command.kind === 'cas_sms_code') return '教务验证码 <验证码已隐藏>';
   return text;
 }
 
@@ -894,10 +870,10 @@ async function sendHbuJwError(
   error: unknown,
 ): Promise<void> {
   const message = toUserMessage(error);
-  const sensitive = command.kind === 'confirm' || command.kind === 'webvpn_code';
+  const sensitive = command.kind === 'confirm' || command.kind === 'cas_sms_code';
   const sensitiveCode = command.kind === 'confirm'
     ? command.confirmCode
-    : command.kind === 'webvpn_code'
+    : command.kind === 'cas_sms_code'
       ? command.code
       : null;
   const sensitiveLabel = command.kind === 'confirm' ? '<确认码已隐藏>' : '<验证码已隐藏>';
@@ -931,7 +907,7 @@ export function buildHbuJwCapabilityReference(
   return [
     `教务功能（当前会话${enabled ? '可用' : '未启用'}）：${invocation}`,
     '- 总入口：“教务”或“教务系统”，返回完整教务菜单。',
-    '- 账号：“教务绑定”、“教务确认 <6位数字确认码>”、“教务验证码 <6位数字>”、“教务自动化”、“教务状态”、“教务解绑”。',
+    '- 账号：“教务绑定”、“教务确认 <6位数字确认码>”、“教务验证码 <6位统一认证短信验证码>”、“教务自动化”、“教务状态”、“教务解绑”。',
     '- 查询：“GPA”、“成绩 [index]”、“成绩 <课程名或课程号>”、“匿名成绩”、“选课结果”、“课表”、“完整课表”、“考试安排”。',
     ...(guidanceRequested ? [
       '- AI 选课指导关键词：“选课指导”。该功能只给出指导，不执行实际选课。',
@@ -971,9 +947,9 @@ export function parseHbuJwCommand(text: string): HbuJwCommand | null {
   if (/^教务(?:确认|确定)\s*$/.test(text)) return { kind: 'confirm_help' };
   const confirm = text.match(/^教务(?:确认|确定)\s+(\d{6})$/);
   if (confirm?.[1]) return { kind: 'confirm', confirmCode: confirm[1] };
-  if (/^教务验证码\s*$/.test(text)) return { kind: 'webvpn_code_help' };
-  const webVpnCode = text.match(/^教务验证码\s+(\d{6})$/);
-  if (webVpnCode?.[1]) return { kind: 'webvpn_code', code: webVpnCode[1] };
+  if (/^教务验证码\s*$/.test(text)) return { kind: 'cas_sms_code_help' };
+  const casSmsCode = text.match(/^教务验证码\s+(\d{6})$/);
+  if (casSmsCode?.[1]) return { kind: 'cas_sms_code', code: casSmsCode[1] };
   if (text === '教务状态') return { kind: 'status' };
   if (text === '教务解绑') return { kind: 'unbind' };
   if (text.toUpperCase() === 'GPA') return { kind: 'gpa' };
