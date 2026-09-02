@@ -86,7 +86,7 @@ type RequestOptions = Omit<RequestInit, 'headers'> & {
 const PRIMARY_ACADEMIC_ORIGIN = 'https://zhjw.hbu.cn';
 const ACADEMIC_ORIGIN_ALIASES = ['https://zhjw.hbu.cn', 'https://zhjw.hbu.edu.cn'] as const;
 const CAS_ORIGIN = 'https://cas.hbu.edu.cn';
-const CAS_SERVICE = 'https://zhjw.hbu.cn/login';
+const CAS_SERVICE = 'https://v.hbu.cn/login?cas_login=true';
 const CAS_RESEND_DELAY_MS = 120_000;
 const CAS_RSA_MODULUS_HEX = '00b5eeb166e069920e80bebd1fea4829d3d1f3216f2aabe79b6c47a3c18dcee5fd22c2e7ac519cab59198ece036dcf289ea8201e2a0b9ded307f8fb704136eaeb670286f5ad44e691005ba9ea5af04ada5367cd724b5a26fdb5120cc95b6431604bd219c6b7d83a6f8f24b43918ea988a76f93c333aa5a20991493d4eb1117e7b1';
 const CAS_RSA_MODULUS = BigInt(`0x${CAS_RSA_MODULUS_HEX}`);
@@ -368,23 +368,11 @@ export class HbuJwHttpClient {
     casAuthenticatedAt: number,
   ): Promise<HbuJwLoginResult> {
     const ticket = typeof payload?.ticket === 'string' ? payload.ticket : '';
-    if (!ticket) throw casPayloadError(payload, 'cas_ticket_missing', '统一认证没有返回教务 service ticket。');
+    if (!ticket) throw casPayloadError(payload, 'cas_ticket_missing', '统一认证没有返回 WebVPN service ticket。');
     if (typeof payload.tgt === 'string' && payload.tgt.length > 0) casJar.set('CASTGC', payload.tgt);
 
+    await this.loginWebVpnWithCas(username, ticket, casJar);
     const academicJar = new CookieJar('broker', this.baseOrigin, username, username);
-    const target = new URL(CAS_SERVICE);
-    target.searchParams.set('ticket', ticket);
-    const page = await this.request(target.href, {
-      jar: academicJar,
-      headers: { accept: 'text/html,application/xhtml+xml' },
-    });
-    if (page.response.status !== 200) {
-      throw new HbuJwLoginError('统一认证通过后没有建立可用的教务登录态。', {
-        code: 'cas_academic_session_missing',
-        diagnostic: `CAS consume status=${page.response.status} path=${new URL(page.url).pathname}`,
-        category: 'protocol',
-      });
-    }
     const index = await this.request('/index', { jar: academicJar });
     if (index.response.status !== 200 || !isAuthenticatedHtml(index.text)) {
       throw new HbuJwLoginError('统一认证通过后没有建立可用的教务首页登录态。', {
@@ -400,6 +388,48 @@ export class HbuJwHttpClient {
       casSession: casJar.serialize(),
       casAuthenticatedAt,
     };
+  }
+
+  private async loginWebVpnWithCas(
+    username: string,
+    ticket: string,
+    casJar: CasCookieJar,
+  ): Promise<void> {
+    const broker = this.webVpnBroker;
+    if (!broker) throw new Error('CAS WebVPN login requires WebVPN broker');
+    let brokerResponse: Response;
+    try {
+      brokerResponse = await broker.fetchImpl(`${broker.url}/v1/cas/login`, {
+        method: 'POST',
+        headers: {
+          authorization: broker.authorization,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          webVpnSessionKey: username,
+          ticket,
+          casCookies: casJar.cookies(),
+        }),
+        signal: AbortSignal.timeout(25_000),
+      });
+    } catch (error) {
+      throw new HbuJwLoginError('学校 WebVPN CAS 登录服务当前无法访问，请稍后重试。', {
+        code: 'webvpn_cas_login_unreachable',
+        diagnostic: describeError(error),
+        category: 'upstream',
+        cause: error,
+      });
+    }
+    const payload = await parseBrokerPayload(brokerResponse);
+    if (!brokerResponse.ok || payload.ok !== true) {
+      const code = typeof payload.code === 'string' ? payload.code : 'webvpn_cas_login_failed';
+      const brokerMessage = typeof payload.message === 'string' ? payload.message : null;
+      throw new HbuJwLoginError(webVpnBrokerUserMessage(code), {
+        code,
+        diagnostic: `broker status=${brokerResponse.status} code=${code}${brokerMessage ? ` message=${brokerMessage}` : ''}`,
+        category: 'upstream',
+      });
+    }
   }
 
   private async createSolvedCasCaptcha(username: string, casJar: CasCookieJar): Promise<{ uid: string; answer: string }> {
@@ -450,20 +480,33 @@ export class HbuJwHttpClient {
     jar: CasCookieJar,
     options: Omit<RequestOptions, 'headers'> & { headers?: Record<string, string> } = {},
   ): Promise<{ response: Response; text: string }> {
-    if (!this.webVpnBroker) throw new Error('CAS request requires WebVPN broker');
     const target = new URL(path, CAS_ORIGIN);
     if (target.origin !== CAS_ORIGIN) throw new Error('CAS request origin is invalid');
     const { headers = {}, method = 'GET', body, ...requestOptions } = options;
-    const response = await this.requestThroughBroker({
-      target,
-      method: String(method).toUpperCase(),
-      headers,
-      body,
-      requestOptions,
-      cookies: jar.cookies(),
-      transport: 'broker',
-      webVpnSessionKey,
-    });
+    let response: Response;
+    try {
+      response = await this.fetchImpl(target.href, {
+        ...requestOptions,
+        method: String(method).toUpperCase(),
+        body,
+        headers: {
+          'user-agent': this.userAgent,
+          ...headers,
+          ...(jar.cookies().length > 0
+            ? { cookie: jar.cookies().map(({ name, value }) => `${name}=${value}`).join('; ') }
+            : {}),
+        },
+        redirect: 'manual' as const,
+        signal: AbortSignal.timeout(25_000),
+      });
+    } catch (error) {
+      throw new HbuJwLoginError('统一认证服务当前无法访问，请稍后重试。', {
+        code: 'cas_unreachable',
+        diagnostic: describeError(error),
+        category: 'upstream',
+        cause: error,
+      });
+    }
     jar.remember(readSetCookieHeaders(response.headers));
     return { response, text: await response.text() };
   }
@@ -1166,6 +1209,10 @@ export class HbuJwHttpClient {
 
 function webVpnBrokerUserMessage(code: string): string {
   switch (code) {
+    case 'webvpn_cas_login_unavailable':
+      return '该用户的 WebVPN CAS 会话当前不可用，请重新发起教务绑定。';
+    case 'webvpn_cas_login_failed':
+      return 'WebVPN CAS 登录未完成，请稍后重试并重新发起教务绑定。';
     case 'webvpn_session_expired':
       return '学校 WebVPN 的资源会话已失效，自动重新登录后仍未恢复。请稍后重试；如果持续出现，请先完成 WebVPN 验证。';
     case 'webvpn_unavailable':

@@ -3251,17 +3251,25 @@ describe('hbu-jw http client', () => {
 
   it('reports the failed WebVPN recovery stage without exposing broker internals', async () => {
     const client = new HbuJwHttpClient({
+      fetchImpl: vi.fn(async (url: string | URL | Request) => new Response(
+        new URL(String(url)).pathname === '/lyuapServer/kaptcha'
+          ? JSON.stringify({ uid: 'captcha', content: 'data:image/png;base64,AA==' })
+          : JSON.stringify({ ticket: 'ST-webvpn-ticket' }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )) as never,
       webVpnBroker: {
         url: 'http://127.0.0.1:8789',
         token: Buffer.alloc(32, 7),
-        fetchImpl: vi.fn(async () => new Response(JSON.stringify({
-          ok: false,
-          code: 'webvpn_session_expired',
-          message: 'HBU WebVPN resource session remained expired after forced login',
-        }), {
-          status: 503,
-          headers: { 'content-type': 'application/json' },
-        })),
+        fetchImpl: vi.fn(async (url: string | URL | Request) => String(url).endsWith('/v1/captcha/solve')
+          ? Response.json({ ok: true, result: { answer: 1 } })
+          : new Response(JSON.stringify({
+            ok: false,
+            code: 'webvpn_session_expired',
+            message: 'HBU WebVPN resource session remained expired after forced login',
+          }), {
+            status: 503,
+            headers: { 'content-type': 'application/json' },
+          })),
       },
     });
 
@@ -3274,17 +3282,25 @@ describe('hbu-jw http client', () => {
 
   it('reports an unexpected academic redirect without presenting it as session expiry', async () => {
     const client = new HbuJwHttpClient({
+      fetchImpl: vi.fn(async (url: string | URL | Request) => new Response(
+        new URL(String(url)).pathname === '/lyuapServer/kaptcha'
+          ? JSON.stringify({ uid: 'captcha', content: 'data:image/png;base64,AA==' })
+          : JSON.stringify({ ticket: 'ST-webvpn-ticket' }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )) as never,
       webVpnBroker: {
         url: 'http://127.0.0.1:8789',
         token: Buffer.alloc(32, 7),
-        fetchImpl: vi.fn(async () => new Response(JSON.stringify({
-          ok: false,
-          code: 'unexpected_resource_redirect',
-          message: 'HBU WebVPN returned an unexpected resource redirect',
-        }), {
-          status: 502,
-          headers: { 'content-type': 'application/json' },
-        })),
+        fetchImpl: vi.fn(async (url: string | URL | Request) => String(url).endsWith('/v1/captcha/solve')
+          ? Response.json({ ok: true, result: { answer: 1 } })
+          : new Response(JSON.stringify({
+            ok: false,
+            code: 'unexpected_resource_redirect',
+            message: 'HBU WebVPN returned an unexpected resource redirect',
+          }), {
+            status: 502,
+            headers: { 'content-type': 'application/json' },
+          })),
       },
     });
 
@@ -3362,32 +3378,23 @@ describe('hbu-jw http client', () => {
 
   it('uses the CAS account response to send and validate SMS without collecting a phone number', async () => {
     const token = Buffer.alloc(32, 11);
-    const requests: Array<{ path: string; body: string; cookies: Array<{ name: string; value: string }> }> = [];
+    const requests: Array<{ endpoint: string; path?: string; body?: string; cookies?: unknown }> = [];
     let ticketRequests = 0;
-    const brokerFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      if (String(url).endsWith('/v1/captcha/solve')) {
-        const payload = JSON.parse(String(init?.body));
-        expect(payload.content).toBe('data:image/png;base64,AA==');
-        return Response.json({ ok: true, result: { answer: 14 } });
-      }
-      const request = JSON.parse(String(init?.body)) as {
-        targetUrl: string;
-        bodyBase64?: string;
-        cookies: Array<{ name: string; value: string }>;
-      };
-      const target = new URL(request.targetUrl);
-      const body = Buffer.from(request.bodyBase64 ?? '', 'base64').toString();
-      requests.push({ path: target.pathname, body, cookies: request.cookies });
-      const respond = (status: number, value: string, setCookies: string[] = []) => Response.json({
-        ok: true,
-        status,
-        headers: { 'content-type': 'application/json; charset=UTF-8' },
-        setCookies,
-        bodyBase64: Buffer.from(value).toString('base64'),
-      });
-
+    const casRespond = (status: number, value: string, setCookies: string[] = []) => new Response(value, {
+      status,
+      headers: {
+        'content-type': 'application/json; charset=UTF-8',
+        ...(setCookies.length > 0 ? { 'set-cookie': setCookies.join(', ') } : {}),
+      },
+    });
+    const casFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const target = new URL(String(url));
+      const body = typeof init?.body === 'string'
+        ? init.body
+        : init?.body instanceof URLSearchParams ? init.body.toString() : '';
+      requests.push({ endpoint: 'cas', path: target.pathname, body, cookies: new Headers(init?.headers).get('cookie') });
       if (target.pathname === '/lyuapServer/kaptcha') {
-        return respond(200, JSON.stringify({ uid: 'captcha-uid', content: 'data:image/png;base64,AA==' }), ['CASSESSION=cas-one; Path=/']);
+        return casRespond(200, JSON.stringify({ uid: 'captcha-uid', content: 'data:image/png;base64,AA==' }), ['CASSESSION=cas-one; Path=/']);
       }
       if (target.pathname === '/lyuapServer/v1/tickets') {
         ticketRequests += 1;
@@ -3399,11 +3406,12 @@ describe('hbu-jw http client', () => {
           + 'fb05af78b37fc4a8a45da5c98de89b2c22b898c804219ead1cb0e15060bc90',
         );
         expect(form.get('loginType')).toBe('');
+        expect(form.get('service')).toBe('https://v.hbu.cn/login?cas_login=true');
         if (ticketRequests === 1) {
           expect(form.get('id')).toBe('captcha-uid');
           expect(form.has('uid')).toBe(false);
           expect(form.get('code')).toBe('14');
-          return respond(200, JSON.stringify({
+          return casRespond(200, JSON.stringify({
             meta: { success: true },
             data: {
               code: 'TWOVERIFY',
@@ -3415,7 +3423,7 @@ describe('hbu-jw http client', () => {
         expect(form.has('id')).toBe(false);
         expect(form.has('uid')).toBe(false);
         expect(form.has('code')).toBe(false);
-        return respond(201, JSON.stringify({ ticket: 'ST-academic-ticket', tgt: 'TGT-persisted' }));
+        return casRespond(201, JSON.stringify({ ticket: 'ST-webvpn-ticket', tgt: 'TGT-persisted' }));
       }
       if (target.pathname === '/lyuapServer/login/mobile/generateCode') {
         expect(JSON.parse(body)).toEqual({
@@ -3423,7 +3431,7 @@ describe('hbu-jw http client', () => {
           username: '20231202052',
           module: '0',
         });
-        return respond(200, JSON.stringify({ meta: { success: true }, data: true }));
+        return casRespond(200, JSON.stringify({ meta: { success: true }, data: true }));
       }
       if (target.pathname === '/lyuapServer/login/twoVertify') {
         expect(JSON.parse(body)).toMatchObject({
@@ -3431,13 +3439,41 @@ describe('hbu-jw http client', () => {
           credential: '123456',
           principal: '13900139000',
           type: '0',
+          service: 'https://v.hbu.cn/login?cas_login=true',
           twoVerifyType: 'REMOTE_LOGIN',
         });
-        return respond(200, JSON.stringify({ meta: { success: true }, data: { flag: true } }));
+        return casRespond(200, JSON.stringify({ meta: { success: true }, data: { flag: true } }));
       }
-      if (target.pathname === '/login' && target.searchParams.get('ticket') === 'ST-academic-ticket') {
-        return respond(200, '<html><body>URP综合教务系统首页</body></html>', ['JSESSIONID=academic-session; Path=/']);
+      throw new Error(`unexpected CAS request ${target.pathname}`);
+    });
+    const brokerFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith('/v1/captcha/solve')) {
+        const payload = JSON.parse(String(init?.body));
+        expect(payload.content).toBe('data:image/png;base64,AA==');
+        return Response.json({ ok: true, result: { answer: 14 } });
       }
+      if (String(url).endsWith('/v1/cas/login')) {
+        const payload = JSON.parse(String(init?.body));
+        expect(payload).toMatchObject({ webVpnSessionKey: '20231202052', ticket: 'ST-webvpn-ticket' });
+        expect(payload.casCookies).toContainEqual({ name: 'CASSESSION', value: 'cas-one' });
+        return Response.json({ ok: true });
+      }
+      const request = JSON.parse(String(init?.body)) as {
+        targetUrl: string;
+        bodyBase64?: string;
+        cookies: Array<{ name: string; value: string }>;
+      };
+      const target = new URL(request.targetUrl);
+      const body = Buffer.from(request.bodyBase64 ?? '', 'base64').toString();
+      requests.push({ endpoint: 'broker', path: target.pathname, body, cookies: request.cookies });
+      const respond = (status: number, value: string, setCookies: string[] = []) => Response.json({
+        ok: true,
+        status,
+        headers: { 'content-type': 'application/json; charset=UTF-8' },
+        setCookies,
+        bodyBase64: Buffer.from(value).toString('base64'),
+      });
+
       if (target.pathname === '/index') {
         return respond(200, '<html><body>URP综合教务系统首页</body></html>');
       }
@@ -3447,6 +3483,7 @@ describe('hbu-jw http client', () => {
       return respond(404, 'missing');
     });
     const client = new HbuJwHttpClient({
+      fetchImpl: casFetch as never,
       webVpnBroker: { url: 'http://127.0.0.1:8789', token, fetchImpl: brokerFetch as never },
     });
 
@@ -3458,40 +3495,45 @@ describe('hbu-jw http client', () => {
 
     expect(completed).toMatchObject({
       kind: 'authenticated',
-      cookieJar: { transport: 'broker', cookies: [{ name: 'JSESSIONID', value: 'academic-session' }] },
+      cookieJar: { transport: 'broker', cookies: [] },
       casSession: { cookies: expect.arrayContaining([{ name: 'CASTGC', value: 'TGT-persisted' }]) },
     });
-    expect(requests.find((request) => request.path.endsWith('/generateCode'))?.cookies)
-      .toContainEqual({ name: 'CASSESSION', value: 'cas-one' });
+    expect(requests.find((request) => request.path?.endsWith('/generateCode'))?.cookies)
+      .toContain('CASSESSION=cas-one');
   });
 
   it('matches the CAS legacy RSA wire format for Unicode passwords', async () => {
     const token = Buffer.alloc(32, 12);
     let encryptedPassword = '';
+    const casFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const target = new URL(String(url));
+      const body = typeof init?.body === 'string'
+        ? init.body
+        : init?.body instanceof URLSearchParams ? init.body.toString() : '';
+      if (target.pathname === '/lyuapServer/kaptcha') {
+        return new Response(JSON.stringify({ uid: 'captcha-unicode', content: 'data:image/png;base64,AA==' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (target.pathname === '/lyuapServer/v1/tickets') {
+        const form = new URLSearchParams(body);
+        encryptedPassword = form.get('password') ?? '';
+        return new Response(JSON.stringify({ meta: { success: true }, data: { code: 'CODEFALSE' } }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      throw new Error(`unexpected CAS request ${target.pathname}`);
+    });
     const brokerFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       if (String(url).endsWith('/v1/captcha/solve')) {
         return Response.json({ ok: true, result: { answer: 7 } });
       }
-      const request = JSON.parse(String(init?.body)) as { targetUrl: string; bodyBase64?: string };
-      const target = new URL(request.targetUrl);
-      const respond = (status: number, value: string) => Response.json({
-        ok: true,
-        status,
-        headers: { 'content-type': 'application/json; charset=UTF-8' },
-        setCookies: [],
-        bodyBase64: Buffer.from(value).toString('base64'),
-      });
-      if (target.pathname === '/lyuapServer/kaptcha') {
-        return respond(200, JSON.stringify({ uid: 'captcha-unicode', content: 'data:image/png;base64,AA==' }));
-      }
-      if (target.pathname === '/lyuapServer/v1/tickets') {
-        const form = new URLSearchParams(Buffer.from(request.bodyBase64 ?? '', 'base64').toString());
-        encryptedPassword = form.get('password') ?? '';
-        return respond(200, JSON.stringify({ meta: { success: true }, data: { code: 'CODEFALSE' } }));
-      }
-      return respond(404, '{}');
+      throw new Error('unexpected broker request');
     });
     const client = new HbuJwHttpClient({
+      fetchImpl: casFetch as never,
       webVpnBroker: { url: 'http://127.0.0.1:8789', token, fetchImpl: brokerFetch as never },
     });
 
