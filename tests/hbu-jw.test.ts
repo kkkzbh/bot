@@ -3401,6 +3401,7 @@ describe('hbu-jw http client', () => {
       }
       if (target.pathname === '/lyuapServer/login/twoVertify') {
         const requestHeaders = new Headers(init?.headers);
+        expect(requestHeaders.get('content-type')).toBe('application/json;charset=UTF-8');
         expect(requestHeaders.get('loginToken')).toBe('loginToken');
         expect(requestHeaders.get('loginUserToken')).toMatch(/^[0-9a-f]+$/);
         expect(JSON.parse(body)).toMatchObject({
