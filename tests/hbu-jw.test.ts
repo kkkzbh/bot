@@ -3400,6 +3400,9 @@ describe('hbu-jw http client', () => {
         return casRespond(200, JSON.stringify({ meta: { success: true }, data: true }));
       }
       if (target.pathname === '/lyuapServer/login/twoVertify') {
+        const requestHeaders = new Headers(init?.headers);
+        expect(requestHeaders.get('loginToken')).toBe('loginToken');
+        expect(requestHeaders.get('loginUserToken')).toMatch(/^[0-9a-f]+$/);
         expect(JSON.parse(body)).toMatchObject({
           userName: '20231202052',
           credential: '123456',

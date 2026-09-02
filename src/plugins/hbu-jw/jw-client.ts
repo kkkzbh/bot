@@ -490,6 +490,8 @@ export class HbuJwHttpClient {
         body,
         headers: {
           'user-agent': this.userAgent,
+          loginToken: 'loginToken',
+          loginUserToken: encryptCasToken(),
           ...headers,
           ...(jar.cookies().length > 0
             ? { cookie: jar.cookies().map(({ name, value }) => `${name}=${value}`).join('; ') }
