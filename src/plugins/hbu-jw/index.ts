@@ -900,8 +900,9 @@ async function sendHbuJwError(
     : command.kind === 'webvpn_code'
       ? command.code
       : null;
+  const sensitiveLabel = command.kind === 'confirm' ? '<确认码已隐藏>' : '<验证码已隐藏>';
   const historyMessage = sensitive
-    ? message.replaceAll(sensitiveCode ?? '', '<验证码已隐藏>')
+    ? message.replaceAll(sensitiveCode ?? '', sensitiveLabel)
     : message;
   await sendHbuJwReply(nativeFeatureChat, session, command, text, message, {
     summary: `教务功能未完成：${historyMessage}`,
