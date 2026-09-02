@@ -255,32 +255,6 @@ export class HbuJwService {
     });
   }
 
-  async submitSmsCodeForIdentity(identity: OwnerIdentity, code: string): Promise<SubmitCredentialsResult> {
-    const normalizedCode = code.trim();
-    if (!/^\d{6}$/.test(normalizedCode)) {
-      throw new HbuJwUserError('请发送完整命令：教务验证码 <6位数字>。');
-    }
-    return this.casPool.runExclusive(identity.ownerKey, async () => {
-      const now = this.now();
-      await this.store.cleanupExpiredChallenges(now);
-      const waiting = (await this.store.findActiveChallenges(identity.ownerKey))
-        .filter((challenge) => challenge.status === 'awaiting_sms');
-      if (waiting.length === 0) {
-        throw new HbuJwUserError('当前没有等待中的统一认证短信验证码，请重新发起教务绑定或查询。');
-      }
-      if (waiting.length !== 1) {
-        throw new HbuJwUserError('当前存在多个统一认证验证码事务，请重新发起教务绑定或查询。');
-      }
-      const [challenge] = waiting;
-      if (challenge.channelId !== identity.channelId) {
-        throw new HbuJwUserError('请回到发起教务操作的原群聊发送验证码。');
-      }
-      const result = await this.completeSmsChallenge(challenge, normalizedCode);
-      await this.audit(identity.ownerKey, 'cas_sms_command_submitted', 'ok');
-      return result;
-    });
-  }
-
   async getSmsAutomationTokens(ownerKey: string): Promise<SmsAutomationTokens> {
     return this.casPool.runExclusive(ownerKey, async () => ({
       ios: await this.getOrCreateSmsDeviceToken(ownerKey, 'ios'),
@@ -298,7 +272,7 @@ export class HbuJwService {
       if (uniqueCodes.length !== 1) throw new HbuJwUserError('短信中没有唯一的六位验证码。');
       const waiting = (await this.store.findActiveChallenges(device.ownerKey))
         .filter((challenge) => challenge.status === 'awaiting_sms');
-      if (waiting.length !== 1) throw new HbuJwUserError('当前没有唯一的教务验证码事务。');
+      if (waiting.length !== 1) throw new HbuJwUserError('当前没有唯一的等待中短信验证事务。');
       await this.completeSmsChallenge(waiting[0]!, uniqueCodes[0]!);
     });
   }

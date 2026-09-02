@@ -782,7 +782,7 @@ describe('hbu-jw binding service', () => {
     expect(JSON.stringify(row)).not.toContain(result.confirmCode);
   });
 
-  it('persists an owner-scoped CAS SMS challenge and completes binding without a phone input', async () => {
+  it('persists an owner-scoped CAS SMS challenge and completes binding from the web form', async () => {
     const casChallenge: HbuJwCasChallenge = {
       version: 1,
       username: '20231202052',
@@ -827,45 +827,13 @@ describe('hbu-jw binding service', () => {
     expect(JSON.stringify(waitingRow)).not.toContain('13900139000');
     expect(JSON.stringify(waitingRow)).not.toContain('secret-password');
 
-    const verified = await service.submitSmsCodeForIdentity(identity(), '123456');
+    const verified = await service.submitSmsCode(token, '123456');
     expect(completeSmsLogin).toHaveBeenCalledWith(expect.objectContaining({ username: '20231202052' }), 'secret-password', '123456');
     expect(verified.state).toBe('success');
     await service.confirmBinding(identity(), verified.confirmCode);
     const session = database.tables.get('hbu_jw_session')?.[0];
     expect(session).toMatchObject({ status: 'active', casSessionCipher: expect.any(String) });
     expect(JSON.stringify(session)).not.toContain('tgt-secret');
-  });
-
-  it('rejects a CAS SMS command from a different channel', async () => {
-    const casChallenge: HbuJwCasChallenge = {
-      version: 1,
-      username: '20231202052',
-      casSession: { version: 1, cookies: [{ name: 'CASSESSION', value: 'cas-secret' }] },
-      verification: {
-        uid: 'two-verify-uid',
-        phone: '13900139000',
-        twoVerifyType: 'REMOTE_LOGIN',
-        isCommonIP: false,
-      },
-    };
-    const { service } = createService({
-      beginLogin: async () => ({
-        kind: 'awaiting_sms',
-        challenge: casChallenge,
-        maskedPhone: '139****9000',
-        resendAvailableAt: 121_000,
-      }),
-    });
-    const started = await service.startBinding(identity());
-    await service.submitCredentials({
-      token: extractToken(started.link),
-      username: '20231202052',
-      password: 'secret-password',
-      persistCredentialConsent: true,
-    });
-
-    await expect(service.submitSmsCodeForIdentity(identity({ channelId: 'group:200' }), '123456'))
-      .rejects.toThrow('发起教务操作的原群聊');
   });
 
   it('expires a persisted CAS session at the three-day boundary', async () => {
@@ -943,7 +911,7 @@ describe('hbu-jw binding service', () => {
     expect(completeSmsLogin).toHaveBeenCalledWith(expect.objectContaining({ username: '20231202052' }), 'secret-password', '654321');
     await expect(service.resolveBindPageChallenge(token)).resolves.toMatchObject({ state: 'success' });
     await expect(service.ingestSmsMessage(tokens.android, '【河北大学】验证码 123456'))
-      .rejects.toThrow('当前没有唯一的教务验证码事务');
+      .rejects.toThrow('当前没有唯一的等待中短信验证事务');
   });
 
   it('creates a one-time SMS link when an account-scoped CAS session expires', async () => {
@@ -1516,9 +1484,8 @@ describe('hbu-jw menu module', () => {
 
   it('parses the trailing course query argument as a sequence offset', () => {
     expect(parseHbuJwCommand('教务自动化')).toEqual({ kind: 'automation' });
-    expect(parseHbuJwCommand('教务验证码')).toEqual({ kind: 'cas_sms_code_help' });
-    expect(parseHbuJwCommand('教务验证码 123456')).toEqual({ kind: 'cas_sms_code', code: '123456' });
-    expect(parseHbuJwCommand('教务验证码 12345')).toBeNull();
+    expect(parseHbuJwCommand('教务验证码')).toBeNull();
+    expect(parseHbuJwCommand('教务验证码 123456')).toBeNull();
     expect(parseCourseQueryCommand('课程查询 软件工程')).toEqual({
       kind: 'course_query',
       courseQuery: '软件工程',
@@ -1582,7 +1549,6 @@ describe('hbu-jw menu module', () => {
         [
           ['教务绑定', '绑定教务账号'],
           ['教务确认 <确认码>', '网页登录成功后确认绑定'],
-          ['教务验证码 <6位数字>', '提交统一认证短信验证码'],
           ['教务状态', '检查当前绑定状态'],
           ['教务解绑', '解除教务账号与QQ的绑定，相关加密数据也会清除'],
         ],
@@ -4412,7 +4378,7 @@ describe('hbu-jw plugin integration', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it('explains the CAS SMS code command when the code is missing', async () => {
+  it('does not expose a chat command for CAS SMS codes', async () => {
     const dir = createTempDir();
     const middleware = vi.fn();
     const ctx = {
@@ -4445,8 +4411,8 @@ describe('hbu-jw plugin integration', () => {
       send,
     }, next);
 
-    expect(send).toHaveBeenCalledWith('请发送完整命令：教务验证码 <6位数字>。该命令用于填写统一认证短信验证码。');
-    expect(next).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalled();
   });
 
   it('passes bare hbu-jw keywords through outside natural trigger groups', async () => {

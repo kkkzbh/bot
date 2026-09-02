@@ -545,7 +545,7 @@ function registerKeywordMiddleware(
         try {
           const identity = resolveOwnerIdentity(session);
           const result = await service.startBinding(identity);
-          await sendHbuJwReply(nativeFeatureChat, session, command, text, createMentionedReply(identity.qqUserId, `请打开链接完成教务绑定：\n${result.link}\n链接 10 分钟内有效。\n\nCAS 登录遇到短信验证时，短信验证码请回到这里发送：\n教务验证码 <6位短信验证码>\n验证通过后按页面提示继续。\n\n网页登录成功后，页面会显示 6 位确认码。请回到这里发送：\n教务确认 <确认码>\n完成绑定。`), {
+          await sendHbuJwReply(nativeFeatureChat, session, command, text, createMentionedReply(identity.qqUserId, `请打开链接完成教务绑定：\n${result.link}\n链接 10 分钟内有效。\n\n请在网页内完成 CAS 登录，并直接在网页输入收到的短信验证码。验证通过后按页面提示继续。\n\n网页登录成功后，页面会显示 6 位确认码。请回到这里发送：\n教务确认 <确认码>\n完成绑定。`), {
             summary: '机器人提供了教务绑定流程；一次性绑定链接未写入历史。',
             includeReplyPayload: false,
           });
@@ -578,29 +578,6 @@ function registerKeywordMiddleware(
         await sendHbuJwReply(nativeFeatureChat, session, command, text, '请发送完整确认命令：教务确认 <6位确认码>。确认码会在网页登录成功后的页面上显示。', {
           summary: '机器人说明教务确认码必须是 6 位数字。',
         });
-        return;
-      }
-
-      if (command.kind === 'cas_sms_code_help') {
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, '请发送完整命令：教务验证码 <6位数字>。该命令用于填写统一认证短信验证码。', {
-          summary: '机器人说明统一认证短信验证码命令格式。',
-        });
-        return;
-      }
-
-      if (command.kind === 'cas_sms_code') {
-        try {
-          const identity = resolveOwnerIdentity(session);
-          const result = await service.submitSmsCodeForIdentity(identity, command.code);
-          const message = result.confirmCode
-            ? `统一认证短信验证码已验证。请发送“教务确认 ${result.confirmCode}”完成绑定。`
-            : '统一认证短信验证码已验证，请重试刚才的教务查询。';
-          await sendHbuJwReply(nativeFeatureChat, session, command, text, createMentionedReply(identity.qqUserId, message, 'space'), {
-            summary: '统一认证短信验证码已提交。',
-          });
-        } catch (error) {
-          await sendHbuJwError(nativeFeatureChat, session, command, text, error);
-        }
         return;
       }
 
@@ -817,8 +794,6 @@ type HbuJwCommand =
   | { kind: 'automation' }
   | { kind: 'confirm_help' }
   | { kind: 'confirm'; confirmCode: string }
-  | { kind: 'cas_sms_code_help' }
-  | { kind: 'cas_sms_code'; code: string }
   | { kind: 'status' }
   | { kind: 'unbind' }
   | { kind: 'gpa' }
@@ -839,7 +814,6 @@ interface HbuJwHistoryReplyOptions {
 
 function hbuJwHistoryUserText(command: HbuJwCommand, text: string): string {
   if (command.kind === 'confirm') return '教务确认 <确认码已隐藏>';
-  if (command.kind === 'cas_sms_code') return '教务验证码 <验证码已隐藏>';
   return text;
 }
 
@@ -870,13 +844,11 @@ async function sendHbuJwError(
   error: unknown,
 ): Promise<void> {
   const message = toUserMessage(error);
-  const sensitive = command.kind === 'confirm' || command.kind === 'cas_sms_code';
+  const sensitive = command.kind === 'confirm';
   const sensitiveCode = command.kind === 'confirm'
     ? command.confirmCode
-    : command.kind === 'cas_sms_code'
-      ? command.code
       : null;
-  const sensitiveLabel = command.kind === 'confirm' ? '<确认码已隐藏>' : '<验证码已隐藏>';
+  const sensitiveLabel = '<确认码已隐藏>';
   const historyMessage = sensitive
     ? message.replaceAll(sensitiveCode ?? '', sensitiveLabel)
     : message;
@@ -907,7 +879,7 @@ export function buildHbuJwCapabilityReference(
   return [
     `教务功能（当前会话${enabled ? '可用' : '未启用'}）：${invocation}`,
     '- 总入口：“教务”或“教务系统”，返回完整教务菜单。',
-    '- 账号：“教务绑定”、“教务确认 <6位数字确认码>”、“教务验证码 <6位统一认证短信验证码>”、“教务自动化”、“教务状态”、“教务解绑”。',
+    '- 账号：“教务绑定”、“教务确认 <6位数字确认码>”、“教务自动化”、“教务状态”、“教务解绑”。',
     '- 查询：“GPA”、“成绩 [index]”、“成绩 <课程名或课程号>”、“匿名成绩”、“选课结果”、“课表”、“完整课表”、“考试安排”。',
     ...(guidanceRequested ? [
       '- AI 选课指导关键词：“选课指导”。该功能只给出指导，不执行实际选课。',
@@ -935,7 +907,7 @@ export function shouldExposeHbuJwCapabilityReference(session: Session): boolean 
   const text = normalizeCommandText(session);
   if (!text) return false;
   if (parseHbuJwCommand(text)) return true;
-  if (/^(?:课程查询|教务(?:绑定|确认|确定|验证码|状态|解绑))/.test(text)) return true;
+  if (/^(?:课程查询|教务(?:绑定|确认|确定|状态|解绑))/.test(text)) return true;
   return HBU_JW_USAGE_TOPIC_PATTERN.test(text) && HBU_JW_USAGE_INTENT_PATTERN.test(text);
 }
 
@@ -947,9 +919,6 @@ export function parseHbuJwCommand(text: string): HbuJwCommand | null {
   if (/^教务(?:确认|确定)\s*$/.test(text)) return { kind: 'confirm_help' };
   const confirm = text.match(/^教务(?:确认|确定)\s+(\d{6})$/);
   if (confirm?.[1]) return { kind: 'confirm', confirmCode: confirm[1] };
-  if (/^教务验证码\s*$/.test(text)) return { kind: 'cas_sms_code_help' };
-  const casSmsCode = text.match(/^教务验证码\s+(\d{6})$/);
-  if (casSmsCode?.[1]) return { kind: 'cas_sms_code', code: casSmsCode[1] };
   if (text === '教务状态') return { kind: 'status' };
   if (text === '教务解绑') return { kind: 'unbind' };
   if (text.toUpperCase() === 'GPA') return { kind: 'gpa' };
