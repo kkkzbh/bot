@@ -246,6 +246,27 @@ export class HbuJwService {
     return this.completeSmsChallenge(challenge, code);
   }
 
+  async submitWebVpnCode(identity: OwnerIdentity, code: string): Promise<void> {
+    const normalizedCode = code.trim();
+    if (!/^\d{6}$/.test(normalizedCode)) {
+      throw new HbuJwUserError('请发送完整命令：教务验证码 <6位数字>。');
+    }
+    const credential = await this.store.getActiveCredential(identity.ownerKey);
+    if (!credential) throw new HbuJwUserError('请先发送“教务绑定”并完成账号绑定。');
+    let payload: HbuJwCredentialPayload;
+    try {
+      payload = decryptEnvelopeJson<HbuJwCredentialPayload>(
+        credential.credentialCipher,
+        credential.credentialMeta,
+        credentialAad(identity.ownerKey, HBU_JW_SERVICE_ID, credential.id),
+        this.kek,
+      );
+    } catch {
+      throw new HbuJwUserError('教务账号凭据无法读取，需要重新绑定。');
+    }
+    await this.jwClient.submitWebVpnCode(payload.username, normalizedCode);
+  }
+
   async getSmsAutomationTokens(ownerKey: string): Promise<SmsAutomationTokens> {
     return {
       ios: await this.getOrCreateSmsDeviceToken(ownerKey, 'ios'),
@@ -512,21 +533,49 @@ export class HbuJwService {
     const now = this.now();
     const session = await this.store.getSession(identity.ownerKey);
     const credential = await this.store.getActiveCredential(identity.ownerKey);
+    let credentialPayload: HbuJwCredentialPayload | null = null;
+    if (credential) {
+      try {
+        credentialPayload = decryptEnvelopeJson<HbuJwCredentialPayload>(
+          credential.credentialCipher,
+          credential.credentialMeta,
+          credentialAad(identity.ownerKey, HBU_JW_SERVICE_ID, credential.id),
+          this.kek,
+        );
+      } catch (error) {
+        const reason = `credential decrypt failed: ${error instanceof Error ? error.message : String(error)}`;
+        await this.store.setSessionStatus(identity.ownerKey, 'invalid', '教务账号凭据无法读取，需要重新绑定', now);
+        await this.store.markCredentialFailure(credential.id, reason, now);
+        await this.audit(identity.ownerKey, 'credential_decrypt_failed', 'failed', reason);
+        return { kind: 'invalid', reason: '教务账号凭据无法读取，需要重新绑定。' };
+      }
+    }
     if (session?.status === 'active') {
-      if (!credential) {
+      if (!credential || !credentialPayload) {
         throw new Error(`active hbu-jw session is missing credential: owner=${identity.ownerKey}`);
       }
-      const cookieJar = this.jwClient.prepareSession(this.decryptCookieJar(identity.ownerKey, session.cookieJarCipher));
-      if (await this.jwClient.validate(cookieJar)) {
-        await this.store.markSessionValidated(identity.ownerKey, now);
-        await this.audit(identity.ownerKey, 'session_validated', 'ok');
-        return { kind: 'authenticated', cookieJar, credentialVersion: credential.version };
+      try {
+        const cookieJar = this.jwClient.prepareSession(
+          this.decryptCookieJar(identity.ownerKey, session.cookieJarCipher),
+          credentialPayload.username,
+        );
+        if (await this.jwClient.validate(cookieJar)) {
+          await this.store.markSessionValidated(identity.ownerKey, now);
+          await this.audit(identity.ownerKey, 'session_validated', 'ok');
+          return { kind: 'authenticated', cookieJar, credentialVersion: credential.version };
+        }
+      } catch (error) {
+        logger.info(
+          'hbu jw stored session rejected: owner=%s reason=%s',
+          identity.ownerKey,
+          error instanceof Error ? error.message : String(error),
+        );
       }
       await this.store.setSessionStatus(identity.ownerKey, 'expired', 'session_expired', now);
       await this.audit(identity.ownerKey, 'session_expired', 'expired');
     }
 
-    if (!credential) {
+    if (!credential || !credentialPayload) {
       return { kind: 'needs_binding', reason: '请先发送“教务绑定”。' };
     }
     if (!this.config.autoReloginEnabled) {
@@ -540,12 +589,6 @@ export class HbuJwService {
     }
 
     try {
-      const credentialPayload = decryptEnvelopeJson<HbuJwCredentialPayload>(
-        credential.credentialCipher,
-        credential.credentialMeta,
-        credentialAad(identity.ownerKey, HBU_JW_SERVICE_ID, credential.id),
-        this.kek,
-      );
       const usesSharedCas = this.matchesSharedCasIdentity(identity.ownerKey, credentialPayload.username);
       const previousCasSession = session?.casSessionCipher
         ? decryptSelfContainedJson<HbuJwCasSession>(session.casSessionCipher, casSessionAad(identity.ownerKey), this.kek)
@@ -654,7 +697,16 @@ export class HbuJwService {
       try {
         const credential = await this.store.getActiveCredential(session.ownerKey);
         if (!credential) throw new Error('active session is missing its credential');
-        const cookieJar = this.jwClient.prepareSession(this.decryptCookieJar(session.ownerKey, session.cookieJarCipher));
+        const credentialPayload = decryptEnvelopeJson<HbuJwCredentialPayload>(
+          credential.credentialCipher,
+          credential.credentialMeta,
+          credentialAad(session.ownerKey, HBU_JW_SERVICE_ID, credential.id),
+          this.kek,
+        );
+        const cookieJar = this.jwClient.prepareSession(
+          this.decryptCookieJar(session.ownerKey, session.cookieJarCipher),
+          credentialPayload.username,
+        );
         if (await this.jwClient.validate(cookieJar)) {
           await this.store.markSessionValidated(session.ownerKey, now);
         } else {

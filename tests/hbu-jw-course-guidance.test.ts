@@ -25,9 +25,11 @@ import type {
 } from '../src/plugins/hbu-jw/types.js';
 
 const EMPTY_JAR: SerializedCookieJar = {
-  version: 2,
+  version: 3,
   transport: 'direct',
   origin: 'https://zhjw.hbu.cn',
+  webVpnSessionKey: '20231202051',
+  studentId: '20231202051',
   cookies: [],
 };
 

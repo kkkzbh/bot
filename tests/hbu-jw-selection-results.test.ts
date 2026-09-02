@@ -27,16 +27,20 @@ import type {
 } from '../src/plugins/hbu-jw/types.js';
 
 const COOKIE_JAR: SerializedCookieJar = {
-  version: 2,
+  version: 3,
   transport: 'direct',
   origin: 'https://zhjw.hbu.cn',
+  webVpnSessionKey: '20231202051',
+  studentId: '20231202051',
   cookies: [{ name: 'JSESSIONID', value: 'abc' }],
 };
 
 const EMPTY_COOKIE_JAR: SerializedCookieJar = {
-  version: 2,
+  version: 3,
   transport: 'direct',
   origin: 'https://zhjw.hbu.cn',
+  webVpnSessionKey: '20231202051',
+  studentId: '20231202051',
   cookies: [],
 };
 

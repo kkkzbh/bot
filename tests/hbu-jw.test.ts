@@ -245,9 +245,11 @@ function extractToken(link: string): string {
 
 function cookieJar(sessionId: string | null = 'abc'): SerializedCookieJar {
   return {
-    version: 2,
+    version: 3,
     transport: 'direct',
     origin: 'https://zhjw.hbu.cn',
+    webVpnSessionKey: '20231202051',
+    studentId: '20231202051',
     cookies: sessionId === null ? [] : [{ name: 'JSESSIONID', value: sessionId }],
   };
 }
@@ -1450,6 +1452,9 @@ describe('hbu-jw menu module', () => {
 
   it('parses the trailing course query argument as a sequence offset', () => {
     expect(parseHbuJwCommand('教务自动化')).toEqual({ kind: 'automation' });
+    expect(parseHbuJwCommand('教务验证码')).toEqual({ kind: 'webvpn_code_help' });
+    expect(parseHbuJwCommand('教务验证码 123456')).toEqual({ kind: 'webvpn_code', code: '123456' });
+    expect(parseHbuJwCommand('教务验证码 12345')).toBeNull();
     expect(parseCourseQueryCommand('课程查询 软件工程')).toEqual({
       kind: 'course_query',
       courseQuery: '软件工程',
@@ -1513,6 +1518,7 @@ describe('hbu-jw menu module', () => {
         [
           ['教务绑定', '绑定教务账号'],
           ['教务确认 <确认码>', '网页登录成功后确认绑定'],
+          ['教务验证码 <6位数字>', '提交 WebVPN 短信验证码'],
           ['教务状态', '检查当前绑定状态'],
           ['教务解绑', '解除教务账号与QQ的绑定，相关加密数据也会清除'],
         ],
@@ -3290,18 +3296,43 @@ describe('hbu-jw http client', () => {
     });
   });
 
+  it('submits a WebVPN SMS code through the broker with the account session key', async () => {
+    const token = Buffer.alloc(32, 8);
+    const brokerFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      expect(String(url)).toBe('http://127.0.0.1:8789/v1/challenge/code');
+      expect(JSON.parse(String(init?.body))).toEqual({
+        webVpnSessionKey: '20251202045',
+        code: '123456',
+      });
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    const client = new HbuJwHttpClient({
+      webVpnBroker: { url: 'http://127.0.0.1:8789', token, fetchImpl: brokerFetch as never },
+    });
+
+    await expect(client.submitWebVpnCode('20251202045', '123456')).resolves.toBeUndefined();
+    await expect(client.submitWebVpnCode('20251202045', '12345')).rejects.toMatchObject({
+      code: 'invalid_challenge_code',
+    });
+  });
+
   it('acquires a cookie-free shared CAS transport without calling legacy sign-in', async () => {
     const token = Buffer.alloc(32, 9);
     const paths: string[] = [];
     const brokerFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
       expect(String(url)).toBe('http://127.0.0.1:8789/v1/cas/fetch');
       const request = JSON.parse(String(init?.body)) as {
+        webVpnSessionKey: string;
         targetUrl: string;
         cookies?: unknown;
         bodyBase64?: string;
       };
       expect(request).not.toHaveProperty('cookies');
       expect(request).not.toHaveProperty('bodyBase64');
+      expect(request.webVpnSessionKey).toBe('20231202051');
       const path = new URL(request.targetUrl).pathname;
       paths.push(path);
       const body = path.endsWith('/rollInfo/index')
@@ -3321,15 +3352,83 @@ describe('hbu-jw http client', () => {
 
     const login = await client.loginSharedCas('20231202051');
     expect(login.cookieJar).toEqual({
-      version: 2,
+      version: 3,
       transport: 'broker-cas',
       origin: 'https://zhjw.hbu.cn',
+      webVpnSessionKey: '20231202051',
+      studentId: '20231202051',
       cookies: [],
     });
     await expect(client.validate(login.cookieJar)).resolves.toBe(true);
     expect(paths).toEqual([
       '/student/rollManagement/rollInfo/index',
       '/index',
+      '/student/rollManagement/rollInfo/index',
+    ]);
+  });
+
+  it('keeps A and B in independent WEngine sessions across an A-B-A identity check', async () => {
+    const token = Buffer.alloc(32, 10);
+    const identities = new Map([
+      ['20231202051', '20231202051'],
+      ['20251202045', '20251202045'],
+    ]);
+    const observed: Array<{ endpoint: string; sessionKey: string; path: string }> = [];
+    const brokerFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+      const request = JSON.parse(String(init?.body)) as {
+        webVpnSessionKey: string;
+        targetUrl: string;
+      };
+      const path = new URL(request.targetUrl).pathname;
+      observed.push({
+        endpoint: new URL(String(url)).pathname,
+        sessionKey: request.webVpnSessionKey,
+        path,
+      });
+      const studentId = identities.get(request.webVpnSessionKey);
+      const body = path.endsWith('/rollInfo/index')
+        ? `<div class="profile-info-name">学号</div><div class="profile-info-value">${studentId ?? ''}</div>`
+        : '<html><body>URP综合教务系统首页</body></html>';
+      return Response.json({
+        ok: true,
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=UTF-8' },
+        setCookies: [],
+        bodyBase64: Buffer.from(body).toString('base64'),
+      });
+    });
+    const client = new HbuJwHttpClient({
+      webVpnBroker: { url: 'http://127.0.0.1:8789', token, fetchImpl: brokerFetch as never },
+    });
+    const session = (studentId: string, transport: SerializedCookieJar['transport']): SerializedCookieJar => ({
+      version: 3,
+      transport,
+      origin: 'https://zhjw.hbu.cn',
+      webVpnSessionKey: studentId,
+      studentId,
+      cookies: [],
+    });
+    const sessionA = session('20231202051', 'broker-cas');
+    const sessionB = session('20251202045', 'broker');
+
+    await expect(client.validate(sessionA)).resolves.toBe(true);
+    await expect(client.validate(sessionB)).resolves.toBe(true);
+    await expect(client.validate(sessionA)).resolves.toBe(true);
+    await expect(client.validate({
+      ...sessionA,
+      transport: 'broker',
+      webVpnSessionKey: '20251202045',
+    })).resolves.toBe(false);
+
+    expect(observed.slice(0, 6).map(({ endpoint, sessionKey, path }) => (
+      `${endpoint}:${sessionKey}:${path}`
+    ))).toEqual([
+      '/v1/cas/fetch:20231202051:/index',
+      '/v1/cas/fetch:20231202051:/student/rollManagement/rollInfo/index',
+      '/v1/fetch:20251202045:/index',
+      '/v1/fetch:20251202045:/student/rollManagement/rollInfo/index',
+      '/v1/cas/fetch:20231202051:/index',
+      '/v1/cas/fetch:20231202051:/student/rollManagement/rollInfo/index',
     ]);
   });
 
@@ -3410,6 +3509,9 @@ describe('hbu-jw http client', () => {
       }
       if (target.pathname === '/login' && target.searchParams.get('ticket') === 'ST-academic-ticket') {
         return respond(200, '<html><body>URP综合教务系统首页</body></html>', ['JSESSIONID=academic-session; Path=/']);
+      }
+      if (target.pathname === '/index') {
+        return respond(200, '<html><body>URP综合教务系统首页</body></html>');
       }
       if (target.pathname === '/student/rollManagement/rollInfo/index') {
         return respond(200, '<div class="profile-info-name">学号</div><div class="profile-info-value">20231202052</div>');
@@ -4337,6 +4439,43 @@ describe('hbu-jw plugin integration', () => {
     }, next);
 
     expect(send).toHaveBeenCalledWith('请发送完整确认命令：教务确认 <6位确认码>。确认码会在网页登录成功后的页面上显示。');
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('explains the WebVPN code command when the code is missing', async () => {
+    const dir = createTempDir();
+    const middleware = vi.fn();
+    const ctx = {
+      baseDir: dir,
+      database: createDatabase(),
+      model: { extend: vi.fn() },
+      server: { get: vi.fn(), post: vi.fn() },
+      middleware,
+      on: vi.fn(),
+    };
+
+    apply(ctx as never, {
+      bindPagePath: '/jw/bind',
+      publicBaseUrl: 'https://bot.example',
+      credentialKekPath: join(dir, 'kek.key'),
+      allowedGroups: '100',
+      naturalTriggerEnabled: true,
+      naturalTriggerGroups: '100',
+    });
+
+    const handler = middleware.mock.calls[0]?.[0];
+    const send = vi.fn();
+    const next = vi.fn();
+    await handler({
+      platform: 'onebot',
+      userId: '1405359129',
+      channelId: 'group:100',
+      guildId: '100',
+      content: '教务验证码',
+      send,
+    }, next);
+
+    expect(send).toHaveBeenCalledWith('请发送完整命令：教务验证码 <6位数字>。仅在学校 WebVPN 等待短信验证时使用；教务绑定页面显示的验证码请直接填在绑定页面。');
     expect(next).not.toHaveBeenCalled();
   });
 

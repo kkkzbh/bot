@@ -608,6 +608,26 @@ function registerKeywordMiddleware(
         return;
       }
 
+      if (command.kind === 'webvpn_code_help') {
+        await sendHbuJwReply(nativeFeatureChat, session, command, text, '请发送完整命令：教务验证码 <6位数字>。仅在学校 WebVPN 等待短信验证时使用；教务绑定页面显示的验证码请直接填在绑定页面。', {
+          summary: '机器人说明 WebVPN 短信验证码命令格式。',
+        });
+        return;
+      }
+
+      if (command.kind === 'webvpn_code') {
+        try {
+          const identity = resolveOwnerIdentity(session);
+          await service.submitWebVpnCode(identity, command.code);
+          await sendHbuJwReply(nativeFeatureChat, session, command, text, createMentionedReply(identity.qqUserId, 'WebVPN 验证码已提交，请重试刚才的教务查询。', 'space'), {
+            summary: 'WebVPN 短信验证码已提交。',
+          });
+        } catch (error) {
+          await sendHbuJwError(nativeFeatureChat, session, command, text, error);
+        }
+        return;
+      }
+
       if (command.kind === 'confirm') {
         try {
           const identity = resolveOwnerIdentity(session);
@@ -821,6 +841,8 @@ type HbuJwCommand =
   | { kind: 'automation' }
   | { kind: 'confirm_help' }
   | { kind: 'confirm'; confirmCode: string }
+  | { kind: 'webvpn_code_help' }
+  | { kind: 'webvpn_code'; code: string }
   | { kind: 'status' }
   | { kind: 'unbind' }
   | { kind: 'gpa' }
@@ -841,6 +863,7 @@ interface HbuJwHistoryReplyOptions {
 
 function hbuJwHistoryUserText(command: HbuJwCommand, text: string): string {
   if (command.kind === 'confirm') return '教务确认 <确认码已隐藏>';
+  if (command.kind === 'webvpn_code') return '教务验证码 <验证码已隐藏>';
   return text;
 }
 
@@ -871,9 +894,14 @@ async function sendHbuJwError(
   error: unknown,
 ): Promise<void> {
   const message = toUserMessage(error);
-  const sensitive = command.kind === 'confirm';
+  const sensitive = command.kind === 'confirm' || command.kind === 'webvpn_code';
+  const sensitiveCode = command.kind === 'confirm'
+    ? command.confirmCode
+    : command.kind === 'webvpn_code'
+      ? command.code
+      : null;
   const historyMessage = sensitive
-    ? message.replaceAll(command.confirmCode, '<确认码已隐藏>')
+    ? message.replaceAll(sensitiveCode ?? '', '<验证码已隐藏>')
     : message;
   await sendHbuJwReply(nativeFeatureChat, session, command, text, message, {
     summary: `教务功能未完成：${historyMessage}`,
@@ -902,7 +930,7 @@ export function buildHbuJwCapabilityReference(
   return [
     `教务功能（当前会话${enabled ? '可用' : '未启用'}）：${invocation}`,
     '- 总入口：“教务”或“教务系统”，返回完整教务菜单。',
-    '- 账号：“教务绑定”、“教务确认 <6位数字确认码>”、“教务自动化”、“教务状态”、“教务解绑”。',
+    '- 账号：“教务绑定”、“教务确认 <6位数字确认码>”、“教务验证码 <6位数字>”、“教务自动化”、“教务状态”、“教务解绑”。',
     '- 查询：“GPA”、“成绩 [index]”、“成绩 <课程名或课程号>”、“匿名成绩”、“选课结果”、“课表”、“完整课表”、“考试安排”。',
     ...(guidanceRequested ? [
       '- AI 选课指导关键词：“选课指导”。该功能只给出指导，不执行实际选课。',
@@ -930,7 +958,7 @@ export function shouldExposeHbuJwCapabilityReference(session: Session): boolean 
   const text = normalizeCommandText(session);
   if (!text) return false;
   if (parseHbuJwCommand(text)) return true;
-  if (/^(?:课程查询|教务(?:绑定|确认|确定|状态|解绑))/.test(text)) return true;
+  if (/^(?:课程查询|教务(?:绑定|确认|确定|验证码|状态|解绑))/.test(text)) return true;
   return HBU_JW_USAGE_TOPIC_PATTERN.test(text) && HBU_JW_USAGE_INTENT_PATTERN.test(text);
 }
 
@@ -942,6 +970,9 @@ export function parseHbuJwCommand(text: string): HbuJwCommand | null {
   if (/^教务(?:确认|确定)\s*$/.test(text)) return { kind: 'confirm_help' };
   const confirm = text.match(/^教务(?:确认|确定)\s+(\d{6})$/);
   if (confirm?.[1]) return { kind: 'confirm', confirmCode: confirm[1] };
+  if (/^教务验证码\s*$/.test(text)) return { kind: 'webvpn_code_help' };
+  const webVpnCode = text.match(/^教务验证码\s+(\d{6})$/);
+  if (webVpnCode?.[1]) return { kind: 'webvpn_code', code: webVpnCode[1] };
   if (text === '教务状态') return { kind: 'status' };
   if (text === '教务解绑') return { kind: 'unbind' };
   if (text.toUpperCase() === 'GPA') return { kind: 'gpa' };

@@ -62,6 +62,7 @@ const MENU_SECTIONS: HbuJwMenuSectionView[] = [
     items: [
       { keyword: '教务绑定', description: '绑定教务账号', icon: 'plus-shield' },
       { keyword: '教务确认 <确认码>', description: '网页登录成功后确认绑定', icon: 'check', accent: 'gold' },
+      { keyword: '教务验证码 <6位数字>', description: '提交 WebVPN 短信验证码', icon: 'check' },
       { keyword: '教务状态', description: '检查当前绑定状态', icon: 'id-card' },
       { keyword: '教务解绑', description: '解除教务账号与QQ的绑定，相关加密数据也会清除', icon: 'link-off' },
     ],

@@ -159,18 +159,20 @@ export class HbuJwHttpClient {
     return this.webVpnBroker !== undefined;
   }
 
-  prepareSession(cookieJar: unknown): SerializedCookieJar {
+  prepareSession(cookieJar: unknown, expectedStudentId: string): SerializedCookieJar {
     const transport = this.webVpnBroker ? 'broker' : 'direct';
     if (isCurrentCookieJar(cookieJar)
+      && cookieJar.studentId === expectedStudentId
+      && cookieJar.webVpnSessionKey === expectedStudentId
+      && this.academicOrigins.has(cookieJar.origin)
       && (cookieJar.transport === transport || (transport === 'broker' && cookieJar.transport === 'broker-cas'))) {
       return cookieJar;
     }
-    return {
-      version: 2,
-      transport,
-      origin: this.baseOrigin,
-      cookies: [],
-    };
+    throw new HbuJwLoginError('已保存的教务登录态不属于当前学号，需要重新建立。', {
+      code: 'jw_session_contract_invalid',
+      diagnostic: 'serialized session version, transport, origin, or student ownership is invalid',
+      category: 'protocol',
+    });
   }
 
   async login(username: string, password: string): Promise<HbuJwLoginResult> {
@@ -212,9 +214,67 @@ export class HbuJwHttpClient {
         category: 'protocol',
       });
     }
-    const jar = new CookieJar('broker-cas', this.baseOrigin);
+    const jar = new CookieJar('broker-cas', this.baseOrigin, expectedUsername, expectedUsername);
     await this.assertAuthenticatedStudent(jar, expectedUsername);
     return { kind: 'authenticated', cookieJar: jar.serialize() };
+  }
+
+  async submitWebVpnCode(webVpnSessionKey: string, code: string): Promise<void> {
+    if (!/^\d{8,20}$/.test(webVpnSessionKey)) {
+      throw new HbuJwLoginError('教务账号与 WebVPN 会话的绑定关系无效，本次请求已被拒绝。', {
+        code: 'invalid_webvpn_session_key',
+        diagnostic: 'WebVPN challenge submission received an invalid session key',
+        category: 'protocol',
+      });
+    }
+    const normalizedCode = code.trim();
+    if (!/^\d{6}$/.test(normalizedCode)) {
+      throw new HbuJwLoginError('请输入六位 WebVPN 短信验证码。', {
+        code: 'invalid_challenge_code',
+        diagnostic: 'WebVPN challenge code is not six digits',
+        category: 'interaction_required',
+      });
+    }
+    const broker = this.webVpnBroker;
+    if (!broker) {
+      throw new HbuJwLoginError('教务验证码提交要求配置本机 WebVPN broker。', {
+        code: 'webvpn_broker_missing',
+        diagnostic: 'WebVPN challenge submission requested without broker transport',
+        category: 'protocol',
+      });
+    }
+    let response: Response;
+    try {
+      response = await broker.fetchImpl(`${broker.url}/v1/challenge/code`, {
+        method: 'POST',
+        headers: {
+          authorization: broker.authorization,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ webVpnSessionKey, code: normalizedCode }),
+        signal: AbortSignal.timeout(25_000),
+      });
+    } catch (error) {
+      throw new HbuJwLoginError('学校 WebVPN 连接服务当前无法访问，请稍后重试。', {
+        code: 'webvpn_broker_unreachable',
+        diagnostic: describeError(error),
+        category: 'upstream',
+        cause: error,
+      });
+    }
+    const payload = await parseBrokerPayload(response);
+    if (!response.ok || payload.ok !== true) {
+      const brokerCode = typeof payload.code === 'string' ? payload.code : 'webvpn_broker_failed';
+      const brokerMessage = typeof payload.message === 'string' ? payload.message : null;
+      const challenge = typeof payload.challenge === 'string' ? payload.challenge : null;
+      throw new HbuJwLoginError(webVpnBrokerUserMessage(brokerCode, challenge), {
+        code: brokerCode,
+        diagnostic: `broker status=${response.status} code=${brokerCode}${challenge ? ` challenge=${challenge}` : ''}${brokerMessage ? ` message=${brokerMessage}` : ''}`,
+        category: ['invalid_challenge_code', 'webvpn_challenge_not_found', 'webvpn_challenge_rejected'].includes(brokerCode)
+          ? 'interaction_required'
+          : 'upstream',
+      });
+    }
   }
 
   async completeSmsLogin(
@@ -243,7 +303,7 @@ export class HbuJwHttpClient {
       isCommonIP: verification.isCommonIP ? '0' : '',
     };
     if (verification.ext !== undefined) requestBody.ext = verification.ext;
-    const response = await this.requestCas('/lyuapServer/login/twoVertify', casJar, {
+    const response = await this.requestCas(challenge.username, '/lyuapServer/login/twoVertify', casJar, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -293,7 +353,7 @@ export class HbuJwHttpClient {
     const reused = await this.tryReuseCasTicket(username, casJar);
     if (reused) return this.consumeCasTicket(username, reused, casJar);
 
-    const captcha = await this.createSolvedCasCaptcha(casJar);
+    const captcha = await this.createSolvedCasCaptcha(username, casJar);
     const payload = await this.requestAccountTicket(username, password, casJar, captcha);
     if (!payload?.data?.code) return this.consumeCasTicket(username, payload, casJar);
     if (payload.data.code !== 'TWOVERIFY') throw casAccountStateError(payload.data);
@@ -328,7 +388,7 @@ export class HbuJwHttpClient {
       form.set('id', captcha.uid);
       form.set('code', captcha.answer);
     }
-    const response = await this.requestCas('/lyuapServer/v1/tickets', casJar, {
+    const response = await this.requestCas(username, '/lyuapServer/v1/tickets', casJar, {
       method: 'POST',
       headers: {
         'content-type': 'application/x-www-form-urlencoded;charset=UTF-8',
@@ -355,7 +415,7 @@ export class HbuJwHttpClient {
   private async tryReuseCasTicket(username: string, casJar: CasCookieJar): Promise<any | null> {
     const tgt = casJar.get('CASTGC');
     if (!tgt) return null;
-    const response = await this.requestCas(`/lyuapServer/v1/tickets/${encodeURIComponent(tgt)}`, casJar, {
+    const response = await this.requestCas(username, `/lyuapServer/v1/tickets/${encodeURIComponent(tgt)}`, casJar, {
       method: 'POST',
       headers: {
         'content-type': 'application/x-www-form-urlencoded;charset=UTF-8',
@@ -374,17 +434,25 @@ export class HbuJwHttpClient {
     if (!ticket) throw casPayloadError(payload, 'cas_ticket_missing', '统一认证没有返回教务 service ticket。');
     if (typeof payload.tgt === 'string' && payload.tgt.length > 0) casJar.set('CASTGC', payload.tgt);
 
-    const academicJar = new CookieJar('broker', this.baseOrigin);
+    const academicJar = new CookieJar('broker', this.baseOrigin, username, username);
     const target = new URL(CAS_SERVICE);
     target.searchParams.set('ticket', ticket);
     const page = await this.request(target.href, {
       jar: academicJar,
       headers: { accept: 'text/html,application/xhtml+xml' },
     });
-    if (page.response.status !== 200 || !isAuthenticatedHtml(page.text)) {
+    if (page.response.status !== 200) {
       throw new HbuJwLoginError('统一认证通过后没有建立可用的教务登录态。', {
         code: 'cas_academic_session_missing',
         diagnostic: `CAS consume status=${page.response.status} path=${new URL(page.url).pathname}`,
+        category: 'protocol',
+      });
+    }
+    const index = await this.request('/index', { jar: academicJar });
+    if (index.response.status !== 200 || !isAuthenticatedHtml(index.text)) {
+      throw new HbuJwLoginError('统一认证通过后没有建立可用的教务首页登录态。', {
+        code: 'cas_academic_index_missing',
+        diagnostic: `CAS index status=${index.response.status} path=${new URL(index.url).pathname}`,
         category: 'protocol',
       });
     }
@@ -396,9 +464,9 @@ export class HbuJwHttpClient {
     };
   }
 
-  private async createSolvedCasCaptcha(casJar: CasCookieJar): Promise<{ uid: string; answer: string }> {
+  private async createSolvedCasCaptcha(username: string, casJar: CasCookieJar): Promise<{ uid: string; answer: string }> {
     const requestedUid = randomUUID();
-    const response = await this.requestCas(`/lyuapServer/kaptcha?uid=${encodeURIComponent(requestedUid)}`, casJar);
+    const response = await this.requestCas(username, `/lyuapServer/kaptcha?uid=${encodeURIComponent(requestedUid)}`, casJar);
     if (response.response.status !== 200) {
       throw new HbuJwLoginError(`统一认证图片验证码返回 HTTP ${response.response.status}。`, {
         code: 'cas_captcha_http_error',
@@ -422,7 +490,7 @@ export class HbuJwHttpClient {
   }
 
   private async sendCasSms(username: string, phone: string, casJar: CasCookieJar): Promise<void> {
-    const response = await this.requestCas('/lyuapServer/login/mobile/generateCode', casJar, {
+    const response = await this.requestCas(username, '/lyuapServer/login/mobile/generateCode', casJar, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -439,6 +507,7 @@ export class HbuJwHttpClient {
   }
 
   private async requestCas(
+    webVpnSessionKey: string,
     path: string,
     jar: CasCookieJar,
     options: Omit<RequestOptions, 'headers'> & { headers?: Record<string, string> } = {},
@@ -455,6 +524,7 @@ export class HbuJwHttpClient {
       requestOptions,
       cookies: jar.cookies(),
       transport: 'broker',
+      webVpnSessionKey,
     });
     jar.remember(readSetCookieHeaders(response.headers));
     return { response, text: await response.text() };
@@ -531,7 +601,9 @@ export class HbuJwHttpClient {
     const jar = CookieJar.from(cookieJar);
     try {
       const index = await this.request('/index', { jar });
-      return index.response.status === 200 && isAuthenticatedHtml(index.text);
+      if (index.response.status !== 200 || !isAuthenticatedHtml(index.text)) return false;
+      await this.assertAuthenticatedStudent(jar, cookieJar.studentId);
+      return true;
     } catch {
       return false;
     }
@@ -934,6 +1006,7 @@ export class HbuJwHttpClient {
             requestOptions,
             cookies: jar.serialize().cookies,
             transport: jar.transport,
+            webVpnSessionKey: jar.webVpnSessionKey,
           })
         : await this.fetchImpl(transportUrl.href, {
             ...requestOptions,
@@ -1084,6 +1157,7 @@ export class HbuJwHttpClient {
     requestOptions: Omit<RequestInit, 'headers' | 'method' | 'body'>;
     cookies: SerializedCookieJar['cookies'];
     transport: SerializedCookieJar['transport'];
+    webVpnSessionKey: string;
   }): Promise<Response> {
     const broker = this.webVpnBroker;
     if (!broker) throw new Error('HBU WebVPN broker transport is not configured');
@@ -1115,6 +1189,7 @@ export class HbuJwHttpClient {
           'content-type': 'application/json',
         },
         body: JSON.stringify({
+          webVpnSessionKey: args.webVpnSessionKey,
           targetUrl: args.target.href,
           method: args.method,
           headers: args.headers,
@@ -1159,6 +1234,18 @@ function webVpnBrokerUserMessage(code: string, challenge: string | null): string
       return '学校 WebVPN 的资源会话已失效，自动重新登录后仍未恢复。请稍后重试；如果持续出现，请先完成 WebVPN 验证。';
     case 'webvpn_unavailable':
       return '学校 WebVPN 当前未连接，自动重新登录尚未完成。如果收到了验证通知，请完成验证后重试。';
+    case 'webvpn_provisioning_busy':
+      return '另一条独立 WebVPN 会话正在完成首次验证；管理员完成后请重试本次教务登录。';
+    case 'webvpn_challenge_not_found':
+      return '当前没有等待中的 WebVPN 短信验证，请重新发起教务查询。';
+    case 'webvpn_challenge_rejected':
+      return 'WebVPN 短信验证码不正确或已失效，请重新发起教务查询后再试。';
+    case 'invalid_challenge_code':
+      return '请输入六位 WebVPN 短信验证码。';
+    case 'primary_session_requires_cas_broker':
+    case 'cas_session_owner_mismatch':
+    case 'invalid_webvpn_session_key':
+      return '教务账号与 WebVPN 会话的绑定关系无效，本次请求已被拒绝。';
     case 'academic_cas_session_unavailable':
       return '共享 CAS 教务登录态当前不可用，请先在 WebVPN 控制页完成 CAS 登录。';
     case 'unexpected_resource_redirect':
@@ -1262,9 +1349,13 @@ function normalizeBrokerOptions(options: HbuWebVpnBrokerOptions | undefined): No
 function isCurrentCookieJar(value: unknown): value is SerializedCookieJar {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const jar = value as Partial<SerializedCookieJar>;
-  return jar.version === 2
+  return jar.version === 3
     && (jar.transport === 'direct' || jar.transport === 'broker' || jar.transport === 'broker-cas')
     && typeof jar.origin === 'string'
+    && typeof jar.webVpnSessionKey === 'string'
+    && /^\d{8,20}$/.test(jar.webVpnSessionKey)
+    && typeof jar.studentId === 'string'
+    && /^\d{8,20}$/.test(jar.studentId)
     && Array.isArray(jar.cookies);
 }
 
@@ -1421,7 +1512,16 @@ class CasCookieJar {
 class CookieJar {
   private readonly cookies = new Map<string, string>();
 
-  constructor(readonly transport: SerializedCookieJar['transport'], private activeOrigin: string) {}
+  constructor(
+    readonly transport: SerializedCookieJar['transport'],
+    private activeOrigin: string,
+    readonly webVpnSessionKey: string,
+    readonly studentId: string,
+  ) {
+    if (!/^\d{8,20}$/.test(webVpnSessionKey) || !/^\d{8,20}$/.test(studentId)) {
+      throw new Error('HBU JW session ownership is invalid');
+    }
+  }
 
   get origin(): string {
     return this.activeOrigin;
@@ -1429,7 +1529,12 @@ class CookieJar {
 
   static from(serialized: SerializedCookieJar): CookieJar {
     if (!isCurrentCookieJar(serialized)) throw new Error('HBU JW cookie jar has not been migrated');
-    const jar = new CookieJar(serialized.transport, serialized.origin);
+    const jar = new CookieJar(
+      serialized.transport,
+      serialized.origin,
+      serialized.webVpnSessionKey,
+      serialized.studentId,
+    );
     for (const cookie of serialized.cookies ?? []) {
       if (cookie.name) jar.cookies.set(cookie.name, cookie.value);
     }
@@ -1460,9 +1565,11 @@ class CookieJar {
 
   serialize(): SerializedCookieJar {
     return {
-      version: 2,
+      version: 3,
       transport: this.transport,
       origin: this.activeOrigin,
+      webVpnSessionKey: this.webVpnSessionKey,
+      studentId: this.studentId,
       cookies: [...this.cookies.entries()].map(([name, value]) => ({ name, value })),
     };
   }
