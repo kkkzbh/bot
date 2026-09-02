@@ -230,7 +230,6 @@ export class HbuJwHttpClient {
       type: '0',
       service: CAS_SERVICE,
       twoVerifyType: verification.twoVerifyType,
-      loginType: '',
       isCommonIP: verification.isCommonIP ? '0' : '',
     };
     if (verification.ext !== undefined) requestBody.ext = verification.ext;

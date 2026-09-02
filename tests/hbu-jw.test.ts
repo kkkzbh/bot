@@ -3414,6 +3414,7 @@ describe('hbu-jw http client', () => {
           service: 'https://v.hbu.cn/login?cas_login=true',
           twoVerifyType: 'REMOTE_LOGIN',
         });
+        expect(JSON.parse(body)).not.toHaveProperty('loginType');
         return casRespond(200, JSON.stringify({ meta: { success: true }, data: { flag: true } }));
       }
       throw new Error(`unexpected CAS request ${target.pathname}`);
