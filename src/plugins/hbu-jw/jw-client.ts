@@ -234,7 +234,7 @@ export class HbuJwHttpClient {
       isCommonIP: verification.isCommonIP ? '0' : '',
     };
     if (verification.ext !== undefined) requestBody.ext = verification.ext;
-    const response = await this.requestCas(challenge.username, '/lyuapServer/login/twoVertify', casJar, {
+    const response = await this.requestCas('/lyuapServer/login/twoVertify', casJar, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -320,7 +320,7 @@ export class HbuJwHttpClient {
       form.set('id', captcha.uid);
       form.set('code', captcha.answer);
     }
-    const response = await this.requestCas(username, '/lyuapServer/v1/tickets', casJar, {
+    const response = await this.requestCas('/lyuapServer/v1/tickets', casJar, {
       method: 'POST',
       headers: {
         'content-type': 'application/x-www-form-urlencoded;charset=UTF-8',
@@ -347,7 +347,7 @@ export class HbuJwHttpClient {
   private async tryReuseCasTicket(username: string, casJar: CasCookieJar): Promise<any | null> {
     const tgt = casJar.get('CASTGC');
     if (!tgt) return null;
-    const response = await this.requestCas(username, `/lyuapServer/v1/tickets/${encodeURIComponent(tgt)}`, casJar, {
+    const response = await this.requestCas(`/lyuapServer/v1/tickets/${encodeURIComponent(tgt)}`, casJar, {
       method: 'POST',
       headers: {
         'content-type': 'application/x-www-form-urlencoded;charset=UTF-8',
@@ -434,7 +434,7 @@ export class HbuJwHttpClient {
 
   private async createSolvedCasCaptcha(username: string, casJar: CasCookieJar): Promise<{ uid: string; answer: string }> {
     const requestedUid = randomUUID();
-    const response = await this.requestCas(username, `/lyuapServer/kaptcha?uid=${encodeURIComponent(requestedUid)}`, casJar);
+    const response = await this.requestCas(`/lyuapServer/kaptcha?uid=${encodeURIComponent(requestedUid)}`, casJar);
     if (response.response.status !== 200) {
       throw new HbuJwLoginError(`统一认证图片验证码返回 HTTP ${response.response.status}。`, {
         code: 'cas_captcha_http_error',
@@ -458,7 +458,7 @@ export class HbuJwHttpClient {
   }
 
   private async sendCasSms(username: string, phone: string, casJar: CasCookieJar): Promise<void> {
-    const response = await this.requestCas(username, '/lyuapServer/login/mobile/generateCode', casJar, {
+    const response = await this.requestCas('/lyuapServer/login/mobile/generateCode', casJar, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
@@ -475,7 +475,6 @@ export class HbuJwHttpClient {
   }
 
   private async requestCas(
-    webVpnSessionKey: string,
     path: string,
     jar: CasCookieJar,
     options: Omit<RequestOptions, 'headers'> & { headers?: Record<string, string> } = {},
