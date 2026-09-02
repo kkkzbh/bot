@@ -86,7 +86,8 @@ type RequestOptions = Omit<RequestInit, 'headers'> & {
 const PRIMARY_ACADEMIC_ORIGIN = 'https://zhjw.hbu.cn';
 const ACADEMIC_ORIGIN_ALIASES = ['https://zhjw.hbu.cn', 'https://zhjw.hbu.edu.cn'] as const;
 const CAS_ORIGIN = 'https://cas.hbu.edu.cn';
-const CAS_SERVICE = 'https://v.hbu.cn/login?cas_login=true';
+const WEBVPN_CAS_SERVICE = 'https://v.hbu.cn/login?cas_login=true';
+const ACADEMIC_CAS_SERVICE = 'https://zhjw.hbu.cn/login';
 const CAS_RESEND_DELAY_MS = 120_000;
 const CAS_RSA_MODULUS_HEX = '00b5eeb166e069920e80bebd1fea4829d3d1f3216f2aabe79b6c47a3c18dcee5fd22c2e7ac519cab59198ece036dcf289ea8201e2a0b9ded307f8fb704136eaeb670286f5ad44e691005ba9ea5af04ada5367cd724b5a26fdb5120cc95b6431604bd219c6b7d83a6f8f24b43918ea988a76f93c333aa5a20991493d4eb1117e7b1';
 const CAS_RSA_MODULUS = BigInt(`0x${CAS_RSA_MODULUS_HEX}`);
@@ -228,7 +229,7 @@ export class HbuJwHttpClient {
       credential: code,
       principal: verification.phone,
       type: '0',
-      service: CAS_SERVICE,
+      service: WEBVPN_CAS_SERVICE,
       twoVerifyType: verification.twoVerifyType,
       isCommonIP: verification.isCommonIP ? '0' : '',
     };
@@ -312,7 +313,7 @@ export class HbuJwHttpClient {
     const form = new URLSearchParams({
       username,
       password: encryptCasPassword(password),
-      service: CAS_SERVICE,
+      service: WEBVPN_CAS_SERVICE,
       loginType: '',
     });
     if (captcha) {
@@ -346,6 +347,16 @@ export class HbuJwHttpClient {
   private async tryReuseCasTicket(username: string, casJar: CasCookieJar): Promise<any | null> {
     const tgt = casJar.get('CASTGC');
     if (!tgt) return null;
+    const result = await this.requestCasServiceTicket(casJar, WEBVPN_CAS_SERVICE);
+    return result.status === 200 && result.ticket ? { ticket: result.ticket, username } : null;
+  }
+
+  private async requestCasServiceTicket(
+    casJar: CasCookieJar,
+    service: string,
+  ): Promise<{ status: number; ticket: string | null }> {
+    const tgt = casJar.get('CASTGC');
+    if (!tgt) return { status: 0, ticket: null };
     const response = await this.requestCas(`/lyuapServer/v1/tickets/${encodeURIComponent(tgt)}`, casJar, {
       method: 'POST',
       headers: {
@@ -353,11 +364,12 @@ export class HbuJwHttpClient {
         origin: CAS_ORIGIN,
         referer: casLoginUrl(),
       },
-      body: new URLSearchParams({ service: CAS_SERVICE, loginToken: 'loginToken' }),
+      body: new URLSearchParams({ service, loginToken: 'loginToken' }),
     });
-    if (response.response.status !== 200) return null;
-    const ticket = parseCasTicket(response.text, response.response.headers.get('content-type') ?? '');
-    return ticket ? { ticket, username } : null;
+    return {
+      status: response.response.status,
+      ticket: parseCasTicket(response.text, response.response.headers.get('content-type') ?? ''),
+    };
   }
 
   private async consumeCasTicket(
@@ -371,8 +383,26 @@ export class HbuJwHttpClient {
     if (typeof payload.tgt === 'string' && payload.tgt.length > 0) casJar.set('CASTGC', payload.tgt);
 
     await this.loginWebVpnWithCas(username, ticket, casJar);
+    const academicTicket = await this.requestCasServiceTicket(casJar, ACADEMIC_CAS_SERVICE);
+    if (academicTicket.status !== 200) {
+      throw new HbuJwLoginError(`统一认证签发教务系统凭据时返回 HTTP ${academicTicket.status || '未知'}。`, {
+        code: 'cas_academic_ticket_http_error',
+        diagnostic: `CAS academic service ticket status=${academicTicket.status}`,
+        category: 'upstream',
+        retryable: isTransientUpstreamStatus(academicTicket.status),
+      });
+    }
+    if (!academicTicket.ticket) {
+      throw new HbuJwLoginError('统一认证没有返回教务系统 service ticket。', {
+        code: 'cas_academic_ticket_missing',
+        diagnostic: 'CAS academic service ticket response did not contain a ticket',
+        category: 'protocol',
+      });
+    }
     const academicJar = new CookieJar('broker', this.baseOrigin, username, username);
-    const index = await this.request('/index', { jar: academicJar });
+    const academicLoginUrl = new URL(ACADEMIC_CAS_SERVICE);
+    academicLoginUrl.searchParams.set('ticket', academicTicket.ticket);
+    const index = await this.request(academicLoginUrl.href, { jar: academicJar });
     if (index.response.status !== 200 || !isAuthenticatedHtml(index.text)) {
       throw new HbuJwLoginError('统一认证通过后没有建立可用的教务首页登录态。', {
         code: 'cas_academic_index_missing',
@@ -1532,7 +1562,7 @@ class CookieJar {
 }
 
 function casLoginUrl(): string {
-  return `${CAS_ORIGIN}/lyuapServer/login?service=${encodeURIComponent(CAS_SERVICE)}`;
+  return `${CAS_ORIGIN}/lyuapServer/login?service=${encodeURIComponent(WEBVPN_CAS_SERVICE)}`;
 }
 
 function encryptCasToken(): string {

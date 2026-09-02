@@ -3391,6 +3391,15 @@ describe('hbu-jw http client', () => {
         expect(form.has('code')).toBe(false);
         return casRespond(201, JSON.stringify({ ticket: 'ST-webvpn-ticket', tgt: 'TGT-persisted' }));
       }
+      if (target.pathname === '/lyuapServer/v1/tickets/TGT-persisted') {
+        const form = new URLSearchParams(body);
+        expect(form.get('service')).toBe('https://zhjw.hbu.cn/login');
+        expect(form.get('loginToken')).toBe('loginToken');
+        return new Response('ST-academic-ticket', {
+          status: 200,
+          headers: { 'content-type': 'text/plain; charset=UTF-8' },
+        });
+      }
       if (target.pathname === '/lyuapServer/login/mobile/generateCode') {
         expect(JSON.parse(body)).toEqual({
           mobile: '13900139000',
@@ -3439,15 +3448,27 @@ describe('hbu-jw http client', () => {
       const target = new URL(request.targetUrl);
       const body = Buffer.from(request.bodyBase64 ?? '', 'base64').toString();
       requests.push({ endpoint: 'broker', path: target.pathname, body, cookies: request.cookies });
-      const respond = (status: number, value: string, setCookies: string[] = []) => Response.json({
+      const respond = (
+        status: number,
+        value: string,
+        setCookies: string[] = [],
+        headers: Record<string, string> = {},
+      ) => Response.json({
         ok: true,
         status,
-        headers: { 'content-type': 'application/json; charset=UTF-8' },
+        headers: { 'content-type': 'text/html; charset=UTF-8', ...headers },
         setCookies,
         bodyBase64: Buffer.from(value).toString('base64'),
       });
 
+      if (target.pathname === '/login') {
+        expect(target.searchParams.get('ticket')).toBe('ST-academic-ticket');
+        return respond(302, '', ['JSESSIONID=academic-session; Path=/; HttpOnly'], {
+          location: 'https://zhjw.hbu.cn/index',
+        });
+      }
       if (target.pathname === '/index') {
+        expect(request.cookies).toContainEqual({ name: 'JSESSIONID', value: 'academic-session' });
         return respond(200, '<html><body>URP综合教务系统首页</body></html>');
       }
       if (target.pathname === '/student/rollManagement/rollInfo/index') {
@@ -3468,7 +3489,10 @@ describe('hbu-jw http client', () => {
 
     expect(completed).toMatchObject({
       kind: 'authenticated',
-      cookieJar: { transport: 'broker', cookies: [] },
+      cookieJar: {
+        transport: 'broker',
+        cookies: [{ name: 'JSESSIONID', value: 'academic-session' }],
+      },
       casSession: { cookies: expect.arrayContaining([{ name: 'CASTGC', value: 'TGT-persisted' }]) },
     });
     expect(requests.find((request) => request.path?.endsWith('/generateCode'))?.cookies)
