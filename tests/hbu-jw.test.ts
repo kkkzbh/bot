@@ -3401,9 +3401,11 @@ describe('hbu-jw http client', () => {
       }
       if (target.pathname === '/lyuapServer/login/twoVertify') {
         const requestHeaders = new Headers(init?.headers);
+        expect(requestHeaders.get('accept')).toBe('application/json, text/plain, */*');
         expect(requestHeaders.get('content-type')).toBe('application/json;charset=UTF-8');
         expect(requestHeaders.get('loginToken')).toBe('loginToken');
         expect(requestHeaders.get('loginUserToken')).toMatch(/^[0-9a-f]+$/);
+        expect(requestHeaders.get('x-requested-with')).toBe('XMLHttpRequest');
         expect(JSON.parse(body)).toMatchObject({
           userName: '20231202052',
           credential: '123456',

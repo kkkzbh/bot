@@ -490,6 +490,8 @@ export class HbuJwHttpClient {
         body,
         headers: {
           'user-agent': this.userAgent,
+          accept: 'application/json, text/plain, */*',
+          'x-requested-with': 'XMLHttpRequest',
           loginToken: 'loginToken',
           loginUserToken: encryptCasToken(),
           ...headers,
