@@ -1213,6 +1213,8 @@ function webVpnBrokerUserMessage(code: string): string {
       return '该用户的 WebVPN CAS 会话当前不可用，请重新发起教务绑定。';
     case 'webvpn_cas_login_failed':
       return 'WebVPN CAS 登录未完成，请稍后重试并重新发起教务绑定。';
+    case 'webvpn_cas_reauthentication_required':
+      return '该用户的 WebVPN 会话已失效，需要重新完成 CAS 登录后再查询。';
     case 'webvpn_session_expired':
       return '学校 WebVPN 的资源会话已失效，自动重新登录后仍未恢复。请稍后重试；如果持续出现，请先完成 WebVPN 验证。';
     case 'webvpn_unavailable':
