@@ -234,10 +234,10 @@ export class HbuJwHttpClient {
       isCommonIP: verification.isCommonIP ? '0' : '',
     };
     if (verification.ext !== undefined) requestBody.ext = verification.ext;
-    const response = await this.requestCas('/lyuapServer/login/twoVertify', casJar, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
+      const response = await this.requestCas('/lyuapServer/login/twoVertify', casJar, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json;charset=UTF-8',
         origin: CAS_ORIGIN,
         referer: casLoginUrl(),
         token: encryptCasToken(),
@@ -461,7 +461,7 @@ export class HbuJwHttpClient {
     const response = await this.requestCas('/lyuapServer/login/mobile/generateCode', casJar, {
       method: 'POST',
       headers: {
-        'content-type': 'application/json',
+        'content-type': 'application/json;charset=UTF-8',
         origin: CAS_ORIGIN,
         referer: casLoginUrl(),
         token: encryptCasToken(),
