@@ -32,7 +32,7 @@ function createCorepackStub(root: string): { binDir: string; capturePath: string
 }
 
 function runHelper(command: string, env: Record<string, string>): string {
-  return execFileSync('bash', ['-lc', `source "$HELPER_PATH"; ${command}`], {
+  return execFileSync('bash', ['-c', `source "$HELPER_PATH"; ${command}`], {
     cwd: process.cwd(),
     env: {
       ...process.env,
@@ -95,7 +95,7 @@ describe('chatluna package manager helper', () => {
     const root = createTempDir();
     writePackageJson(root, { name: '@root/chatluna-koishi' });
 
-    const result = spawnSync('bash', ['-lc', 'source "$HELPER_PATH"; chatluna_package_manager "$CHATLUNA_ROOT"'], {
+    const result = spawnSync('bash', ['-c', 'source "$HELPER_PATH"; chatluna_package_manager "$CHATLUNA_ROOT"'], {
       cwd: process.cwd(),
       env: {
         ...process.env,
