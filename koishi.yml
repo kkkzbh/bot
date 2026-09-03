@@ -51,7 +51,6 @@ plugins:
       naturalTriggerEnabled: ${{ env.GENSHIN_NATURAL_TRIGGER_ENABLED === 'true' }}
       naturalTriggerGroups: ${{ env.GENSHIN_NATURAL_TRIGGER_GROUPS || '' }}
     ./dist/plugins/feature-policy:feature-policy: {}
-    ./dist/plugins/group-summary:group-summary: {}
     ./dist/plugins/tool-policy:tool-policy: {}
     ./dist/plugins/admin-api:admin-api:
       apiPath: /api/admin/v1
