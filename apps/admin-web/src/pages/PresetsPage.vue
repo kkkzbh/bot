@@ -493,9 +493,8 @@ const selectedContextPayload = computed<SelectedContextPayload | null>(() => {
       ].join('\n'),
     };
     const messages = [skillMessage, source[1], source[2]];
-    if (fragmentPolicyDraft.value?.relationshipState !== false) messages.push(source[3]);
-    if (fragmentPolicyDraft.value?.attachmentReferences !== false) messages.push(source[4]);
-    if (fragmentPolicyDraft.value?.nativeCapabilities !== false) messages.push(source[5]);
+    if (fragmentPolicyDraft.value?.attachmentReferences !== false) messages.push(source[3]);
+    if (fragmentPolicyDraft.value?.nativeCapabilities !== false) messages.push(source[4]);
     return {
       channel: 'messages[]',
       meta: `messages[${messages.length}]`,

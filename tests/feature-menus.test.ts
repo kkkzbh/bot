@@ -58,7 +58,6 @@ describe('campus feature HTML menus', () => {
       '志愿汇',
       '二课',
       '原神',
-      '好感',
     ]);
   });
 

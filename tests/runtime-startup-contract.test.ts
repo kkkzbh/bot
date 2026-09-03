@@ -110,7 +110,6 @@ describe('runtime startup contract', () => {
     expect(buildScript).toContain('mktemp -d "${TMP_ROOT}/runtime-build-XXXXXX"');
     expect(buildScript).toContain('pnpm exec tsc -p tsconfig.build.json --outDir "$STAGE_DIST"');
     expect(buildScript).toContain('QQBOT_ADMIN_OUT_DIR="$STAGE_ADMIN_DIR" pnpm admin:build');
-    expect(buildScript).toContain('cp -R "$ROOT_DIR/src/plugins/affinity/assets/." "$STAGE_DIST/plugins/affinity/assets/"');
     expect(buildScript).toContain(
       'node ./scripts/build-context-preset-cutover-tools.mjs --out-dir "$STAGE_DIST/tools"',
     );

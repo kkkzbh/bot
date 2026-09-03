@@ -67,7 +67,6 @@ describe('context preset block guides', () => {
 
   it('exposes the configurable QQBot runtime fragments', () => {
     expect(configurableQqbotFragmentChannels.map((channel) => channel.key)).toEqual([
-      'relationshipState',
       'attachmentReferences',
       'nativeCapabilities',
     ]);

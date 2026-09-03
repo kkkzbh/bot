@@ -402,7 +402,7 @@ describe('realtime message plugin', () => {
     ]);
   });
 
-  it('does not capture the exact 好感 command as realtime chat history', async () => {
+  it('captures ordinary text containing the removed relationship keyword normally', async () => {
     const { middleware } = createHarness();
 
     await middleware(
@@ -424,6 +424,11 @@ describe('realtime message plugin', () => {
     );
 
     expect(realtimeMessageCache.get('onebot:bot-1:group:100')).toEqual([
+      expect.objectContaining({
+        messageId: 'msg-panel-command',
+        userId: 'u8',
+        text: '好感',
+      }),
       expect.objectContaining({
         messageId: 'msg-normal-affinity-text',
         userId: 'u8',

@@ -14,7 +14,6 @@ export const router = createRouter({
     { path: '/intelligence/group-summaries', name: 'group-summaries', component: () => import('@/pages/GroupSummariesPage.vue'), meta: { title: '群聊总结' } },
     { path: '/intelligence/natural-trigger', name: 'natural-trigger', component: () => import('@/pages/NaturalTriggerPage.vue'), meta: { title: '自然触发' } },
     { path: '/intelligence/agent', name: 'agent', component: () => import('@/pages/AgentPage.vue'), meta: { title: 'Agent' } },
-    { path: '/extensions/affinity', name: 'affinity', component: () => import('@/pages/AffinityPage.vue'), meta: { title: '关系事件' } },
     { path: '/extensions/campus', redirect: { name: 'campus-auth' } },
     { path: '/extensions/campus/auth', name: 'campus-auth', component: () => import('@/pages/SettingsPage.vue'), props: { mode: 'campus-auth' }, meta: { title: '校园认证' } },
     { path: '/extensions/campus/hbu-jw', name: 'hbu-jw', component: () => import('@/pages/SettingsPage.vue'), props: { mode: 'hbu-jw' }, meta: { title: '教务系统' } },

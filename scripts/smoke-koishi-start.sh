@@ -161,7 +161,6 @@ await modelConfig.createInitial({
         connectionId: 'smoke',
         modelId: 'chat',
       },
-      { workload: 'affinity.analysis', mode: 'inheritMain' },
       { workload: 'naturalTrigger.decision', mode: 'disabled' },
       { workload: 'agent.subagent.default', mode: 'inheritInvocation' },
       { workload: 'sticker.index', mode: 'disabled' },

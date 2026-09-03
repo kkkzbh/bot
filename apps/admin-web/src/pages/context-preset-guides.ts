@@ -23,11 +23,6 @@ export interface ContextPayloadExample {
 
 export const configurableQqbotFragmentChannels = [
   {
-    key: 'relationshipState',
-    label: '关系状态',
-    description: '关系进度、近期事件和主动话题。',
-  },
-  {
     key: 'attachmentReferences',
     label: '附件定位参考',
     description: '解析“刚才的文件”等历史附件指代。',
@@ -128,22 +123,6 @@ export const runtimeInstructionExample: ContextPayloadExample = {
         '    "user_name": "小明",',
         '    "local_time": "2026-08-01 13:42:18",',
         '    "timezone": "Asia/Shanghai"',
-        '  }',
-        '[/qqbot-context]',
-      ].join('\n'),
-    },
-    {
-      role: 'human',
-      content: [
-        '[qqbot-context]',
-        'kind: assistant_state',
-        'title: Sakiko Relationship State',
-        'trust: trusted',
-        'payload:',
-        '  {',
-        '    "relation": "熟悉，交流自然，近期话题是 Agent 管理页",',
-        '    "activeProactiveThreads": [],',
-        '    "eventResult": null',
         '  }',
         '[/qqbot-context]',
       ].join('\n'),

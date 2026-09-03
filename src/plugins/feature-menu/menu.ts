@@ -55,7 +55,6 @@ export function buildFeatureIndexMenuView(): FeatureMenuView {
         icon: 'play',
         items: [
           { keyword: '原神', description: '账号绑定、每日签到、兑换与抽卡记录', icon: 'radar', accent: true },
-          { keyword: '好感', description: '查看与丰川祥子的关系和互动面板', icon: 'heart' },
         ],
       },
     ],

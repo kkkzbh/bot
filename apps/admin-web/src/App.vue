@@ -14,7 +14,6 @@ import {
   Gamepad2,
   GraduationCap,
   HandHeart,
-  HeartHandshake,
   KeyRound,
   LayoutDashboard,
   MessageCircleMore,
@@ -66,7 +65,6 @@ const groups: NavGroup[] = [
     { key: 'agent', label: 'Agent', path: '/intelligence/agent', icon: Bot },
   ] },
   { label: '扩展服务', items: [
-    { key: 'affinity', label: '关系事件', path: '/extensions/affinity', icon: HeartHandshake },
     {
       key: 'campus',
       label: '校园扩展',
