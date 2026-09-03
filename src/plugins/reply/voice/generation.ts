@@ -3415,7 +3415,6 @@ export function apply(ctx: Context, config: Config = {}): void {
     promptCompilerBuilder.after('qqbot_reply_transport_policy');
     promptCompilerBuilder.after('qqbot_turn_context');
     promptCompilerBuilder.after('qqbot_sticker_policy');
-    promptCompilerBuilder.before('qqbot_prompt_envelope');
     promptCompilerBuilder.before('lifecycle-handle_command');
 
     const requestGuardBuilder = chain.middleware('qqbot_reply_request_guard', async (rawSession, rawContext) => {

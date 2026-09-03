@@ -1340,8 +1340,7 @@ export function apply(ctx: Context, config: Config): void {
         return CHAT_CHAIN_CONTINUE;
       })
       .after('qqbot_attachment_archive')
-      .after('qqbot_turn_context')
-      .before('qqbot_prompt_envelope');
+      .after('qqbot_turn_context');
 
     logger.info(
       'attachment context loaded: maxInjectCount=%d recentCatalogSize=%d projectionTextChars=%d',
