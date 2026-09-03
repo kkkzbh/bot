@@ -133,6 +133,7 @@ export class HbuJwHttpClient {
   private readonly baseUrl: string;
   private readonly baseOrigin: string;
   private readonly academicOrigins: ReadonlySet<string>;
+  private readonly brokerResourceOrigins: ReadonlySet<string>;
   private readonly webVpnOrigin: string;
   private readonly webVpnTransportOrigin: string;
   private readonly webVpnDispatcher?: Dispatcher;
@@ -149,6 +150,7 @@ export class HbuJwHttpClient {
         ? ACADEMIC_ORIGIN_ALIASES
         : [this.baseOrigin],
     );
+    this.brokerResourceOrigins = new Set([...this.academicOrigins, CAS_ORIGIN]);
     this.webVpnOrigin = normalizeOrigin(options.webVpnBaseUrl ?? 'https://v.hbu.cn');
     this.webVpnTransportOrigin = normalizeOrigin(options.webVpnTransportBaseUrl ?? 'https://v.hbu.edu.cn');
     this.webVpnDispatcher = options.webVpnDispatcher
@@ -231,6 +233,7 @@ export class HbuJwHttpClient {
       type: '0',
       service: WEBVPN_CAS_SERVICE,
       twoVerifyType: verification.twoVerifyType,
+      loginType: '',
       isCommonIP: verification.isCommonIP ? '0' : '',
     };
     if (verification.ext !== undefined) requestBody.ext = verification.ext;
@@ -315,6 +318,7 @@ export class HbuJwHttpClient {
       password: encryptCasPassword(password),
       service: WEBVPN_CAS_SERVICE,
       loginType: '',
+      otpcode: '',
     });
     if (captcha) {
       form.set('id', captcha.uid);
@@ -354,21 +358,55 @@ export class HbuJwHttpClient {
   private async requestCasServiceTicket(
     casJar: CasCookieJar,
     service: string,
-  ): Promise<{ status: number; ticket: string | null }> {
+    webVpnSessionKey?: string,
+  ): Promise<{
+    status: number;
+    ticket: string | null;
+    responseKind: 'ticket' | 'tgt_expired' | 'unexpected';
+    contentType: string;
+    bodyLength: number;
+  }> {
     const tgt = casJar.get('CASTGC');
-    if (!tgt) return { status: 0, ticket: null };
-    const response = await this.requestCas(`/lyuapServer/v1/tickets/${encodeURIComponent(tgt)}`, casJar, {
+    if (!tgt) {
+      return { status: 0, ticket: null, responseKind: 'unexpected', contentType: '', bodyLength: 0 };
+    }
+    const path = `/lyuapServer/v1/tickets/${encodeURIComponent(tgt)}`;
+    const request = {
       method: 'POST',
       headers: {
+        accept: 'application/json, text/plain, */*',
         'content-type': 'application/x-www-form-urlencoded;charset=UTF-8',
+        loginToken: 'loginToken',
+        loginUserToken: encryptCasToken(),
         origin: CAS_ORIGIN,
         referer: casLoginUrl(),
+        'x-requested-with': 'XMLHttpRequest',
       },
-      body: new URLSearchParams({ service, loginToken: 'loginToken' }),
-    });
+      body: new URLSearchParams({ service }),
+    } satisfies RequestOptions;
+    const response = webVpnSessionKey
+      ? await this.request(new URL(path, CAS_ORIGIN).href, {
+          ...request,
+          jar: CookieJar.from({
+            version: 3,
+            transport: 'broker',
+            origin: CAS_ORIGIN,
+            webVpnSessionKey,
+            studentId: webVpnSessionKey,
+            cookies: [],
+          }),
+        })
+      : await this.requestCas(path, casJar, request);
+    const contentType = response.response.headers.get('content-type') ?? '';
+    const ticket = parseCasTicket(response.text, contentType);
     return {
       status: response.response.status,
-      ticket: parseCasTicket(response.text, response.response.headers.get('content-type') ?? ''),
+      ticket,
+      responseKind: ticket
+        ? 'ticket'
+        : /^TGT\s*:.*已失效$/u.test(response.text.trim()) ? 'tgt_expired' : 'unexpected',
+      contentType: contentType.split(';', 1)[0]?.trim().toLowerCase() ?? '',
+      bodyLength: response.text.length,
     };
   }
 
@@ -381,9 +419,10 @@ export class HbuJwHttpClient {
     const ticket = typeof payload?.ticket === 'string' ? payload.ticket : '';
     if (!ticket) throw casPayloadError(payload, 'cas_ticket_missing', '统一认证没有返回 WebVPN service ticket。');
     if (typeof payload.tgt === 'string' && payload.tgt.length > 0) casJar.set('CASTGC', payload.tgt);
+    if (casJar.get('CASTGC')) casJar.set('session', '1');
 
     await this.loginWebVpnWithCas(username, ticket, casJar);
-    const academicTicket = await this.requestCasServiceTicket(casJar, ACADEMIC_CAS_SERVICE);
+    const academicTicket = await this.requestCasServiceTicket(casJar, ACADEMIC_CAS_SERVICE, username);
     if (academicTicket.status !== 200) {
       throw new HbuJwLoginError(`统一认证签发教务系统凭据时返回 HTTP ${academicTicket.status || '未知'}。`, {
         code: 'cas_academic_ticket_http_error',
@@ -393,9 +432,17 @@ export class HbuJwHttpClient {
       });
     }
     if (!academicTicket.ticket) {
+      if (academicTicket.responseKind === 'tgt_expired') {
+        throw new HbuJwLoginError('统一认证登录状态已经失效，请重新发起教务绑定。', {
+          code: 'cas_academic_tgt_expired',
+          diagnostic: 'stage=academic_service_ticket provider_code=TGT_EXPIRED',
+          category: 'interaction_required',
+        });
+      }
       throw new HbuJwLoginError('统一认证没有返回教务系统 service ticket。', {
         code: 'cas_academic_ticket_missing',
-        diagnostic: 'CAS academic service ticket response did not contain a ticket',
+        diagnostic: `stage=academic_service_ticket response_kind=${academicTicket.responseKind}`
+          + ` content_type=${academicTicket.contentType || 'unknown'} body_length=${academicTicket.bodyLength}`,
         category: 'protocol',
       });
     }
@@ -1078,8 +1125,8 @@ export class HbuJwHttpClient {
   private resolveRequestUrl(value: string, throughBroker = false, brokerOrigin = this.baseOrigin): URL {
     if (throughBroker) {
       const target = new URL(value, brokerOrigin);
-      if (!this.academicOrigins.has(target.origin)) {
-        throw new HbuJwLoginError('HBU WebVPN broker 收到非预期教务地址。', {
+      if (!this.brokerResourceOrigins.has(target.origin)) {
+        throw new HbuJwLoginError('HBU WebVPN broker 收到非预期资源地址。', {
           code: 'webvpn_broker_cross_origin',
           diagnostic: `broker request origin=${target.origin}`,
           category: 'protocol',
@@ -1133,8 +1180,8 @@ export class HbuJwHttpClient {
   }
 
   private assertAllowedOrigin(target: URL, code: 'cross_origin_request' | 'cross_origin_redirect'): void {
-    if (this.academicOrigins.has(target.origin) || target.origin === this.webVpnOrigin) return;
-    throw new HbuJwLoginError('教务系统返回了非预期跨域地址。', {
+    if (this.brokerResourceOrigins.has(target.origin) || target.origin === this.webVpnOrigin) return;
+    throw new HbuJwLoginError('统一认证或教务系统返回了非预期跨域地址。', {
       code,
       diagnostic: `request origin=${target.origin}`,
       category: 'protocol',
@@ -1655,6 +1702,7 @@ function parseCasJson(response: { text: string }, label: string): any {
 
 function parseCasTicket(text: string, contentType: string): string | null {
   const trimmed = text.trim();
+  if (/^[A-Za-z0-9._~-]{8,4096}$/.test(trimmed)) return trimmed;
   let value: unknown = trimmed;
   if (/application\/json/i.test(contentType)) {
     try {

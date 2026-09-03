@@ -3344,8 +3344,16 @@ describe('hbu-jw http client', () => {
 
   it('uses the CAS account response to send and validate SMS without collecting a phone number', async () => {
     const token = Buffer.alloc(32, 11);
-    const requests: Array<{ endpoint: string; path?: string; body?: string; cookies?: unknown }> = [];
+    const requests: Array<{
+      endpoint: string;
+      path?: string;
+      body?: string;
+      cookies?: unknown;
+      headers?: Record<string, string>;
+    }> = [];
     let ticketRequests = 0;
+    let webVpnCasLoggedIn = false;
+    const virtualCasCookies = new Map<string, string>();
     const casRespond = (status: number, value: string, setCookies: string[] = []) => new Response(value, {
       status,
       headers: {
@@ -3372,8 +3380,18 @@ describe('hbu-jw http client', () => {
           + 'fb05af78b37fc4a8a45da5c98de89b2c22b898c804219ead1cb0e15060bc90',
         );
         expect(form.get('loginType')).toBe('');
+        expect(form.get('otpcode')).toBe('');
         expect(form.get('service')).toBe('https://v.hbu.cn/login?cas_login=true');
         if (ticketRequests === 1) {
+          expect([...form.keys()].sort()).toEqual([
+            'code',
+            'id',
+            'loginType',
+            'otpcode',
+            'password',
+            'service',
+            'username',
+          ]);
           expect(form.get('id')).toBe('captcha-uid');
           expect(form.has('uid')).toBe(false);
           expect(form.get('code')).toBe('14');
@@ -3389,16 +3407,14 @@ describe('hbu-jw http client', () => {
         expect(form.has('id')).toBe(false);
         expect(form.has('uid')).toBe(false);
         expect(form.has('code')).toBe(false);
+        expect([...form.keys()].sort()).toEqual([
+          'loginType',
+          'otpcode',
+          'password',
+          'service',
+          'username',
+        ]);
         return casRespond(201, JSON.stringify({ ticket: 'ST-webvpn-ticket', tgt: 'TGT-persisted' }));
-      }
-      if (target.pathname === '/lyuapServer/v1/tickets/TGT-persisted') {
-        const form = new URLSearchParams(body);
-        expect(form.get('service')).toBe('https://zhjw.hbu.cn/login');
-        expect(form.get('loginToken')).toBe('loginToken');
-        return new Response('ST-academic-ticket', {
-          status: 200,
-          headers: { 'content-type': 'text/plain; charset=UTF-8' },
-        });
       }
       if (target.pathname === '/lyuapServer/login/mobile/generateCode') {
         expect(JSON.parse(body)).toEqual({
@@ -3415,15 +3431,16 @@ describe('hbu-jw http client', () => {
         expect(requestHeaders.get('loginToken')).toBe('loginToken');
         expect(requestHeaders.get('loginUserToken')).toMatch(/^[0-9a-f]+$/);
         expect(requestHeaders.get('x-requested-with')).toBe('XMLHttpRequest');
-        expect(JSON.parse(body)).toMatchObject({
+        expect(JSON.parse(body)).toEqual({
           userName: '20231202052',
           credential: '123456',
           principal: '13900139000',
           type: '0',
           service: 'https://v.hbu.cn/login?cas_login=true',
           twoVerifyType: 'REMOTE_LOGIN',
+          loginType: '',
+          isCommonIP: '',
         });
-        expect(JSON.parse(body)).not.toHaveProperty('loginType');
         return casRespond(200, JSON.stringify({ meta: { success: true }, data: { flag: true } }));
       }
       throw new Error(`unexpected CAS request ${target.pathname}`);
@@ -3438,16 +3455,30 @@ describe('hbu-jw http client', () => {
         const payload = JSON.parse(String(init?.body));
         expect(payload).toMatchObject({ webVpnSessionKey: '20231202052', ticket: 'ST-webvpn-ticket' });
         expect(payload.casCookies).toContainEqual({ name: 'CASSESSION', value: 'cas-one' });
+        expect(payload.casCookies).toContainEqual({ name: 'CASTGC', value: 'TGT-persisted' });
+        expect(payload.casCookies).toContainEqual({ name: 'session', value: '1' });
+        for (const cookie of payload.casCookies as Array<{ name: string; value: string }>) {
+          virtualCasCookies.set(cookie.name, cookie.value);
+        }
+        webVpnCasLoggedIn = true;
         return Response.json({ ok: true });
       }
       const request = JSON.parse(String(init?.body)) as {
         targetUrl: string;
+        method: string;
+        headers: Record<string, string>;
         bodyBase64?: string;
         cookies: Array<{ name: string; value: string }>;
       };
       const target = new URL(request.targetUrl);
       const body = Buffer.from(request.bodyBase64 ?? '', 'base64').toString();
-      requests.push({ endpoint: 'broker', path: target.pathname, body, cookies: request.cookies });
+      requests.push({
+        endpoint: 'broker',
+        path: target.pathname,
+        body,
+        cookies: request.cookies,
+        headers: request.headers,
+      });
       const respond = (
         status: number,
         value: string,
@@ -3461,6 +3492,33 @@ describe('hbu-jw http client', () => {
         bodyBase64: Buffer.from(value).toString('base64'),
       });
 
+      if (target.origin === 'https://cas.hbu.edu.cn'
+        && target.pathname === '/lyuapServer/v1/tickets/TGT-persisted') {
+        expect(webVpnCasLoggedIn).toBe(true);
+        expect(request.method).toBe('POST');
+        expect(request.cookies).toEqual([]);
+        expect(new URLSearchParams(body).toString()).toBe('service=https%3A%2F%2Fzhjw.hbu.cn%2Flogin');
+        expect(request.headers).toMatchObject({
+          accept: 'application/json, text/plain, */*',
+          'content-type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          loginToken: 'loginToken',
+          origin: 'https://cas.hbu.edu.cn',
+          'x-requested-with': 'XMLHttpRequest',
+        });
+        expect(request.headers.loginUserToken).toMatch(/^[0-9a-f]+$/);
+        expect(request.headers.referer).toBe(
+          'https://cas.hbu.edu.cn/lyuapServer/login?service=https%3A%2F%2Fv.hbu.cn%2Flogin%3Fcas_login%3Dtrue',
+        );
+        if (virtualCasCookies.get('CASTGC') !== 'TGT-persisted'
+          || virtualCasCookies.get('session') !== '1') {
+          return respond(200, 'TGT :TGT-persisted已失效', [], {
+            'content-type': 'text/plain; charset=UTF-8',
+          });
+        }
+        return respond(200, 'ST-academic-ticket', [], {
+          'content-type': 'text/plain; charset=UTF-8',
+        });
+      }
       if (target.pathname === '/login') {
         expect(target.searchParams.get('ticket')).toBe('ST-academic-ticket');
         return respond(302, '', ['JSESSIONID=academic-session; Path=/; HttpOnly'], {
@@ -3493,7 +3551,12 @@ describe('hbu-jw http client', () => {
         transport: 'broker',
         cookies: [{ name: 'JSESSIONID', value: 'academic-session' }],
       },
-      casSession: { cookies: expect.arrayContaining([{ name: 'CASTGC', value: 'TGT-persisted' }]) },
+      casSession: {
+        cookies: expect.arrayContaining([
+          { name: 'CASTGC', value: 'TGT-persisted' },
+          { name: 'session', value: '1' },
+        ]),
+      },
     });
     expect(requests.find((request) => request.path?.endsWith('/generateCode'))?.cookies)
       .toContain('CASSESSION=cas-one');
