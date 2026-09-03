@@ -366,6 +366,50 @@ describe('chatluna responses input regression', () => {
     expect(plugin.fetch).toHaveBeenCalledTimes(2);
   });
 
+  it('uses persisted attachment refs for historical images without fetching them', async () => {
+    const { langchainMessageToResponseInput } = await loadResponsesUtils();
+    const plugin = {
+      fetch: vi.fn(async (url: string) => new Response(Buffer.from(url), {
+        status: 200,
+        headers: { 'Content-Type': 'image/png' },
+      })),
+    };
+    const messages = [
+      new HumanMessage({
+        content: [
+          { type: 'text', text: '[image:https://storage.example/old.png]' },
+          { type: 'image_url', image_url: { url: 'https://storage.example/old.png' } },
+        ],
+        additional_kwargs: { qqbot_attachment_refs: ['att_old'] },
+      }),
+      new HumanMessage({
+        content: [
+          { type: 'text', text: '[image:https://storage.example/middle.png]' },
+          { type: 'image_url', image_url: { url: 'https://storage.example/middle.png' } },
+        ],
+        additional_kwargs: { qqbot_attachment_refs: ['att_middle'] },
+      }),
+      new HumanMessage({
+        content: [
+          { type: 'text', text: '[image:https://storage.example/current.png]' },
+          { type: 'image_url', image_url: { url: 'https://storage.example/current.png' } },
+        ],
+        additional_kwargs: { qqbot_attachment_refs: ['att_current'] },
+      }),
+    ];
+
+    const input = await langchainMessageToResponseInput(messages, plugin, 'gpt-5.4', true);
+    expect(input[0]).toEqual({
+      type: 'message',
+      role: 'user',
+      content: [{ type: 'input_text', text: '[attachment ref=att_old kind=image]' }],
+    });
+    expect(JSON.stringify(input)).toContain('[attachment ref=att_middle kind=image]');
+    expect(JSON.stringify(input)).toContain('[attachment ref=att_current kind=image]');
+    expect(plugin.fetch).toHaveBeenCalledTimes(2);
+    expect(plugin.fetch).not.toHaveBeenCalledWith('https://storage.example/old.png');
+  });
+
   it('keeps the conversation-scoped prompt cache key stable across image requests', async () => {
     const { buildResponseParams } = await loadResponsesRequester();
     const input = [new HumanMessage('继续')];

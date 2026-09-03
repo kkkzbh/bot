@@ -778,6 +778,15 @@ export class AttachmentService implements QqbotAttachmentServiceLike {
     }
 
     message.content = nextContent;
+    message.additional_kwargs = {
+      ...(message.additional_kwargs ?? {}),
+      // Stable ids let providers retain a textual reference after the
+      // replayable image leaves the recent-image window.
+      qqbot_attachment_refs: refs.map((item) => ({
+        refId: item.refId,
+        kind: item.kind,
+      })),
+    };
   }
 
   private async getAttachmentByRefId(refId: string): Promise<QqbotAttachmentRecord | null> {

@@ -257,6 +257,7 @@ function snapshotMessage(
         }
       : {}),
     stage: message.stage,
+    ...(message.cacheClass ? { cacheClass: message.cacheClass } : {}),
     source: message.source.name,
     ...(message.source.path ? { sourcePath: message.source.path } : {}),
     ...(message.source.authority ? { authority: message.source.authority } : {}),
@@ -329,6 +330,7 @@ function buildSnapshot(payload: ResolvedModelContextPayload): ContextSnapshot {
           }
         : {}),
       stage: trace.stage,
+      ...(trace.cacheClass ? { cacheClass: trace.cacheClass } : {}),
       source: trace.source.name,
       ...(trace.source.path ? { sourcePath: trace.source.path } : {}),
       ...(trace.source.authority ? { authority: trace.source.authority } : {}),
@@ -381,7 +383,13 @@ function buildSnapshot(payload: ResolvedModelContextPayload): ContextSnapshot {
     estimatedTokens: payload.estimatedTokens,
     providerInputTokens: null,
     providerOutputTokens: null,
+    providerCachedTokens: null,
     providerUsageEstimated: null,
+    ...(payload.stablePrefixHash ? { stablePrefixHash: payload.stablePrefixHash } : {}),
+    ...(payload.ledgerHash ? { ledgerHash: payload.ledgerHash } : {}),
+    ...(payload.suffixHash ? { suffixHash: payload.suffixHash } : {}),
+    ...(payload.toolsetHash ? { toolsetHash: payload.toolsetHash } : {}),
+    ...(payload.compactionEpoch != null ? { compactionEpoch: payload.compactionEpoch } : {}),
     assembledCount: payload.assembledCount,
     finalCount: payload.finalCount,
     truncated: payload.truncated,
@@ -566,6 +574,7 @@ export class ModelContextSnapshotStore {
       ...current.snapshot,
       providerInputTokens: payload.usageMetadata.input_tokens ?? 0,
       providerOutputTokens: payload.usageMetadata.output_tokens ?? 0,
+      providerCachedTokens: payload.usageMetadata.input_token_details?.cache_read ?? null,
       providerUsageEstimated: payload.estimated,
     };
     this.store(context.sequence, snapshot);

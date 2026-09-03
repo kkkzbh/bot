@@ -482,6 +482,8 @@ export function injectPromptEnvelope(
     envelope: PromptEnvelope;
     conversationId: string;
     once?: boolean;
+    /** Stage for dynamic system messages. Keep these after the stable role/history prefix. */
+    systemStage?: string;
   },
 ): void {
   const systemMessages = options.envelope.messages.filter((message) => message.role === 'system');
@@ -493,7 +495,7 @@ export function injectPromptEnvelope(
       value: systemMessages,
       once: options.once,
       conversationId: options.conversationId,
-      stage: 'after_system_prompts',
+      stage: options.systemStage ?? 'injections',
     });
   }
   if (referenceMessages.length > 0) {

@@ -124,7 +124,7 @@ describe('prompt assembly', () => {
         value: [envelope?.messages[0]],
         once: true,
         conversationId: 'conv-1',
-        stage: 'after_system_prompts',
+        stage: 'injections',
       }],
       [{
         name: 'qqbot_reply_prompt_envelope_reference',

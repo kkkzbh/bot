@@ -2471,7 +2471,7 @@ describe('qq voice plugin', () => {
       expect.objectContaining({
         name: 'qqbot_reply_prompt_envelope_system',
         conversationId: 'conv-1',
-        stage: 'after_system_prompts',
+        stage: 'injections',
         value: expect.arrayContaining([
           expect.objectContaining({
             role: 'system',
