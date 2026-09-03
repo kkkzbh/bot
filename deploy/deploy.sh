@@ -203,6 +203,9 @@ export CHATLUNA_ROOT_DIR="${CHATLUNA_SOURCE_DIR}"
 echo "[deploy] typecheck"
 pnpm typecheck
 
+echo "[deploy] build ChatLuna linked packages"
+pnpm chatluna:build
+
 echo "[deploy] test"
 pnpm test -- --reporter=dot
 

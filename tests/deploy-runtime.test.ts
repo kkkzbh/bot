@@ -768,6 +768,8 @@ describe('server runtime artifact rendering', () => {
     expect(deploy).toContain(
       'require_bundle_entry "qqbot/dist/tools/memory-evaluation-adapter.mjs"',
     );
+    expect(deploy.indexOf('pnpm chatluna:build')).toBeGreaterThan(deploy.indexOf('pnpm typecheck'));
+    expect(deploy.indexOf('pnpm test -- --reporter=dot')).toBeGreaterThan(deploy.indexOf('pnpm chatluna:build'));
     expect(installer).toContain(
       'require_bundle_entry "qqbot/dist/tools/memory-evaluation.mjs"',
     );
