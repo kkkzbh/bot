@@ -438,6 +438,7 @@ export const GENSHIN_GACHA_ICON_NAMES_BY_ITEM_NAME = {
   "爱可菲": "UI_AvatarIcon_Escoffier",
   "爱诺": "UI_AvatarIcon_Aino",
   "安柏": "UI_AvatarIcon_Ambor",
+  "奥黛塔": "UI_AvatarIcon_Odette",
   "八重神子": "UI_AvatarIcon_Yae",
   "芭芭拉": "UI_AvatarIcon_Barbara",
   "白术": "UI_AvatarIcon_Baizhuer",

@@ -1211,11 +1211,21 @@ describe('genshin gacha records renderer', () => {
         rankType: '5',
         time: '2026-07-08 19:29:00',
       }),
+      gachaRecord({
+        id: 8,
+        recordKey: gachaRecordKey('100000001', 'cn_gf01', '1000000000000000008'),
+        recordId: '1000000000000000008',
+        itemId: '',
+        name: '奥黛塔',
+        itemType: '角色',
+        rankType: '5',
+        time: '2026-07-08 19:28:00',
+      }),
     ], {
       uid: '100000001',
       nickname: '旅行者',
       regionName: '天空岛',
-      addedCount: 6,
+      addedCount: 7,
       syncedAt: 1_788_891_000_000,
       timezone: 'Asia/Shanghai',
     });
@@ -1236,11 +1246,13 @@ describe('genshin gacha records renderer', () => {
     expect(html).toContain('https://enka.network/ui/UI_AvatarIcon_Ayaka.png');
     expect(html).toContain('file:///');
     expect(html).toContain('/genshin/assets/UI_AvatarIcon_Sandrone.png');
+    expect(html).toContain('https://enka.network/ui/UI_AvatarIcon_Odette.png');
     expect(html).toContain('https://enka.network/ui/UI_EquipIcon_Sword_Narukami.png');
     expect(html).toContain('https://enka.network/ui/UI_EquipIcon_Catalyst_Dvalin.png');
     expect(html).toContain('已垫 1 抽');
     expect(html).toContain('奈芙尔');
     expect(html).toContain('桑多涅');
+    expect(html).toContain('奥黛塔');
     expect(html).toContain('神里绫华');
     expect(html).toContain('雾切之回光');
     expect(html).toContain('天空之卷');
