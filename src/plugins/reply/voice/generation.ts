@@ -3284,7 +3284,6 @@ export function apply(ctx: Context, config: Config = {}): void {
     prepareBuilder.after('chatluna_model_guard');
     prepareBuilder.before('message_delay');
     prepareBuilder.before('qqbot_turn_context');
-    prepareBuilder.before('qqbot_memory');
     prepareBuilder.before('qqbot_reply_transport_policy');
 
     const policyBuilder = chain.middleware('qqbot_reply_transport_policy', async (rawSession, rawContext) => {
@@ -3322,7 +3321,6 @@ export function apply(ctx: Context, config: Config = {}): void {
         }
       }) as ChatLunaChainBuilderLike;
     policyBuilder.after('qqbot_turn_context');
-    policyBuilder.after('qqbot_memory');
     policyBuilder.after('qqbot_sticker_policy');
     policyBuilder.before('lifecycle-handle_command');
 
@@ -3416,7 +3414,6 @@ export function apply(ctx: Context, config: Config = {}): void {
       }) as ChatLunaChainBuilderLike;
     promptCompilerBuilder.after('qqbot_reply_transport_policy');
     promptCompilerBuilder.after('qqbot_turn_context');
-    promptCompilerBuilder.after('qqbot_memory');
     promptCompilerBuilder.after('qqbot_sticker_policy');
     promptCompilerBuilder.before('qqbot_prompt_envelope');
     promptCompilerBuilder.before('lifecycle-handle_command');

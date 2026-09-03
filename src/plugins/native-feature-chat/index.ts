@@ -350,7 +350,6 @@ export function apply(ctx: Context, _config: Config = {}): void {
         return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
       })
       .after('qqbot_turn_context')
-      .before('qqbot_memory')
       .before('qqbot_reply_transport_policy')
       .before('lifecycle-handle_command');
 
