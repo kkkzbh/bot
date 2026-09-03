@@ -319,6 +319,71 @@ describe('chatluna responses input regression', () => {
     ]);
   });
 
+  it('keeps historical image normalization deterministic for prompt caching', async () => {
+    const { langchainMessageToResponseInput } = await loadResponsesUtils();
+    const plugin = {
+      fetch: vi.fn(async (url: string) => new Response(Buffer.from(url), {
+        status: 200,
+        headers: { 'Content-Type': 'image/png' },
+      })),
+    };
+    const messages = [
+      new HumanMessage({
+        content: [
+          { type: 'text', text: '[image:https://cache-stable.example/old.png]' },
+          { type: 'image_url', image_url: { url: 'https://cache-stable.example/old.png' } },
+        ],
+      }),
+      new HumanMessage({
+        content: [
+          { type: 'text', text: '[image:https://cache-stable.example/recent.png]' },
+          { type: 'image_url', image_url: { url: 'https://cache-stable.example/recent.png' } },
+        ],
+      }),
+      new HumanMessage({
+        content: [
+          { type: 'text', text: '[image:https://cache-stable.example/current.png]' },
+          { type: 'image_url', image_url: { url: 'https://cache-stable.example/current.png' } },
+        ],
+      }),
+    ];
+
+    const first = await langchainMessageToResponseInput(
+      messages,
+      plugin,
+      'gpt-5.4',
+      true,
+    );
+    const second = await langchainMessageToResponseInput(
+      messages,
+      plugin,
+      'gpt-5.4',
+      true,
+    );
+
+    expect(second).toEqual(first);
+    expect(JSON.stringify(first)).toContain('[historical image omitted]');
+    expect(plugin.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the conversation-scoped prompt cache key stable across image requests', async () => {
+    const { buildResponseParams } = await loadResponsesRequester();
+    const input = [new HumanMessage('继续')];
+    const first = await buildResponseParams({
+      model: 'gpt-5.4',
+      input,
+      id: 'conversation-cache-stable',
+    }, {});
+    const second = await buildResponseParams({
+      model: 'gpt-5.4',
+      input,
+      id: 'conversation-cache-stable',
+    }, {});
+
+    expect(first.prompt_cache_key).toBe('conversation-cache-stable');
+    expect(second.prompt_cache_key).toBe(first.prompt_cache_key);
+  });
+
   it('drops empty unsupported input content and emits legacy function messages once', async () => {
     const { langchainMessageToResponseInput } = await loadResponsesUtils();
     const input = await langchainMessageToResponseInput(
