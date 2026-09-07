@@ -26,7 +26,9 @@ assistant/tool output with confirmed visible text, and reconnects the first
 successor. Cancellation removes the request range. Earlier messages and later
 exchanges retain their IDs, content, metadata, timestamps and order. The
 conversation's latest pointer remains on the later exchange when one exists.
-These writes and removals commit in one database transaction.
+Relinking updates only `parentId`; it does not round-trip unrelated nullable
+JSON fields through the database driver. These writes and removals commit in
+one database transaction.
 
 The final assistant row has a deterministic request-scoped ID and a stable
 timestamp. Repeating an already committed reconciliation performs no writes,
@@ -62,3 +64,5 @@ provider-side hit rate.
 - Failure while reconnecting successors rolls the transaction back.
 - Restart/replay preserves finalized rows and conversation timestamps.
 - History refresh preserves the model interface and subsequent parent links.
+- The real SQLite driver recovers a failed delivery checkpoint, preserves raw
+  successor columns including SQL NULL, and replays without changing rows.
