@@ -1022,8 +1022,8 @@ export class HbuJwHttpClient {
         ? brokerHeaders
         : this.createRequestHeaders(configuredHeaders, jar, currentUrl);
       if ((method === 'GET' || method === 'HEAD') && body !== undefined) body = undefined;
-      const response = throughBroker
-        ? await this.requestThroughBroker({
+      const send = () => throughBroker
+        ? this.requestThroughBroker({
             target: transportUrl,
             method,
             headers,
@@ -1032,7 +1032,7 @@ export class HbuJwHttpClient {
             cookies: jar.serialize().cookies,
             transport: jar.transport,
           })
-        : await this.fetchImpl(transportUrl.href, {
+        : this.fetchImpl(transportUrl.href, {
             ...requestOptions,
             method,
             body,
@@ -1042,6 +1042,11 @@ export class HbuJwHttpClient {
               ? { dispatcher: this.webVpnDispatcher }
               : {}),
           } as RequestInit & { dispatcher?: Dispatcher });
+      let response = await send();
+      if (throughBroker && this.academicTransaction.getStore() && isTransientUpstreamStatus(response.status)) {
+        await response.arrayBuffer();
+        response = await send();
+      }
       jar.remember(readSetCookieHeaders(response.headers));
       const text = await response.text();
       const location = response.headers.get('location');
@@ -1182,11 +1187,7 @@ export class HbuJwHttpClient {
     });
     const payload = await parseBrokerPayload(response);
     if (!response.ok || payload.ok !== true) {
-      const code = typeof payload.code === 'string' ? payload.code : 'academic_transaction_failed';
-      throw new HbuJwLoginError(code.startsWith('academic_') && typeof payload.message === 'string' ? payload.message : webVpnBrokerUserMessage(code), {
-        code, diagnostic: `broker status=${response.status} code=${code}${typeof payload.message === 'string' ? ` message=${payload.message}` : ''}`,
-        category: code === 'academic_cas_expired' ? 'interaction_required' : 'upstream',
-      });
+      throw createBrokerFailure(response, payload, 'academic_transaction_failed');
     }
     return payload;
   }
@@ -1279,14 +1280,7 @@ export class HbuJwHttpClient {
 
     const payload = await parseBrokerPayload(brokerResponse);
     if (!brokerResponse.ok || payload.ok !== true) {
-      const code = typeof payload.code === 'string' ? payload.code : 'webvpn_broker_failed';
-      const brokerMessage = typeof payload.message === 'string' ? payload.message : null;
-      const challenge = typeof payload.challenge === 'string' ? payload.challenge : null;
-      throw new HbuJwLoginError(webVpnBrokerUserMessage(code), {
-        code,
-        diagnostic: `broker status=${brokerResponse.status} code=${code}${challenge ? ` challenge=${challenge}` : ''}${brokerMessage ? ` message=${brokerMessage}` : ''}`,
-        category: 'upstream',
-      });
+      throw createBrokerFailure(brokerResponse, payload, 'webvpn_broker_failed');
     }
     const status = requireBrokerStatus(payload.status);
     const headers = requireBrokerResponseHeaders(payload.headers);
@@ -1294,6 +1288,24 @@ export class HbuJwHttpClient {
     const responseBody = decodeBrokerResponseBody(payload.bodyBase64);
     return new Response(new Uint8Array(responseBody), { status, headers });
   }
+}
+
+function createBrokerFailure(response: Response, payload: Record<string, unknown>, fallbackCode: string): HbuJwLoginError {
+  const code = typeof payload.code === 'string' ? payload.code : fallbackCode;
+  const message = typeof payload.message === 'string' ? payload.message : null;
+  const stage = typeof payload.stage === 'string' ? payload.stage : null;
+  const upstreamStatus = typeof payload.upstreamStatus === 'number' ? payload.upstreamStatus : null;
+  const challenge = typeof payload.challenge === 'string' ? payload.challenge : null;
+  return new HbuJwLoginError(code.startsWith('academic_') && message ? message : webVpnBrokerUserMessage(code), {
+    code,
+    diagnostic: `broker status=${response.status} code=${code}${stage ? ` stage=${stage}` : ''}${upstreamStatus ? ` upstream_status=${upstreamStatus}` : ''}${challenge ? ` challenge=${challenge}` : ''}${message ? ` message=${message}` : ''}`,
+    category: code === 'academic_cas_expired'
+      ? 'interaction_required'
+      : code === 'academic_identity_response_invalid'
+        ? 'protocol'
+        : 'upstream',
+    retryable: payload.retryable === true,
+  });
 }
 
 function webVpnBrokerUserMessage(code: string): string {

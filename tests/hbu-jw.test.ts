@@ -262,6 +262,7 @@ function createService(options: {
   completeSmsLogin?: (challenge: HbuJwCasChallenge, password: string, code: string) => Promise<HbuJwLoginResult>;
   resendSmsCode?: (challenge: HbuJwCasChallenge) => Promise<number>;
   casSessionTtlMs?: number;
+  usesSharedBroker?: boolean;
 } = {}) {
   const dir = createTempDir();
   const database = options.database ?? createDatabase();
@@ -281,7 +282,7 @@ function createService(options: {
   const resendSmsCode = vi.fn(options.resendSmsCode ?? (async () => 121_000));
   const validate = vi.fn(options.validate ?? (async () => true));
   const prepareSession = vi.fn((cookieJar: SerializedCookieJar) => cookieJar);
-  const usesSharedBroker = vi.fn(() => false);
+  const usesSharedBroker = vi.fn(() => options.usesSharedBroker === true);
   const service = new HbuJwService(
     new HbuJwStore(database as unknown as DatabaseLike),
     { login, beginLogin, completeSmsLogin, resendSmsCode, validate, prepareSession, usesSharedBroker } as never,
@@ -1136,6 +1137,23 @@ describe('hbu-jw binding service', () => {
     expect(login).toHaveBeenCalledTimes(2);
   });
 
+  it('does not start a duplicate validation transaction for a shared broker session', async () => {
+    const { service, validate } = createService({ usesSharedBroker: true });
+    const owner = identity();
+    const started = await service.startBinding(owner);
+    const submitted = await service.submitCredentials({
+      token: extractToken(started.link),
+      username: 'student-1',
+      password: 'secret-password',
+      persistCredentialConsent: true,
+    });
+    await service.confirmBinding(owner, submitted.confirmCode);
+    validate.mockClear();
+
+    await expect(service.ensureAuthenticated(owner)).resolves.toMatchObject({ kind: 'authenticated' });
+    expect(validate).not.toHaveBeenCalled();
+  });
+
   it('keeps saved credentials retryable when automatic login fails upstream', async () => {
     let loginCalls = 0;
     const { service, database } = createService({
@@ -1767,7 +1785,12 @@ describe('hbu-jw GPA calculation', () => {
     ).queryGpa(identity());
 
     const failingGetAllPassingScores = vi.fn(async () => {
-      throw new Error('jw unavailable');
+      throw new HbuJwLoginError('学校 WebVPN 访问教务身份页失败（HTTP 502），请稍后重试', {
+        code: 'academic_upstream_unavailable',
+        diagnostic: 'broker status=503 code=academic_upstream_unavailable stage=academic_identity upstream_status=502',
+        category: 'upstream',
+        retryable: true,
+      });
     });
     const failingCache = new HbuJwAcademicCache(store, { getAllPassingScores: failingGetAllPassingScores } as never, () => Date.UTC(2026, 6, 2));
     const service = new HbuJwGpaService(
@@ -1780,6 +1803,7 @@ describe('hbu-jw GPA calculation', () => {
     const reply = await service.queryGpa(identity());
 
     expect(renderMessageContent(reply)).toContain('实时查询失败，以下为数据库记录');
+    expect(renderMessageContent(reply)).toContain('失败原因：学校 WebVPN 访问教务身份页失败（HTTP 502），请稍后重试。');
     expect(renderMessageContent(reply)).toContain('image/png');
     expect(failingGetAllPassingScores).toHaveBeenCalledWith(cookieJar());
   });
@@ -3230,6 +3254,67 @@ describe('hbu-jw http client', () => {
     await expect(client.validate(jar)).rejects.toMatchObject({ code: 'academic_identity_mismatch' });
     expect(warning).toHaveBeenCalledWith('[hbu-jw] transaction finish failed code=academic_identity_unavailable');
     warning.mockRestore();
+  });
+
+  it('preserves broker failure stage, upstream status, and retryability', async () => {
+    const client = new HbuJwHttpClient({ webVpnBroker: {
+      url: 'http://127.0.0.1:8789', token: Buffer.alloc(32, 7),
+      fetchImpl: vi.fn(async (url: string | URL | Request) => {
+        const pathname = new URL(String(url)).pathname;
+        if (pathname === '/v1/academic/transactions') return Response.json({ ok: true, transactionId: 'transaction' });
+        if (pathname.endsWith('/finish')) return Response.json({ ok: true });
+        return Response.json({
+          ok: false,
+          code: 'academic_upstream_unavailable',
+          message: '学校 WebVPN 访问教务身份页失败（HTTP 502），请稍后重试',
+          stage: 'academic_identity',
+          upstreamStatus: 502,
+          retryable: true,
+        }, { status: 503 });
+      }),
+    } });
+    const jar = client.prepareSession({
+      version: 4, transport: 'broker', origin: 'https://zhjw.hbu.cn', studentId: '20231202051', cookies: [],
+    }, '20231202051', { version: 1, cookies: [{ name: 'CASTGC', value: 'TGT-test' }] });
+
+    await expect(client.validate(jar)).rejects.toMatchObject({
+      code: 'academic_upstream_unavailable',
+      category: 'upstream',
+      retryable: true,
+      diagnostic: expect.stringContaining('stage=academic_identity upstream_status=502'),
+    });
+  });
+
+  it('retries one transient academic resource response inside the same transaction', async () => {
+    let resourceCalls = 0;
+    const identityHtml = '<div class="profile-info-name">学号</div><div class="profile-info-value">20231202051</div>';
+    const client = new HbuJwHttpClient({ webVpnBroker: {
+      url: 'http://127.0.0.1:8789', token: Buffer.alloc(32, 7),
+      fetchImpl: vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const pathname = new URL(String(url)).pathname;
+        if (pathname === '/v1/academic/transactions') return Response.json({ ok: true, transactionId: 'transaction' });
+        if (pathname.endsWith('/finish')) return Response.json({ ok: true });
+        resourceCalls += 1;
+        const status = resourceCalls === 1 ? 502 : 200;
+        const targetPath = new URL(JSON.parse(String(init?.body)).targetUrl).pathname;
+        const body = targetPath === '/index'
+          ? '本学期课程表'
+          : identityHtml;
+        return Response.json({
+          ok: true,
+          status,
+          headers: { 'content-type': 'text/html; charset=UTF-8' },
+          setCookies: [],
+          bodyBase64: Buffer.from(status === 200 ? body : '').toString('base64'),
+        });
+      }),
+    } });
+    const jar = client.prepareSession({
+      version: 4, transport: 'broker', origin: 'https://zhjw.hbu.cn', studentId: '20231202051', cookies: [],
+    }, '20231202051', { version: 1, cookies: [{ name: 'CASTGC', value: 'TGT-test' }] });
+
+    await expect(client.validate(jar)).resolves.toBe(true);
+    expect(resourceCalls).toBe(3);
   });
 
   it('reports the failed WebVPN recovery stage without exposing broker internals', async () => {

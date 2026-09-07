@@ -377,7 +377,16 @@ export function formatAcademicFallbackNotice(results: Array<HbuJwAcademicQueryRe
   const databaseResults = results.filter((result): result is HbuJwAcademicQueryResult<unknown> => result?.source === 'database');
   if (databaseResults.length === 0) return null;
   const fetchedAt = Math.min(...databaseResults.map((result) => result.fetchedAt));
-  return `实时查询失败，以下为数据库记录（更新于 ${formatShanghaiTime(fetchedAt)}）。`;
+  const reason = databaseResults.map((result) => result.failureReason).find(Boolean);
+  const userReason = reason ? userVisibleFallbackReason(reason) : null;
+  return `实时查询失败，以下为数据库记录（更新于 ${formatShanghaiTime(fetchedAt)}）。${userReason ? `失败原因：${userReason}。` : ''}`;
+}
+
+function userVisibleFallbackReason(reason: string): string | null {
+  const loginError = /^HbuJwLoginError\[[^\]]+\]: ([^;]{1,200})/.exec(reason)?.[1];
+  if (loginError) return loginError.replace(/[。！!?]+$/, '');
+  const queryError = /^HbuJwQueryError: ([^;]{1,200})/.exec(reason)?.[1];
+  return queryError?.replace(/[。！!?]+$/, '') ?? null;
 }
 
 function requireCredentialVersion(auth: HbuJwAcademicAuthenticatedSession): number {

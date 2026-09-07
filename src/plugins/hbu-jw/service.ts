@@ -586,6 +586,11 @@ export class HbuJwService {
             credentialPayload.username,
             decryptSelfContainedJson<HbuJwCasSession>(session.casSessionCipher!, casSessionAad(identity.ownerKey), this.kek),
           );
+          if (this.jwClient.usesSharedBroker()) {
+            // Shared transactions verify the student on acquire and after each
+            // returned resource, so a separate validation transaction is duplicate work.
+            return { kind: 'authenticated', cookieJar, credentialVersion: credential.version };
+          }
           if (await this.jwClient.validate(cookieJar)) {
             await this.store.markSessionValidated(identity.ownerKey, now);
             await this.audit(identity.ownerKey, 'session_validated', 'ok');
