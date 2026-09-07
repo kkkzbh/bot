@@ -829,7 +829,7 @@ describe('admin manager', () => {
     expect(status.controllerState.activeState).toBe('active');
   });
 
-  it('uses system-level systemctl for server-mode service actions', async () => {
+  it('uses the privileged service controller for server-mode service actions', async () => {
     const dir = createTempDir();
     const envFilePath = join(dir, '.env.server');
     writeFileSync(envFilePath, 'UNMANAGED_FLAG=keep\n', 'utf8');
@@ -852,8 +852,8 @@ describe('admin manager', () => {
 
     expect(execFile).toHaveBeenNthCalledWith(
       1,
-      'systemd-run',
-      ['--quiet', '--on-active=1s', expect.stringMatching(/^--unit=qqbot-koishi-service-restart-\d+$/), 'systemctl', 'restart', 'qqbot-koishi.service'],
+      'sudo',
+      ['-n', '/usr/bin/systemd-run', '--quiet', '--on-active=1s', expect.stringMatching(/^--unit=qqbot-koishi-service-restart-\d+$/), 'systemctl', 'restart', 'qqbot-koishi.service'],
       expect.objectContaining({ cwd: dir, timeout: 15_000 }),
     );
     expect(execFile).toHaveBeenNthCalledWith(
@@ -882,15 +882,8 @@ describe('admin manager', () => {
       scheduledAt: expect.any(Number),
     });
     expect(execFile).toHaveBeenCalledWith(
-      'systemd-run',
-      [
-        '--quiet',
-        '--on-active=1s',
-        `--unit=${handle.transientUnit}`,
-        'systemctl',
-        'restart',
-        'qqbot-koishi.service',
-      ],
+      'sudo',
+      ['-n', '/usr/bin/systemd-run', '--quiet', '--on-active=1s', `--unit=${handle.transientUnit}`, 'systemctl', 'restart', 'qqbot-koishi.service'],
       expect.objectContaining({ cwd: dir, timeout: 15_000 }),
     );
   });
@@ -972,8 +965,8 @@ describe('admin manager', () => {
 
     const stopCall = execFile.mock.calls.find(([, args]) => args.includes('stop'));
     expect(stopCall).toEqual([
-      'systemctl',
-      ['stop', handle.timerUnit, handle.serviceUnit],
+      'sudo',
+      ['-n', '/usr/bin/systemctl', 'stop', handle.timerUnit, handle.serviceUnit],
       expect.objectContaining({ cwd: dir, timeout: 5_000 }),
     ]);
     const targetChecks = execFile.mock.calls.filter(

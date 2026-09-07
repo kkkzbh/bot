@@ -124,6 +124,8 @@ startup; the installer never guesses model credentials or endpoints.
 
 ## Services
 
+The installer grants `qqbot` passwordless root execution of `/usr/bin/systemctl` and `/usr/bin/systemd-run` through `/etc/sudoers.d/qqbot-service-control`. The admin backend uses `sudo -n` for system service changes and delayed restart jobs.
+
 Systemd owns the application stack. PMHQ is rendered from `/etc/containers/systemd/qqbot-pmhq.container`; Quadlet generates the long-running `qqbot-pmhq.service`:
 
 ```text

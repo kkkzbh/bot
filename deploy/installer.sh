@@ -270,7 +270,7 @@ require_cmd() {
   fi
 }
 
-for cmd in bash tar node pnpm python3 systemctl journalctl curl podman cloudflared sync flock runuser useradd usermod groupadd getent newuidmap newgidmap pasta fuse-overlayfs; do
+for cmd in bash tar node pnpm python3 sudo visudo systemctl journalctl curl podman cloudflared sync flock runuser useradd usermod groupadd getent newuidmap newgidmap pasta fuse-overlayfs; do
   require_cmd "${cmd}"
 done
 
@@ -695,6 +695,7 @@ require_bundle_catalog "qqbot/data/chathub/context-presets"
 require_bundle_catalog "qqbot/data/chathub/role-presets"
 require_bundle_entry "qqbot/deploy/deployment-transaction.sh"
 require_bundle_entry "qqbot/deploy/render-systemd.mjs"
+require_bundle_entry "qqbot/deploy/install-service-control.sh"
 require_bundle_entry "qqbot/scripts/stop-agent-workspace-containers.sh"
 require_bundle_entry "qqbot/scripts/verify-memory-v3-readiness.mjs"
 require_bundle_entry "qqbot/scripts/wait-pmhq-login-network.sh"
@@ -1100,6 +1101,7 @@ deployment_transaction_mark_snapshot_complete
   QQBOT_HBU_WEBVPN_BROKER_CREDENTIAL="${HBU_WEBVPN_BROKER_CREDENTIAL}" \
     node "${STAGE_QQBOT}/deploy/render-systemd.mjs"
 )
+bash "${STAGE_QQBOT}/deploy/install-service-control.sh"
 systemctl daemon-reload
 systemctl restart systemd-journald.service
 systemctl cat qqbot-pmhq.service >/dev/null

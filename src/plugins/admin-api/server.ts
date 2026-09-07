@@ -1188,8 +1188,9 @@ export class AdminRuntimeManager {
     const scope = this.systemdScope;
     try {
       await this.execFile(
-        'systemd-run',
+        scope === 'system' ? 'sudo' : 'systemd-run',
         [
+          ...(scope === 'system' ? ['-n', '/usr/bin/systemd-run'] : []),
           ...withSystemdScope(scope, []),
           '--quiet',
           '--on-active=1s',
@@ -1322,13 +1323,18 @@ export class AdminRuntimeManager {
       throw new Error(`当前运行角色不支持这个服务：${unit}`);
     }
     if (action === 'restart' && ASYNC_RESTART_UNITS.has(unit)) {
-      // Hand restarts that can terminate the current request off to a transient
-      // user unit so the admin response can return before systemd stops Koishi.
+      // Schedule restarts outside Koishi so the admin response can return first.
       await this.scheduleRestart(unit);
       return this.getServiceStatus(unit);
     }
     const timeout = unit === 'qqbot-pmhq.service' && (action === 'start' || action === 'restart') ? 180_000 : 15_000;
-    await this.execFile('systemctl', withSystemdScope(this.systemdScope, [action, unit]), { cwd: this.rootDir, timeout });
+    await this.execFile(
+      this.systemdScope === 'system' ? 'sudo' : 'systemctl',
+      this.systemdScope === 'system'
+        ? ['-n', '/usr/bin/systemctl', action, unit]
+        : withSystemdScope(this.systemdScope, [action, unit]),
+      { cwd: this.rootDir, timeout },
+    );
     return this.getServiceStatus(unit);
   }
 
@@ -1438,12 +1444,13 @@ export class AdminRuntimeManager {
   ): Promise<ScheduledRestartSupervisionOutcome> {
     try {
       await this.execFile(
-        'systemctl',
-        withSystemdScope(this.systemdScope, [
+        this.systemdScope === 'system' ? 'sudo' : 'systemctl',
+        [
+          ...(this.systemdScope === 'system' ? ['-n', '/usr/bin/systemctl'] : ['--user']),
           'stop',
           handle.timerUnit,
           handle.serviceUnit,
-        ]),
+        ],
         { cwd: this.rootDir, timeout: 5_000 },
       );
     } catch (error) {
