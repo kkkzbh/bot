@@ -130,10 +130,9 @@ export interface HbuJwAcademicItem {
 }
 
 export interface SerializedCookieJar {
-  version: 3;
+  version: 4;
   transport: 'direct' | 'broker';
   origin: string;
-  webVpnSessionKey: string;
   studentId: string;
   cookies: Array<{
     name: string;

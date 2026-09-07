@@ -584,6 +584,7 @@ export class HbuJwService {
           const cookieJar = this.jwClient.prepareSession(
             this.decryptCookieJar(identity.ownerKey, session.cookieJarCipher),
             credentialPayload.username,
+            decryptSelfContainedJson<HbuJwCasSession>(session.casSessionCipher!, casSessionAad(identity.ownerKey), this.kek),
           );
           if (await this.jwClient.validate(cookieJar)) {
             await this.store.markSessionValidated(identity.ownerKey, now);
@@ -591,6 +592,9 @@ export class HbuJwService {
             return { kind: 'authenticated', cookieJar, credentialVersion: credential.version };
           }
         } catch (error) {
+          if (error instanceof HbuJwLoginError && error.code !== 'academic_cas_expired') {
+            return { kind: 'unavailable', reason: error.message };
+          }
           logger.info(
             'hbu jw stored session rejected: owner=%s reason=%s',
             identity.ownerKey,
@@ -745,6 +749,7 @@ export class HbuJwService {
         const cookieJar = this.jwClient.prepareSession(
           this.decryptCookieJar(session.ownerKey, session.cookieJarCipher),
           credentialPayload.username,
+          decryptSelfContainedJson<HbuJwCasSession>(session.casSessionCipher, casSessionAad(session.ownerKey), this.kek),
         );
         if (await this.jwClient.validate(cookieJar)) {
           await this.store.markSessionValidated(session.ownerKey, now);

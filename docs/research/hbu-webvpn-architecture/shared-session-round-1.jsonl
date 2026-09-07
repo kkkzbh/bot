@@ -1,0 +1,17 @@
+{"stage":"health","webvpn":"connected","academic":"idle"}
+{"stage":"inventory","accounts":[{"label":"account-1","status":"expired","owner":true,"hasIdentity":true,"cookieCount":0,"casCookieCount":2},{"label":"account-2","status":"active","owner":false,"hasIdentity":true,"cookieCount":0,"casCookieCount":2},{"label":"account-3","status":"expired","owner":false,"hasIdentity":true,"cookieCount":0,"casCookieCount":2},{"label":"account-4","status":"active","owner":false,"hasIdentity":true,"cookieCount":0,"casCookieCount":2},{"label":"account-5","status":"active","owner":false,"hasIdentity":true,"cookieCount":0,"casCookieCount":2}]}
+{"stage":"stored_cas_ticket","account":"account-1","status":200,"kind":"ticket","usable":true}
+{"stage":"stored_cas_ticket","account":"account-2","status":500,"kind":"tgt_expired","usable":false}
+{"stage":"stored_cas_ticket","account":"account-3","status":200,"kind":"ticket","usable":true}
+{"stage":"stored_cas_ticket","account":"account-4","status":500,"kind":"tgt_expired","usable":false}
+{"stage":"stored_cas_ticket","account":"account-5","status":500,"kind":"tgt_expired","usable":false}
+{"stage":"shared_before_login","account":"account-1","http":200,"upstream":200,"code":null,"identityPresent":true,"identityMatches":true,"identityIsPrimary":true,"loginPage":false}
+{"stage":"shared_before_login","account":"account-3","http":200,"upstream":200,"code":null,"identityPresent":true,"identityMatches":false,"identityIsPrimary":true,"loginPage":false}
+{"stage":"shared_consume_academic_ticket","account":"account-1","http":200,"upstream":302,"code":null,"setCookieCount":0}
+{"stage":"shared_after_account-1","account":"account-1","http":200,"upstream":200,"code":null,"identityPresent":true,"identityMatches":true,"identityIsPrimary":true,"loginPage":false}
+{"stage":"shared_after_account-1","account":"account-3","http":200,"upstream":200,"code":null,"identityPresent":true,"identityMatches":false,"identityIsPrimary":true,"loginPage":false}
+{"stage":"shared_consume_academic_ticket","account":"account-3","http":200,"upstream":302,"code":null,"setCookieCount":0}
+{"stage":"shared_after_account-3","account":"account-1","http":200,"upstream":200,"code":null,"identityPresent":true,"identityMatches":false,"identityIsPrimary":false,"loginPage":false}
+{"stage":"shared_after_account-3","account":"account-3","http":200,"upstream":200,"code":null,"identityPresent":true,"identityMatches":true,"identityIsPrimary":false,"loginPage":false}
+{"stage":"restore_owner","http":200,"upstream":302,"code":null}
+{"stage":"restore_owner_identity","account":"account-1","http":200,"upstream":200,"code":null,"identityPresent":true,"identityMatches":true,"identityIsPrimary":true,"loginPage":false}

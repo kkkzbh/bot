@@ -245,10 +245,9 @@ function extractToken(link: string): string {
 
 function cookieJar(sessionId: string | null = 'abc'): SerializedCookieJar {
   return {
-    version: 3,
+    version: 4,
     transport: 'direct',
     origin: 'https://zhjw.hbu.cn',
-    webVpnSessionKey: '20231202051',
     studentId: '20231202051',
     cookies: sessionId === null ? [] : [{ name: 'JSESSIONID', value: sessionId }],
   };
@@ -3215,6 +3214,24 @@ describe('hbu-jw http client', () => {
     });
   });
 
+  it('preserves a query failure when transaction cleanup also fails', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const client = new HbuJwHttpClient({ webVpnBroker: {
+      url: 'http://127.0.0.1:8789', token: Buffer.alloc(32, 7),
+      fetchImpl: vi.fn(async (url: string | URL | Request) => {
+        const pathname = new URL(String(url)).pathname;
+        if (pathname === '/v1/academic/transactions') return Response.json({ ok: true, transactionId: 'transaction' });
+        return Response.json({ code: pathname.endsWith('/finish') ? 'academic_identity_unavailable' : 'academic_identity_mismatch', message: 'identity check failed' }, { status: 503 });
+      }),
+    } });
+    const jar = client.prepareSession({ version: 4, transport: 'broker', origin: 'https://zhjw.hbu.cn', studentId: '20231202051', cookies: [] }, '20231202051', {
+      version: 1, cookies: [{ name: 'CASTGC', value: 'TGT-test' }],
+    });
+    await expect(client.validate(jar)).rejects.toMatchObject({ code: 'academic_identity_mismatch' });
+    expect(warning).toHaveBeenCalledWith('[hbu-jw] transaction finish failed code=academic_identity_unavailable');
+    warning.mockRestore();
+  });
+
   it('reports the failed WebVPN recovery stage without exposing broker internals', async () => {
     const client = new HbuJwHttpClient({
       fetchImpl: vi.fn(async (url: string | URL | Request) => new Response(
@@ -3277,71 +3294,6 @@ describe('hbu-jw http client', () => {
     });
   });
 
-  it('keeps A and B in independent WEngine sessions across an A-B-A identity check', async () => {
-    const token = Buffer.alloc(32, 10);
-    const identities = new Map([
-      ['20231202051', '20231202051'],
-      ['20251202045', '20251202045'],
-    ]);
-    const observed: Array<{ endpoint: string; sessionKey: string; path: string }> = [];
-    const brokerFetch = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
-      const request = JSON.parse(String(init?.body)) as {
-        webVpnSessionKey: string;
-        targetUrl: string;
-      };
-      const path = new URL(request.targetUrl).pathname;
-      observed.push({
-        endpoint: new URL(String(url)).pathname,
-        sessionKey: request.webVpnSessionKey,
-        path,
-      });
-      const studentId = identities.get(request.webVpnSessionKey);
-      const body = path.endsWith('/rollInfo/index')
-        ? `<div class="profile-info-name">学号</div><div class="profile-info-value">${studentId ?? ''}</div>`
-        : '<html><body>URP综合教务系统首页</body></html>';
-      return Response.json({
-        ok: true,
-        status: 200,
-        headers: { 'content-type': 'text/html; charset=UTF-8' },
-        setCookies: [],
-        bodyBase64: Buffer.from(body).toString('base64'),
-      });
-    });
-    const client = new HbuJwHttpClient({
-      webVpnBroker: { url: 'http://127.0.0.1:8789', token, fetchImpl: brokerFetch as never },
-    });
-    const session = (studentId: string, transport: SerializedCookieJar['transport']): SerializedCookieJar => ({
-      version: 3,
-      transport,
-      origin: 'https://zhjw.hbu.cn',
-      webVpnSessionKey: studentId,
-      studentId,
-      cookies: [],
-    });
-    const sessionA = session('20231202051', 'broker');
-    const sessionB = session('20251202045', 'broker');
-
-    await expect(client.validate(sessionA)).resolves.toBe(true);
-    await expect(client.validate(sessionB)).resolves.toBe(true);
-    await expect(client.validate(sessionA)).resolves.toBe(true);
-    await expect(client.validate({
-      ...sessionA,
-      transport: 'broker',
-      webVpnSessionKey: '20251202045',
-    })).resolves.toBe(false);
-
-    expect(observed.slice(0, 6).map(({ endpoint, sessionKey, path }) => (
-      `${endpoint}:${sessionKey}:${path}`
-    ))).toEqual([
-      '/v1/fetch:20231202051:/index',
-      '/v1/fetch:20231202051:/student/rollManagement/rollInfo/index',
-      '/v1/fetch:20251202045:/index',
-      '/v1/fetch:20251202045:/student/rollManagement/rollInfo/index',
-      '/v1/fetch:20231202051:/index',
-      '/v1/fetch:20231202051:/student/rollManagement/rollInfo/index',
-    ]);
-  });
-
   it('uses the CAS account response to send and validate SMS without collecting a phone number', async () => {
     const token = Buffer.alloc(32, 11);
     const requests: Array<{
@@ -3352,8 +3304,6 @@ describe('hbu-jw http client', () => {
       headers?: Record<string, string>;
     }> = [];
     let ticketRequests = 0;
-    let webVpnCasLoggedIn = false;
-    const virtualCasCookies = new Map<string, string>();
     const casRespond = (status: number, value: string, setCookies: string[] = []) => new Response(value, {
       status,
       headers: {
@@ -3381,7 +3331,7 @@ describe('hbu-jw http client', () => {
         );
         expect(form.get('loginType')).toBe('');
         expect(form.get('otpcode')).toBe('');
-        expect(form.get('service')).toBe('https://v.hbu.cn/login?cas_login=true');
+        expect(form.get('service')).toBe('https://zhjw.hbu.cn/login');
         if (ticketRequests === 1) {
           expect([...form.keys()].sort()).toEqual([
             'code',
@@ -3436,7 +3386,7 @@ describe('hbu-jw http client', () => {
           credential: '123456',
           principal: '13900139000',
           type: '0',
-          service: 'https://v.hbu.cn/login?cas_login=true',
+          service: 'https://zhjw.hbu.cn/login',
           twoVerifyType: 'REMOTE_LOGIN',
           loginType: '',
           isCommonIP: '',
@@ -3451,16 +3401,13 @@ describe('hbu-jw http client', () => {
         expect(payload.content).toBe('data:image/png;base64,AA==');
         return Response.json({ ok: true, result: { answer: 14 } });
       }
-      if (String(url).endsWith('/v1/cas/login')) {
+      if (String(url).endsWith('/v1/academic/transactions')) {
         const payload = JSON.parse(String(init?.body));
-        expect(payload).toMatchObject({ webVpnSessionKey: '20231202052', ticket: 'ST-webvpn-ticket' });
-        expect(payload.casCookies).toContainEqual({ name: 'CASSESSION', value: 'cas-one' });
+        expect(payload.studentId).toBe('20231202052');
         expect(payload.casCookies).toContainEqual({ name: 'CASTGC', value: 'TGT-persisted' });
-        expect(payload.casCookies).toContainEqual({ name: 'session', value: '1' });
-        for (const cookie of payload.casCookies as Array<{ name: string; value: string }>) {
-          virtualCasCookies.set(cookie.name, cookie.value);
-        }
-        webVpnCasLoggedIn = true;
+        return Response.json({ ok: true, transactionId: 'test-transaction' });
+      }
+      if (String(url).endsWith('/v1/academic/transactions/finish')) {
         return Response.json({ ok: true });
       }
       const request = JSON.parse(String(init?.body)) as {
@@ -3492,43 +3439,6 @@ describe('hbu-jw http client', () => {
         bodyBase64: Buffer.from(value).toString('base64'),
       });
 
-      if (target.origin === 'https://cas.hbu.edu.cn'
-        && target.pathname === '/lyuapServer/v1/tickets/TGT-persisted') {
-        expect(webVpnCasLoggedIn).toBe(true);
-        expect(request.method).toBe('POST');
-        expect(request.cookies).toEqual([]);
-        expect(new URLSearchParams(body).toString()).toBe('service=https%3A%2F%2Fzhjw.hbu.cn%2Flogin');
-        expect(request.headers).toMatchObject({
-          accept: 'application/json, text/plain, */*',
-          'content-type': 'application/x-www-form-urlencoded;charset=UTF-8',
-          loginToken: 'loginToken',
-          origin: 'https://cas.hbu.edu.cn',
-          'x-requested-with': 'XMLHttpRequest',
-        });
-        expect(request.headers.loginUserToken).toMatch(/^[0-9a-f]+$/);
-        expect(request.headers.referer).toBe(
-          'https://cas.hbu.edu.cn/lyuapServer/login?service=https%3A%2F%2Fv.hbu.cn%2Flogin%3Fcas_login%3Dtrue',
-        );
-        if (virtualCasCookies.get('CASTGC') !== 'TGT-persisted'
-          || virtualCasCookies.get('session') !== '1') {
-          return respond(200, 'TGT :TGT-persisted已失效', [], {
-            'content-type': 'text/plain; charset=UTF-8',
-          });
-        }
-        return respond(200, 'ST-academic-ticket', [], {
-          'content-type': 'text/plain; charset=UTF-8',
-        });
-      }
-      if (target.pathname === '/login') {
-        expect(target.searchParams.get('ticket')).toBe('ST-academic-ticket');
-        return respond(302, '', ['JSESSIONID=academic-session; Path=/; HttpOnly'], {
-          location: 'https://zhjw.hbu.cn/index',
-        });
-      }
-      if (target.pathname === '/index') {
-        expect(request.cookies).toContainEqual({ name: 'JSESSIONID', value: 'academic-session' });
-        return respond(200, '<html><body>URP综合教务系统首页</body></html>');
-      }
       if (target.pathname === '/student/rollManagement/rollInfo/index') {
         return respond(200, '<div class="profile-info-name">学号</div><div class="profile-info-value">20231202052</div>');
       }
@@ -3549,7 +3459,7 @@ describe('hbu-jw http client', () => {
       kind: 'authenticated',
       cookieJar: {
         transport: 'broker',
-        cookies: [{ name: 'JSESSIONID', value: 'academic-session' }],
+        cookies: [],
       },
       casSession: {
         cookies: expect.arrayContaining([

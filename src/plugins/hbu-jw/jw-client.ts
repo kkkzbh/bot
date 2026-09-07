@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -86,7 +87,6 @@ type RequestOptions = Omit<RequestInit, 'headers'> & {
 const PRIMARY_ACADEMIC_ORIGIN = 'https://zhjw.hbu.cn';
 const ACADEMIC_ORIGIN_ALIASES = ['https://zhjw.hbu.cn', 'https://zhjw.hbu.edu.cn'] as const;
 const CAS_ORIGIN = 'https://cas.hbu.edu.cn';
-const WEBVPN_CAS_SERVICE = 'https://v.hbu.cn/login?cas_login=true';
 const ACADEMIC_CAS_SERVICE = 'https://zhjw.hbu.cn/login';
 const CAS_RESEND_DELAY_MS = 120_000;
 const CAS_RSA_MODULUS_HEX = '00b5eeb166e069920e80bebd1fea4829d3d1f3216f2aabe79b6c47a3c18dcee5fd22c2e7ac519cab59198ece036dcf289ea8201e2a0b9ded307f8fb704136eaeb670286f5ad44e691005ba9ea5af04ada5367cd724b5a26fdb5120cc95b6431604bd219c6b7d83a6f8f24b43918ea988a76f93c333aa5a20991493d4eb1117e7b1';
@@ -129,6 +129,8 @@ export class HbuJwQueryError extends Error {
 }
 
 export class HbuJwHttpClient {
+  private readonly academicTransaction = new AsyncLocalStorage<{ id: string; studentId: string }>();
+  private readonly casSessions = new Map<string, HbuJwCasSession>();
   private readonly fetchImpl: typeof fetch;
   private readonly baseUrl: string;
   private readonly baseOrigin: string;
@@ -163,11 +165,14 @@ export class HbuJwHttpClient {
     return this.webVpnBroker !== undefined;
   }
 
-  prepareSession(cookieJar: unknown, expectedStudentId: string): SerializedCookieJar {
+  prepareSession(cookieJar: unknown, expectedStudentId: string, casSession?: HbuJwCasSession): SerializedCookieJar {
+    if (this.webVpnBroker) {
+      if (!casSession) throw new Error('CAS session is required to prepare shared academic access');
+      this.casSessions.set(expectedStudentId, casSession);
+    }
     const transport = this.webVpnBroker ? 'broker' : 'direct';
     if (isCurrentCookieJar(cookieJar)
       && cookieJar.studentId === expectedStudentId
-      && cookieJar.webVpnSessionKey === expectedStudentId
       && this.academicOrigins.has(cookieJar.origin)
       && cookieJar.transport === transport) {
       return cookieJar;
@@ -231,7 +236,7 @@ export class HbuJwHttpClient {
       credential: code,
       principal: verification.phone,
       type: '0',
-      service: WEBVPN_CAS_SERVICE,
+      service: ACADEMIC_CAS_SERVICE,
       twoVerifyType: verification.twoVerifyType,
       loginType: '',
       isCommonIP: verification.isCommonIP ? '0' : '',
@@ -316,7 +321,7 @@ export class HbuJwHttpClient {
     const form = new URLSearchParams({
       username,
       password: encryptCasPassword(password),
-      service: WEBVPN_CAS_SERVICE,
+      service: ACADEMIC_CAS_SERVICE,
       loginType: '',
       otpcode: '',
     });
@@ -351,14 +356,13 @@ export class HbuJwHttpClient {
   private async tryReuseCasTicket(username: string, casJar: CasCookieJar): Promise<any | null> {
     const tgt = casJar.get('CASTGC');
     if (!tgt) return null;
-    const result = await this.requestCasServiceTicket(casJar, WEBVPN_CAS_SERVICE);
+    const result = await this.requestCasServiceTicket(casJar, ACADEMIC_CAS_SERVICE);
     return result.status === 200 && result.ticket ? { ticket: result.ticket, username } : null;
   }
 
   private async requestCasServiceTicket(
     casJar: CasCookieJar,
     service: string,
-    webVpnSessionKey?: string,
   ): Promise<{
     status: number;
     ticket: string | null;
@@ -384,19 +388,7 @@ export class HbuJwHttpClient {
       },
       body: new URLSearchParams({ service }),
     } satisfies RequestOptions;
-    const response = webVpnSessionKey
-      ? await this.request(new URL(path, CAS_ORIGIN).href, {
-          ...request,
-          jar: CookieJar.from({
-            version: 3,
-            transport: 'broker',
-            origin: CAS_ORIGIN,
-            webVpnSessionKey,
-            studentId: webVpnSessionKey,
-            cookies: [],
-          }),
-        })
-      : await this.requestCas(path, casJar, request);
+    const response = await this.requestCas(path, casJar, request);
     const contentType = response.response.headers.get('content-type') ?? '';
     const ticket = parseCasTicket(response.text, contentType);
     return {
@@ -421,91 +413,17 @@ export class HbuJwHttpClient {
     if (typeof payload.tgt === 'string' && payload.tgt.length > 0) casJar.set('CASTGC', payload.tgt);
     if (casJar.get('CASTGC')) casJar.set('session', '1');
 
-    await this.loginWebVpnWithCas(username, ticket, casJar);
-    const academicTicket = await this.requestCasServiceTicket(casJar, ACADEMIC_CAS_SERVICE, username);
-    if (academicTicket.status !== 200) {
-      throw new HbuJwLoginError(`统一认证签发教务系统凭据时返回 HTTP ${academicTicket.status || '未知'}。`, {
-        code: 'cas_academic_ticket_http_error',
-        diagnostic: `CAS academic service ticket status=${academicTicket.status}`,
-        category: 'upstream',
-        retryable: isTransientUpstreamStatus(academicTicket.status),
-      });
-    }
-    if (!academicTicket.ticket) {
-      if (academicTicket.responseKind === 'tgt_expired') {
-        throw new HbuJwLoginError('统一认证登录状态已经失效，请重新发起教务绑定。', {
-          code: 'cas_academic_tgt_expired',
-          diagnostic: 'stage=academic_service_ticket provider_code=TGT_EXPIRED',
-          category: 'interaction_required',
-        });
-      }
-      throw new HbuJwLoginError('统一认证没有返回教务系统 service ticket。', {
-        code: 'cas_academic_ticket_missing',
-        diagnostic: `stage=academic_service_ticket response_kind=${academicTicket.responseKind}`
-          + ` content_type=${academicTicket.contentType || 'unknown'} body_length=${academicTicket.bodyLength}`,
-        category: 'protocol',
-      });
-    }
-    const academicJar = new CookieJar('broker', this.baseOrigin, username, username);
-    const academicLoginUrl = new URL(ACADEMIC_CAS_SERVICE);
-    academicLoginUrl.searchParams.set('ticket', academicTicket.ticket);
-    const index = await this.request(academicLoginUrl.href, { jar: academicJar });
-    if (index.response.status !== 200 || !isAuthenticatedHtml(index.text)) {
-      throw new HbuJwLoginError('统一认证通过后没有建立可用的教务首页登录态。', {
-        code: 'cas_academic_index_missing',
-        diagnostic: `CAS index status=${index.response.status} path=${new URL(index.url).pathname}`,
-        category: 'protocol',
-      });
-    }
-    await this.assertAuthenticatedStudent(academicJar, username);
+    this.casSessions.set(username, casJar.serialize());
+    const academicJar = new CookieJar('broker', this.baseOrigin, username);
+    await this.withAcademicTransaction(academicJar.serialize(), async () => {
+      await this.assertAuthenticatedStudent(academicJar, username);
+    });
     return {
       kind: 'authenticated',
       cookieJar: academicJar.serialize(),
       casSession: casJar.serialize(),
       casAuthenticatedAt,
     };
-  }
-
-  private async loginWebVpnWithCas(
-    username: string,
-    ticket: string,
-    casJar: CasCookieJar,
-  ): Promise<void> {
-    const broker = this.webVpnBroker;
-    if (!broker) throw new Error('CAS WebVPN login requires WebVPN broker');
-    let brokerResponse: Response;
-    try {
-      brokerResponse = await broker.fetchImpl(`${broker.url}/v1/cas/login`, {
-        method: 'POST',
-        headers: {
-          authorization: broker.authorization,
-          'content-type': 'application/json',
-        },
-        body: JSON.stringify({
-          webVpnSessionKey: username,
-          ticket,
-          casCookies: casJar.cookies(),
-        }),
-        signal: AbortSignal.timeout(25_000),
-      });
-    } catch (error) {
-      throw new HbuJwLoginError('学校 WebVPN CAS 登录服务当前无法访问，请稍后重试。', {
-        code: 'webvpn_cas_login_unreachable',
-        diagnostic: describeError(error),
-        category: 'upstream',
-        cause: error,
-      });
-    }
-    const payload = await parseBrokerPayload(brokerResponse);
-    if (!brokerResponse.ok || payload.ok !== true) {
-      const code = typeof payload.code === 'string' ? payload.code : 'webvpn_cas_login_failed';
-      const brokerMessage = typeof payload.message === 'string' ? payload.message : null;
-      throw new HbuJwLoginError(webVpnBrokerUserMessage(code), {
-        code,
-        diagnostic: `broker status=${brokerResponse.status} code=${code}${brokerMessage ? ` message=${brokerMessage}` : ''}`,
-        category: 'upstream',
-      });
-    }
   }
 
   private async createSolvedCasCaptcha(username: string, casJar: CasCookieJar): Promise<{ uid: string; answer: string }> {
@@ -658,18 +576,22 @@ export class HbuJwHttpClient {
   }
 
   async validate(cookieJar: SerializedCookieJar): Promise<boolean> {
+    return this.withAcademicTransaction(cookieJar, () => this.validateInTransaction(cookieJar));
+  }
+
+  private async validateInTransaction(cookieJar: SerializedCookieJar): Promise<boolean> {
     const jar = CookieJar.from(cookieJar);
-    try {
-      const index = await this.request('/index', { jar });
-      if (index.response.status !== 200 || !isAuthenticatedHtml(index.text)) return false;
-      await this.assertAuthenticatedStudent(jar, cookieJar.studentId);
-      return true;
-    } catch {
-      return false;
-    }
+    const index = await this.request('/index', { jar });
+    if (index.response.status !== 200 || !isAuthenticatedHtml(index.text)) return false;
+    await this.assertAuthenticatedStudent(jar, cookieJar.studentId);
+    return true;
   }
 
   async getAllPassingScores(cookieJar: SerializedCookieJar): Promise<HbuJwScoreRow[]> {
+    return this.withAcademicTransaction(cookieJar, () => this.getAllPassingScoresInTransaction(cookieJar));
+  }
+
+  private async getAllPassingScoresInTransaction(cookieJar: SerializedCookieJar): Promise<HbuJwScoreRow[]> {
     const jar = CookieJar.from(cookieJar);
     const pagePath = '/student/integratedQuery/scoreQuery/allPassingScores/index';
     const page = await this.request(pagePath, {
@@ -703,6 +625,10 @@ export class HbuJwHttpClient {
   }
 
   async getThisTermScores(cookieJar: SerializedCookieJar): Promise<HbuJwThisTermScoreRow[]> {
+    return this.withAcademicTransaction(cookieJar, () => this.getThisTermScoresInTransaction(cookieJar));
+  }
+
+  private async getThisTermScoresInTransaction(cookieJar: SerializedCookieJar): Promise<HbuJwThisTermScoreRow[]> {
     const jar = CookieJar.from(cookieJar);
     const pagePath = '/student/integratedQuery/scoreQuery/thisTermScores/index';
     const page = await this.request(pagePath, {
@@ -736,6 +662,10 @@ export class HbuJwHttpClient {
   }
 
   async getSubitemScoreTerms(cookieJar: SerializedCookieJar): Promise<HbuJwSubitemScoreTerm[]> {
+    return this.withAcademicTransaction(cookieJar, () => this.getSubitemScoreTermsInTransaction(cookieJar));
+  }
+
+  private async getSubitemScoreTermsInTransaction(cookieJar: SerializedCookieJar): Promise<HbuJwSubitemScoreTerm[]> {
     const jar = CookieJar.from(cookieJar);
     const pagePath = '/student/integratedQuery/scoreQuery/subitemScore/index';
     const page = await this.request(pagePath, {
@@ -750,6 +680,10 @@ export class HbuJwHttpClient {
   }
 
   async getSubitemScoreDetails(cookieJar: SerializedCookieJar, params: HbuJwSubitemScoreLookParams): Promise<HbuJwSubitemScoreLookResult> {
+    return this.withAcademicTransaction(cookieJar, () => this.getSubitemScoreDetailsInTransaction(cookieJar, params));
+  }
+
+  private async getSubitemScoreDetailsInTransaction(cookieJar: SerializedCookieJar, params: HbuJwSubitemScoreLookParams): Promise<HbuJwSubitemScoreLookResult> {
     const jar = CookieJar.from(cookieJar);
     const pagePath = '/student/integratedQuery/scoreQuery/subitemScore/index';
     const page = await this.request(pagePath, {
@@ -786,6 +720,10 @@ export class HbuJwHttpClient {
   }
 
   async getExamSchedule(cookieJar: SerializedCookieJar): Promise<HbuJwExamPlanEvent[]> {
+    return this.withAcademicTransaction(cookieJar, () => this.getExamScheduleInTransaction(cookieJar));
+  }
+
+  private async getExamScheduleInTransaction(cookieJar: SerializedCookieJar): Promise<HbuJwExamPlanEvent[]> {
     const jar = CookieJar.from(cookieJar);
     const pagePath = '/student/examinationManagement/examPlan/index';
     const page = await this.request(pagePath, {
@@ -819,6 +757,10 @@ export class HbuJwHttpClient {
   }
 
   async getThisSemesterSchedule(cookieJar: SerializedCookieJar): Promise<HbuJwThisSemesterSchedule> {
+    return this.withAcademicTransaction(cookieJar, () => this.getThisSemesterScheduleInTransaction(cookieJar));
+  }
+
+  private async getThisSemesterScheduleInTransaction(cookieJar: SerializedCookieJar): Promise<HbuJwThisSemesterSchedule> {
     const jar = CookieJar.from(cookieJar);
     const pagePath = '/student/courseSelect/thisSemesterCurriculum/index';
     const page = await this.request(pagePath, {
@@ -853,6 +795,10 @@ export class HbuJwHttpClient {
   }
 
   async getCourseSelectionResult(cookieJar: SerializedCookieJar): Promise<HbuJwCourseSelectionResult> {
+    return this.withAcademicTransaction(cookieJar, () => this.getCourseSelectionResultInTransaction(cookieJar));
+  }
+
+  private async getCourseSelectionResultInTransaction(cookieJar: SerializedCookieJar): Promise<HbuJwCourseSelectionResult> {
     const jar = CookieJar.from(cookieJar);
     const pagePath = '/student/courseSelect/courseSelectResult/index';
     const page = await this.request(pagePath, {
@@ -886,6 +832,10 @@ export class HbuJwHttpClient {
   }
 
   async getStudentPlanProfile(cookieJar: SerializedCookieJar): Promise<HbuJwStudentPlanProfile> {
+    return this.withAcademicTransaction(cookieJar, () => this.getStudentPlanProfileInTransaction(cookieJar));
+  }
+
+  private async getStudentPlanProfileInTransaction(cookieJar: SerializedCookieJar): Promise<HbuJwStudentPlanProfile> {
     const jar = CookieJar.from(cookieJar);
     const pagePath = '/student/rollManagement/rollInfo/index';
     const page = await this.request(pagePath, {
@@ -900,6 +850,13 @@ export class HbuJwHttpClient {
   }
 
   async getTrainingPlanSnapshot(
+    cookieJar: SerializedCookieJar,
+    profile: HbuJwStudentPlanProfile,
+  ): Promise<HbuJwTrainingPlanSnapshot> {
+    return this.withAcademicTransaction(cookieJar, () => this.getTrainingPlanSnapshotInTransaction(cookieJar, profile));
+  }
+
+  private async getTrainingPlanSnapshotInTransaction(
     cookieJar: SerializedCookieJar,
     profile: HbuJwStudentPlanProfile,
   ): Promise<HbuJwTrainingPlanSnapshot> {
@@ -1000,6 +957,10 @@ export class HbuJwHttpClient {
   }
 
   async getPlanCourseOfferings(cookieJar: SerializedCookieJar, planNumber: string): Promise<HbuJwCourseOffering[]> {
+    return this.withAcademicTransaction(cookieJar, () => this.getPlanCourseOfferingsInTransaction(cookieJar, planNumber));
+  }
+
+  private async getPlanCourseOfferingsInTransaction(cookieJar: SerializedCookieJar, planNumber: string): Promise<HbuJwCourseOffering[]> {
     const jar = CookieJar.from(cookieJar);
     const pagePath = `/student/courseSelect/planCourse/index?fajhh=${encodeURIComponent(planNumber)}`;
     const page = await this.request(pagePath, { jar, headers: { referer: `${this.baseUrl}/index` } });
@@ -1018,6 +979,10 @@ export class HbuJwHttpClient {
   }
 
   async getFreeCourseOfferings(cookieJar: SerializedCookieJar, categoryCode = '05'): Promise<HbuJwCourseOffering[]> {
+    return this.withAcademicTransaction(cookieJar, () => this.getFreeCourseOfferingsInTransaction(cookieJar, categoryCode));
+  }
+
+  private async getFreeCourseOfferingsInTransaction(cookieJar: SerializedCookieJar, categoryCode = '05'): Promise<HbuJwCourseOffering[]> {
     const jar = CookieJar.from(cookieJar);
     const pagePath = '/student/courseSelect/freeCourse/index';
     const page = await this.request(pagePath, { jar, headers: { referer: `${this.baseUrl}/index` } });
@@ -1066,7 +1031,6 @@ export class HbuJwHttpClient {
             requestOptions,
             cookies: jar.serialize().cookies,
             transport: jar.transport,
-            webVpnSessionKey: jar.webVpnSessionKey,
           })
         : await this.fetchImpl(transportUrl.href, {
             ...requestOptions,
@@ -1209,6 +1173,53 @@ export class HbuJwHttpClient {
     return headers;
   }
 
+  private async academicBrokerCall(path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const broker = this.webVpnBroker;
+    if (!broker) throw new Error('Academic broker is not configured');
+    const response = await broker.fetchImpl(`${broker.url}${path}`, {
+      method: 'POST', headers: { authorization: broker.authorization, 'content-type': 'application/json' },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(180_000),
+    });
+    const payload = await parseBrokerPayload(response);
+    if (!response.ok || payload.ok !== true) {
+      const code = typeof payload.code === 'string' ? payload.code : 'academic_transaction_failed';
+      throw new HbuJwLoginError(code.startsWith('academic_') && typeof payload.message === 'string' ? payload.message : webVpnBrokerUserMessage(code), {
+        code, diagnostic: `broker status=${response.status} code=${code}${typeof payload.message === 'string' ? ` message=${payload.message}` : ''}`,
+        category: code === 'academic_cas_expired' ? 'interaction_required' : 'upstream',
+      });
+    }
+    return payload;
+  }
+
+  private async withAcademicTransaction<T>(cookieJar: SerializedCookieJar, operation: () => Promise<T>): Promise<T> {
+    if (!this.webVpnBroker) return operation();
+    const active = this.academicTransaction.getStore();
+    if (active) {
+      if (active.studentId !== cookieJar.studentId) throw new Error('Nested academic transaction changed student');
+      return operation();
+    }
+    const casSession = this.casSessions.get(cookieJar.studentId);
+    if (!casSession) throw new Error('Academic query requires the account CAS session');
+    const acquired = await this.academicBrokerCall('/v1/academic/transactions', {
+      studentId: cookieJar.studentId, casCookies: casSession.cookies,
+    });
+    if (typeof acquired.transactionId !== 'string') throw new Error('Academic broker did not return a transaction ID');
+    const id = acquired.transactionId;
+    let value: T;
+    try {
+      value = await this.academicTransaction.run({ id, studentId: cookieJar.studentId }, operation);
+    } catch (error) {
+      try {
+        await this.academicBrokerCall('/v1/academic/transactions/finish', { transactionId: id });
+      } catch (finishError) {
+        console.warn(`[hbu-jw] transaction finish failed code=${finishError instanceof HbuJwLoginError ? finishError.code : 'unknown'}`);
+      }
+      throw error;
+    }
+    await this.academicBrokerCall('/v1/academic/transactions/finish', { transactionId: id });
+    return value;
+  }
+
   private async requestThroughBroker(args: {
     target: URL;
     method: string;
@@ -1217,7 +1228,6 @@ export class HbuJwHttpClient {
     requestOptions: Omit<RequestInit, 'headers' | 'method' | 'body'>;
     cookies: SerializedCookieJar['cookies'];
     transport: SerializedCookieJar['transport'];
-    webVpnSessionKey: string;
   }): Promise<Response> {
     const broker = this.webVpnBroker;
     if (!broker) throw new Error('HBU WebVPN broker transport is not configured');
@@ -1249,7 +1259,7 @@ export class HbuJwHttpClient {
           'content-type': 'application/json',
         },
         body: JSON.stringify({
-          webVpnSessionKey: args.webVpnSessionKey,
+          transactionId: this.academicTransaction.getStore()?.id,
           targetUrl: args.target.href,
           method: args.method,
           headers: args.headers,
@@ -1382,11 +1392,9 @@ function normalizeBrokerOptions(options: HbuWebVpnBrokerOptions | undefined): No
 function isCurrentCookieJar(value: unknown): value is SerializedCookieJar {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const jar = value as Partial<SerializedCookieJar>;
-  return jar.version === 3
+  return jar.version === 4
     && (jar.transport === 'direct' || jar.transport === 'broker')
     && typeof jar.origin === 'string'
-    && typeof jar.webVpnSessionKey === 'string'
-    && /^\d{8,20}$/.test(jar.webVpnSessionKey)
     && typeof jar.studentId === 'string'
     && /^\d{8,20}$/.test(jar.studentId)
     && Array.isArray(jar.cookies);
@@ -1548,10 +1556,9 @@ class CookieJar {
   constructor(
     readonly transport: SerializedCookieJar['transport'],
     private activeOrigin: string,
-    readonly webVpnSessionKey: string,
     readonly studentId: string,
   ) {
-    if (!/^\d{8,20}$/.test(webVpnSessionKey) || !/^\d{8,20}$/.test(studentId)) {
+    if (!/^\d{8,20}$/.test(studentId)) {
       throw new Error('HBU JW session ownership is invalid');
     }
   }
@@ -1565,7 +1572,6 @@ class CookieJar {
     const jar = new CookieJar(
       serialized.transport,
       serialized.origin,
-      serialized.webVpnSessionKey,
       serialized.studentId,
     );
     for (const cookie of serialized.cookies ?? []) {
@@ -1598,10 +1604,9 @@ class CookieJar {
 
   serialize(): SerializedCookieJar {
     return {
-      version: 3,
+      version: 4,
       transport: this.transport,
       origin: this.activeOrigin,
-      webVpnSessionKey: this.webVpnSessionKey,
       studentId: this.studentId,
       cookies: [...this.cookies.entries()].map(([name, value]) => ({ name, value })),
     };
@@ -1609,7 +1614,7 @@ class CookieJar {
 }
 
 function casLoginUrl(): string {
-  return `${CAS_ORIGIN}/lyuapServer/login?service=${encodeURIComponent(WEBVPN_CAS_SERVICE)}`;
+  return `${CAS_ORIGIN}/lyuapServer/login?service=${encodeURIComponent(ACADEMIC_CAS_SERVICE)}`;
 }
 
 function encryptCasToken(): string {
