@@ -508,7 +508,6 @@ async function syncAutomationDeliveryToSourceHistory(args: {
     logger,
     conversationId,
     chatluna: automationChatLuna(args.ctx),
-    lockMode: 'acquire',
   });
   await writer.addMessages([
     new AIMessage({

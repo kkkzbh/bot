@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
@@ -10,7 +11,7 @@ const require = createRequire(resolve(process.cwd(), 'tests/chatluna-history.tes
 
 describe('ChatLuna history writer runtime boundary', () => {
   it('loads ChatLuna message history through the runtime CommonJS export', async () => {
-    const clearConversationCache = vi.fn(async () => true);
+    const refreshConversationHistory = vi.fn(async () => true);
     const writer = await createChatLunaHistoryWriter({
       database: {
         get: vi.fn(),
@@ -22,10 +23,9 @@ describe('ChatLuna history writer runtime boundary', () => {
         warn: vi.fn(),
       },
       conversationId: 'conv-runtime-boundary',
-      lockMode: 'acquire',
       chatluna: {
         conversationRuntime: {
-          clearConversationCache,
+          refreshConversationHistory,
           withConversationLock: async (_conversationId, callback) => callback(),
         },
       },
@@ -53,9 +53,9 @@ describe('ChatLuna history writer runtime boundary', () => {
     expect(chainPromptArtifact).not.toContain('function registerContextTrace');
   });
 
-  it('invalidates the cached ChatInterface after direct history writes', async () => {
+  it('refreshes the cached ChatInterface after direct history writes', async () => {
     const conversations: Array<Record<string, unknown>> = [{
-      id: 'conv-cache-invalidation',
+      id: 'conv-history-refresh',
       latestMessageId: null,
       updatedAt: new Date(0),
       additional_kwargs: null,
@@ -82,12 +82,11 @@ describe('ChatLuna history writer runtime boundary', () => {
         }
       }),
     };
-    const clearConversationCache = vi.fn(async () => true);
+    const refreshConversationHistory = vi.fn(async () => true);
     const writer = await createChatLunaHistoryWriter({
       database,
       logger: { warn: vi.fn() },
-      conversationId: 'conv-cache-invalidation',
-      lockMode: 'acquire',
+      conversationId: 'conv-history-refresh',
       chatluna: {
         config: {
           defaultModel: 'openai/auto',
@@ -95,7 +94,7 @@ describe('ChatLuna history writer runtime boundary', () => {
           defaultChatMode: 'plugin',
         },
         conversationRuntime: {
-          clearConversationCache,
+          refreshConversationHistory,
           withConversationLock: async (_conversationId, callback) => callback(),
         },
       },
@@ -104,9 +103,11 @@ describe('ChatLuna history writer runtime boundary', () => {
     await writer.addMessages([new HumanMessage('注入一条实时历史')]);
 
     expect(messages).toHaveLength(1);
+    const metadata = JSON.parse(gunzipSync(Buffer.from(messages[0]!.response_metadata_binary as ArrayBuffer)).toString());
+    expect(metadata.chatluna.requestId).toMatch(/^history:/);
     expect(conversations[0]?.latestMessageId).toBe(messages[0]?.id);
-    expect(clearConversationCache).toHaveBeenCalledOnce();
-    expect(clearConversationCache).toHaveBeenCalledWith('conv-cache-invalidation');
+    expect(refreshConversationHistory).toHaveBeenCalledOnce();
+    expect(refreshConversationHistory).toHaveBeenCalledWith('conv-history-refresh');
   });
 
   it('serializes reconciliation with live chat and preserves one latest-message parent chain', async () => {
@@ -155,7 +156,7 @@ describe('ChatLuna history writer runtime boundary', () => {
     const liveLockEntered = new Promise<void>((resolve) => {
       notifyLiveLock = resolve;
     });
-    const clearConversationCache = vi.fn(async () => true);
+    const refreshConversationHistory = vi.fn(async () => true);
     const chatluna = {
       config: {
         defaultModel: 'openai/auto',
@@ -163,7 +164,7 @@ describe('ChatLuna history writer runtime boundary', () => {
         defaultChatMode: 'plugin',
       },
       conversationRuntime: {
-        clearConversationCache,
+        refreshConversationHistory,
         withConversationLock,
       },
     };
@@ -171,7 +172,6 @@ describe('ChatLuna history writer runtime boundary', () => {
       database,
       logger: { warn: vi.fn() },
       conversationId: 'conv-serialized-history',
-      lockMode: 'acquire',
       chatluna,
     });
 
@@ -199,7 +199,7 @@ describe('ChatLuna history writer runtime boundary', () => {
     await Promise.resolve();
 
     expect(database.upsert).not.toHaveBeenCalled();
-    expect(clearConversationCache).not.toHaveBeenCalled();
+    expect(refreshConversationHistory).not.toHaveBeenCalled();
 
     releaseLiveWrite();
     await Promise.all([liveWrite, reconciliation]);
@@ -212,7 +212,7 @@ describe('ChatLuna history writer runtime boundary', () => {
     }));
     expect(conversations[0]?.latestMessageId).toBe('reconciliation-message');
     expect(messages.filter((row) => row.parentId == null)).toHaveLength(1);
-    expect(clearConversationCache).toHaveBeenCalledOnce();
+    expect(refreshConversationHistory).toHaveBeenCalledOnce();
   });
 
   it('deduplicates deterministic reconciliation records inside the conversation lock', async () => {
@@ -239,12 +239,11 @@ describe('ChatLuna history writer runtime boundary', () => {
         }
       }),
     };
-    const clearConversationCache = vi.fn(async () => true);
+    const refreshConversationHistory = vi.fn(async () => true);
     const writer = await createChatLunaHistoryWriter({
       database,
       logger: { warn: vi.fn() },
       conversationId: 'conv-idempotent-history',
-      lockMode: 'acquire',
       chatluna: {
         config: {
           defaultModel: 'openai/auto',
@@ -252,7 +251,7 @@ describe('ChatLuna history writer runtime boundary', () => {
           defaultChatMode: 'plugin',
         },
         conversationRuntime: {
-          clearConversationCache,
+          refreshConversationHistory,
           withConversationLock: async (_conversationId, callback) => callback(),
         },
       },
@@ -274,6 +273,6 @@ describe('ChatLuna history writer runtime boundary', () => {
       parentId: null,
     }));
     expect(conversations[0]?.latestMessageId).toBe('fixed-reconciliation-id');
-    expect(clearConversationCache).toHaveBeenCalledOnce();
+    expect(refreshConversationHistory).toHaveBeenCalledOnce();
   });
 });

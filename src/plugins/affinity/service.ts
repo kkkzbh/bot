@@ -974,7 +974,6 @@ export class AffinityService implements AffinityServiceLike {
       logger,
       conversationId: normalizedConversationId,
       chatluna,
-      lockMode: 'acquire',
     });
 
     return {

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { Logger } from 'koishi';
 
@@ -15,7 +16,7 @@ export type ChatLunaHistoryServiceLike = {
     defaultChatMode?: unknown;
   };
   conversationRuntime?: {
-    clearConversationCache: (conversationId: string) => Promise<unknown>;
+    refreshConversationHistory: (conversationId: string) => Promise<unknown>;
     withConversationLock: <T>(
       conversationId: string,
       callback: () => Promise<T>,
@@ -48,14 +49,13 @@ export async function createChatLunaHistoryWriter(args: {
   logger: Pick<Logger, 'warn'>;
   conversationId: string;
   chatluna: ChatLunaHistoryServiceLike;
-  lockMode: 'acquire' | 'already_held';
   maxMessagesCount?: number;
 }): Promise<ChatLunaHistoryWriter> {
   const { KoishiChatMessageHistory } = ChatLunaHistory;
   const conversationRuntime = args.chatluna.conversationRuntime;
-  const clearConversationCache = conversationRuntime?.clearConversationCache;
-  if (typeof clearConversationCache !== 'function') {
-    throw new Error('ChatLuna history writer requires conversationRuntime.clearConversationCache.');
+  const refreshConversationHistory = conversationRuntime?.refreshConversationHistory;
+  if (typeof refreshConversationHistory !== 'function') {
+    throw new Error('ChatLuna history writer requires conversationRuntime.refreshConversationHistory.');
   }
   const withConversationLock = conversationRuntime?.withConversationLock;
   if (typeof withConversationLock !== 'function') {
@@ -85,6 +85,13 @@ export async function createChatLunaHistoryWriter(args: {
       pendingMessages.push(message);
     }
     if (!pendingMessages.length) return;
+    const requestId = `history:${randomUUID()}`;
+    for (const message of pendingMessages) {
+      message.response_metadata.chatluna = {
+        ...message.response_metadata.chatluna,
+        requestId,
+      };
+    }
     const history = new KoishiChatMessageHistory(
       { database: args.database, logger: args.logger },
       args.conversationId,
@@ -92,15 +99,11 @@ export async function createChatLunaHistoryWriter(args: {
       args.chatluna,
     );
     await history.addMessages(pendingMessages);
-    await clearConversationCache.call(conversationRuntime, args.conversationId);
+    await refreshConversationHistory.call(conversationRuntime, args.conversationId);
   };
 
   return {
     addMessages: async (messages) => {
-      if (args.lockMode === 'already_held') {
-        await addMessagesInsideLock(messages);
-        return;
-      }
       await withConversationLock.call(conversationRuntime, args.conversationId, () => (
         addMessagesInsideLock(messages)
       ));
