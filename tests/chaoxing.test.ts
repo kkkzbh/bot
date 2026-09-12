@@ -249,6 +249,32 @@ describe('chaoxing protocol parsers', () => {
     });
   });
 
+  it.each([
+    '<div id="validate" style="width:368px;display:none;"><span>请输入验证码：</span><input name="code"></div>',
+    '<script>const message = "请输入验证码";</script>',
+    '<template><span>请输入验证码</span></template>',
+  ])('reads chapter cards with an inactive captcha template: %s', async (template) => {
+    const client = new ChaoxingClient({
+      fetchImpl: vi.fn().mockResolvedValue(new Response(`<input id="cardcount" value="0">${template}`)) as typeof fetch,
+    });
+    const course = {
+      courseId: '100', classId: '200', cpi: '300', name: '软件工程', className: '', teacherName: '', schoolName: '', imageUrl: '', state: 1, isRetired: 0,
+    };
+    const result = await client.getChapterTasks({ cookies: [] }, course, { chapterId: '400', enc: 'chapter-enc' });
+    expect(result.card.attachments).toEqual([]);
+  });
+
+  it('pauses when a chapter response displays a captcha prompt', async () => {
+    const client = new ChaoxingClient({
+      fetchImpl: vi.fn().mockResolvedValue(new Response('<div id="validate"><span>请输入验证码：</span><input name="code"></div>')) as typeof fetch,
+    });
+    const course = {
+      courseId: '100', classId: '200', cpi: '300', name: '软件工程', className: '', teacherName: '', schoolName: '', imageUrl: '', state: 1, isRetired: 0,
+    };
+    await expect(client.getChapterTasks({ cookies: [] }, course, { chapterId: '400', enc: 'chapter-enc' }))
+      .rejects.toMatchObject({ name: 'ChaoxingCaptchaRequiredError' });
+  });
+
   it('classifies the 202 anti-spider page as a captcha pause', async () => {
     const client = new ChaoxingClient({
       fetchImpl: vi.fn().mockResolvedValue(new Response('【9010】操作异常，请输入图片中的验证码', { status: 202 })) as typeof fetch,

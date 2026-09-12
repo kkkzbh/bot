@@ -366,7 +366,6 @@ export class ChaoxingClient {
       url.searchParams.set('editorPreview', '0');
       const response = await this.request(url.href, { jar, headers: { referer: studyPage.url } });
       assertAuthenticatedPage(response, 'task_card');
-      if (/请输入(?:图片中的)?验证码/u.test(response.text)) throw new ChaoxingCaptchaRequiredError(undefined, excerpt(response.text));
       cards.push(parseTaskCard(response.text, response.url));
     }
     return { card: mergeTaskCards(cards), cookieJar: jar.serialize() };
@@ -425,7 +424,6 @@ export class ChaoxingClient {
       headers: { 'content-type': 'application/json', referer: args.refererUrl, 'x-requested-with': 'XMLHttpRequest' },
     });
     assertOk(response, 'video_progress');
-    if (/请输入(?:图片中的)?验证码/u.test(response.text)) throw new ChaoxingCaptchaRequiredError(undefined, excerpt(response.text));
     const payload = parseJsonObject(response.text, 'video_progress_json');
     return { passed: payload.isPassed === true, cookieJar: jar.serialize(), response: payload };
   }
@@ -951,9 +949,20 @@ function setJobParams(url: URL, args: { course: ChaoxingCourse; chapterId: strin
   url.searchParams.set('_dc', String(Date.now()));
 }
 
+function hasVisibleCaptchaPrompt(html: string): boolean {
+  const $ = load(html);
+  $('script, style, template, [hidden]').remove();
+  $('[style]').each((_, element) => {
+    if (/(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:!important\s*)?(?:;|$)/iu.test($(element).attr('style') ?? '')) {
+      $(element).remove();
+    }
+  });
+  return /请输入(?:图片中的)?验证码/u.test($.root().text());
+}
+
 function assertOk(response: InternalResponse, operation: string): void {
   if (new URL(response.url).pathname === '/antispiderShowVerify.ac'
-    || /操作异常[^。]*请输入图片中的验证码|请输入(?:图片中的)?验证码/u.test(response.text)) {
+    || hasVisibleCaptchaPrompt(response.text)) {
     throw new ChaoxingCaptchaRequiredError(undefined, excerpt(response.text));
   }
   if (response.response.status >= 200 && response.response.status < 300) return;
