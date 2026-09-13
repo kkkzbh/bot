@@ -1,5 +1,6 @@
 export type ChaoxingCommand =
   | { kind: 'menu' | 'bind' | 'confirm_help' | 'status' | 'unbind' | 'courses' | 'todo' | 'works' | 'exams' | 'sign_quick' | 'sign_list' | 'sign_stop' | 'job_status' | 'study_status' | 'study_stop' | 'answer_stop' | 'wrong_answers' }
+  | { kind: 'study_resume'; jobId?: number }
   | { kind: 'confirm'; code: string }
   | { kind: 'chapters' | 'sign_watch' | 'study_start' | 'answer_start'; courseQuery: string }
   | { kind: 'sign_execute'; activityId: string; code?: string }
@@ -28,6 +29,8 @@ export function parseChaoxingCommand(text: string): ChaoxingCommand | null {
   if (text === '学习通停止签到') return { kind: 'sign_stop' };
   const sign = text.match(/^学习通签到\s+(\S+)(?:\s+(.+))?$/u);
   if (sign?.[1]) return { kind: 'sign_execute', activityId: sign[1], code: sign[2]?.trim() };
+  const resume = text.match(/^学习通恢复刷课(?:\s+(\d+))?$/u);
+  if (resume) return { kind: 'study_resume', ...(resume[1] ? { jobId: Number(resume[1]) } : {}) };
   const study = text.match(/^学习通刷课\s+(.+)$/u);
   if (study?.[1] && study[1] !== '状态') return { kind: 'study_start', courseQuery: study[1].trim() };
   if (text === '学习通刷课状态') return { kind: 'study_status' };

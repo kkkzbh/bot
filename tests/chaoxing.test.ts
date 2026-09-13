@@ -661,6 +661,8 @@ describe('chaoxing local contracts', () => {
   });
 
   it('routes specific sign and answer commands before generic commands', () => {
+    expect(parseChaoxingCommand('学习通恢复刷课')).toEqual({ kind: 'study_resume' });
+    expect(parseChaoxingCommand('学习通恢复刷课 2')).toEqual({ kind: 'study_resume', jobId: 2 });
     expect(parseChaoxingCommand('学习通签到')).toEqual({ kind: 'sign_quick' });
     expect(parseChaoxingCommand('学习通签到状态')).toEqual({ kind: 'sign_list' });
     expect(parseChaoxingCommand('学习通签到监听 软件工程')).toEqual({ kind: 'sign_watch', courseQuery: '软件工程' });
