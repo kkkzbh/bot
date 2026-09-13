@@ -4,9 +4,12 @@ import { parseChaoxingCommand, requiresChaoxingSession } from '../src/plugins/ch
 
 it('parses an explicit task number and keeps deletion available while studying', () => {
   const command = parseChaoxingCommand('学习通删除任务 3')!;
-  expect(command).toEqual({ kind: 'job_delete', jobId: 3 });
+  expect(command).toEqual({ kind: 'job_delete', jobIds: [3] });
   expect(requiresChaoxingSession(command)).toBe(false);
   expect(parseChaoxingCommand('学习通删除任务 0')).toBeNull();
+  expect(parseChaoxingCommand('学习通删除任务 3  5 #8 3')).toEqual({ kind: 'job_delete', jobIds: [3, 5, 8] });
+  expect(parseChaoxingCommand('学习通删除任务 3 0')).toBeNull();
+  expect(parseChaoxingCommand('学习通删除任务 3 9007199254740992')).toBeNull();
 });
 
 it.each(['queued', 'running', 'waiting_input', 'succeeded', 'failed', 'cancelled'])('deletes an owned %s task without allowing worker writes to revive it', async status => {

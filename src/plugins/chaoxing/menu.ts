@@ -92,7 +92,7 @@ export function buildChaoxingMenuView(): FeatureMenuView {
         title: '任务',
         icon: 'tasks',
         items: [
-          { keyword: '学习通删除任务 <任务号>', description: '删除任务并取消后续执行', icon: 'stop' },
+          { keyword: '学习通删除任务 <任务号...>', description: '多个任务号用空格分隔', icon: 'stop' },
           { keyword: '学习通任务状态', description: '查看签到、刷课和答题长任务', icon: 'tasks', accent: true },
         ],
       },
