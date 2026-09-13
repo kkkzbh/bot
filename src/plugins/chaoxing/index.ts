@@ -1,3 +1,4 @@
+import { renderStudyProgressImage } from './progress-card.js';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Context, Logger, Schema, type Fragment, type Session } from 'koishi';
@@ -141,6 +142,7 @@ interface Services {
   worker: ChaoxingWorker;
   coordinator: ChaoxingOwnerCoordinator;
   menu: ChaoxingMenuService;
+  puppeteer: ChaoxingMenuPuppeteerLike;
 }
 
 export function apply(ctx: Context, config: Config): void {
@@ -184,7 +186,7 @@ export function apply(ctx: Context, config: Config): void {
     signWatchIntervalMs: runtime.signWatchIntervalMs,
   });
   const menu = new ChaoxingMenuService(serviceCtx.puppeteer);
-  const services: Services = { auth, catalog, deadline, sign, signAction, answer, store, worker, coordinator, menu };
+  const services: Services = { auth, catalog, deadline, sign, signAction, answer, store, worker, coordinator, menu, puppeteer: serviceCtx.puppeteer };
 
   registerWebRoutes(serviceCtx, auth, signAction, runtime);
   registerCommands(ctx, serviceCtx.nativeFeatureChat, services, runtime);
@@ -337,6 +339,10 @@ async function executeCommand(command: ChaoxingCommand, identity: OwnerIdentity,
     const allJobs = await services.store.listJobs(identity.ownerKey);
     const jobs = (command.kind === 'study_status' ? allJobs.filter((job) => job.type === 'study') : allJobs)
       .sort((left, right) => right.updatedAt - left.updatedAt).slice(0, 10);
+    if (command.kind === 'study_status' && jobs.length > 0) {
+      const courses = jobs.filter((job, index) => jobs.findIndex(other => other.courseId === job.courseId && other.classId === job.classId) === index);
+      return renderStudyProgressImage(services.puppeteer, courses.slice(0, 3), allJobs);
+    }
     return jobs.length > 0 ? jobs.map(formatJobStatus).join('\n') : command.kind === 'study_status' ? '当前没有学习通刷课任务。' : '当前没有学习通长任务。';
   }
   if (command.kind === 'study_stop') {

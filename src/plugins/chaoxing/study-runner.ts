@@ -19,6 +19,9 @@ export interface ChaoxingStudyRuntimeConfig {
 }
 
 export interface ChaoxingStudyProgress {
+  phase?: 'inventory' | 'study';
+  totalChapters?: number;
+  chapters?: StudyChapterSnapshot[];
   courseName: string;
   chapterIndex: number;
   attachmentIndex: number;
@@ -28,6 +31,14 @@ export interface ChaoxingStudyProgress {
   currentTask?: string;
   currentVideoTime?: number;
   currentVideoDuration?: number;
+}
+
+export interface StudyChapterSnapshot {
+  index: number;
+  title: string;
+  availability: 'open' | 'locked' | 'face';
+  checkedAt: number;
+  tasks: Array<{ type: string; required: boolean; passed: boolean }>;
 }
 
 export interface ChaoxingAnswerJobProgress {
@@ -53,14 +64,49 @@ export class ChaoxingStudyRunner {
     const course = await this.resolveJobCourse(identity, job);
     const chapterResult = await this.catalogService.listChapters(identity, course.courseId);
     const restored = parseStudyProgress(job.progressJson, course.name);
-    let progress = { ...restored, courseName: course.name };
+    let progress: ChaoxingStudyProgress = { ...restored, courseName: course.name, totalChapters: chapterResult.chapters.length };
+    await this.store.updateJobProgress(job.id, progress, this.now());
     let auth = await this.authService.getAuthenticatedSession(identity);
+
+    // Persist the inventory independently of the execution cursor so status queries
+    // can show course totals, including exercises the study runner does not execute.
+    for (let index = 0; index < chapterResult.chapters.length; index += 1) {
+      if (progress.chapters?.some(chapter => chapter.index === index)) continue;
+      await this.assertRunning(job.id);
+      progress = { ...progress, phase: 'inventory' };
+      await this.store.updateJobProgress(job.id, progress, this.now());
+      const chapter = chapterResult.chapters[index]!;
+      const result = await this.client.getChapterTasks(auth.cookieJar, course, chapter);
+      auth = await this.authService.persistCookies(auth, result.cookieJar);
+      progress = { ...progress, chapters: [...(progress.chapters ?? []), {
+        index, title: chapter.title,
+        availability: result.card.notOpen ? 'locked' : result.card.faceRequired ? 'face' : 'open',
+        checkedAt: this.now(),
+        tasks: result.card.attachments.map(item => ({ type: item.type, required: item.job || item.isPassed, passed: item.isPassed })),
+      }] };
+      await this.store.updateJobProgress(job.id, progress, this.now());
+      await this.sleepWithCancellation(job.id, this.config.requestIntervalMs);
+    }
+    progress = { ...progress, phase: 'study' };
+    await this.store.updateJobProgress(job.id, progress, this.now());
 
     for (let chapterIndex = progress.chapterIndex; chapterIndex < chapterResult.chapters.length; chapterIndex += 1) {
       await this.assertRunning(job.id);
       const chapter = chapterResult.chapters[chapterIndex]!;
       const cardResult = await this.client.getChapterTasks(auth.cookieJar, course, chapter);
       auth = await this.authService.persistCookies(auth, cardResult.cookieJar);
+      const snapshot: StudyChapterSnapshot = {
+        index: chapterIndex, title: chapter.title,
+        availability: cardResult.card.notOpen ? 'locked' : cardResult.card.faceRequired ? 'face' : 'open',
+        checkedAt: this.now(),
+        tasks: cardResult.card.attachments.map(item => ({ type: item.type, required: item.job || item.isPassed, passed: item.isPassed })),
+      };
+      progress = {
+        ...progress, currentChapter: chapter.title, currentTask: undefined,
+        currentVideoTime: undefined, currentVideoDuration: undefined,
+        chapters: [...(progress.chapters ?? []).filter(item => item.index !== chapterIndex), snapshot],
+      };
+      await this.store.updateJobProgress(job.id, progress, this.now());
       if (cardResult.card.notOpen) {
         progress = await this.skipChapter(job, progress, chapterIndex, chapter, '章节尚未开放');
         await this.sleepWithCancellation(job.id, this.config.requestIntervalMs);
@@ -248,6 +294,10 @@ export class ChaoxingStudyRunner {
   private async advance(job: ChaoxingJob, progress: ChaoxingStudyProgress, chapterIndex: number, attachmentIndex: number, reason: string): Promise<ChaoxingStudyProgress> {
     const next = {
       ...progress,
+      chapters: progress.chapters?.map(chapter => chapter.index !== chapterIndex ? chapter : {
+        ...chapter, checkedAt: this.now(),
+        tasks: chapter.tasks.map((task, index) => index === attachmentIndex && (reason === 'completed' || reason === 'already_passed') ? { ...task, passed: true } : task),
+      }),
       chapterIndex,
       attachmentIndex: attachmentIndex + 1,
       completedTasks: reason === 'completed' || reason === 'already_passed' ? progress.completedTasks + 1 : progress.completedTasks,

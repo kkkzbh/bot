@@ -71,7 +71,7 @@ export function buildChaoxingMenuView(): FeatureMenuView {
         icon: 'play',
         items: [
           { keyword: '学习通刷课 <课程>', description: '处理视频、文档和阅读任务', icon: 'play', accent: true },
-          { keyword: '学习通刷课状态', description: '查看进度、暂停原因和断点', icon: 'chart' },
+          { keyword: '学习通刷课进度', description: '查看任务点、视频、习题与异常', icon: 'chart' },
           { keyword: '学习通恢复刷课 [任务号]', description: '从暂停或停止的断点继续', icon: 'play' },
           { keyword: '学习通停止刷课', description: '停止任务并保留当前进度', icon: 'stop' },
         ],

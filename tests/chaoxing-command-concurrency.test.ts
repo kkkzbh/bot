@@ -7,6 +7,7 @@ vi.mock('koishi', () => {
   const Schema = Object.fromEntries(['array','boolean','natural','number','object','string','union'].map(method => [method, () => node]));
   return {Context:class {},Schema,Logger:class {info() {} warn() {}},h:{}};
 });
+import * as progressCard from '../src/plugins/chaoxing/progress-card.js';
 import { apply } from '../src/plugins/chaoxing/index.js';
 import { ChaoxingAuthService } from '../src/plugins/chaoxing/auth-service.js';
 import { ChaoxingMenuService } from '../src/plugins/chaoxing/menu.js';
@@ -27,7 +28,10 @@ describe('chaoxing command availability', () => {
       return {link:'https://example.test/bind',expiresAt:Date.now()+60000} as any;
     });
     const menu = vi.spyOn(ChaoxingMenuService.prototype, 'queryMenu').mockResolvedValue('功能菜单');
-    const jobs = vi.spyOn(ChaoxingTaskStore.prototype, 'listJobs').mockResolvedValue([]);
+    const jobs = vi.spyOn(ChaoxingTaskStore.prototype, 'listJobs').mockResolvedValue([
+      { id: 3, type: 'study', courseId: 'course', classId: 'class', updatedAt: 1 } as any,
+    ]);
+    const progress = vi.spyOn(progressCard, 'renderStudyProgressImage').mockResolvedValue('进度卡片');
     const cancel = vi.spyOn(ChaoxingTaskStore.prototype, 'cancelJobs').mockResolvedValue(undefined);
     const ctx = {
       baseDir:dir, model:{extend:vi.fn()}, database:{}, bots:[], puppeteer:{},
@@ -43,16 +47,17 @@ describe('chaoxing command availability', () => {
       held=invoke('学习通绑定');
       await entered;
       await Promise.race([
-        (async()=>{await invoke('学习通');await invoke('学习通刷课状态');await invoke('学习通停止刷课');})(),
+        (async()=>{await invoke('学习通');await invoke('学习通刷课进度');await invoke('学习通停止刷课');})(),
         new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('controls waited for the occupied session')),1000);}),
       ]);
       expect(replies.map(r=>r.commandId)).toEqual(['menu','study_status','study_stop']);
+      expect(progress).toHaveBeenCalledOnce();
       expect(cancel).toHaveBeenCalledWith('onebot:100','study',expect.any(Number));
     } finally {
       clearTimeout(timer);
       release();
       await held;
-      binding.mockRestore();menu.mockRestore();jobs.mockRestore();cancel.mockRestore();
+      progress.mockRestore();binding.mockRestore();menu.mockRestore();jobs.mockRestore();cancel.mockRestore();
       rmSync(dir,{recursive:true,force:true});
     }
   });

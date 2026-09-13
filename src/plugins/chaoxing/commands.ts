@@ -33,7 +33,7 @@ export function parseChaoxingCommand(text: string): ChaoxingCommand | null {
   if (resume) return { kind: 'study_resume', ...(resume[1] ? { jobId: Number(resume[1]) } : {}) };
   const study = text.match(/^学习通刷课\s+(.+)$/u);
   if (study?.[1] && study[1] !== '状态') return { kind: 'study_start', courseQuery: study[1].trim() };
-  if (text === '学习通刷课状态') return { kind: 'study_status' };
+  if (text === '学习通刷课状态' || text === '学习通刷课进度') return { kind: 'study_status' };
   if (text === '学习通任务状态') return { kind: 'job_status' };
   if (text === '学习通停止刷课') return { kind: 'study_stop' };
   const supplement = text.match(/^学习通答题补充\s+(\d+)\s+(\d+)\s+(.+)$/u);
