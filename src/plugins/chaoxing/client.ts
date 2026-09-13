@@ -402,6 +402,7 @@ export class ChaoxingClient {
 
   async reportVideoProgress(serialized: SerializedChaoxingCookieJar, args: {
     reportUrl: string; dtoken: string; classId: string; userId: string;
+    event: 'play' | 'playing' | 'ended';
     jobId: string; objectId: string; otherInfo: string; playingTime: number; duration: number; rt: number;
     startTime: string; endTime: string; refererUrl: string;
     courseEngineInfo: string;
@@ -417,7 +418,7 @@ export class ChaoxingClient {
     const params: Record<string, string> = {
       clazzId: args.classId, playingTime: String(playingTime), duration: String(duration), clipTime, objectId: args.objectId,
       otherInfo: otherInfo ?? '', jobid: args.jobId, userid: args.userId,
-      isdrag: playingTime >= duration ? '4' : '0', view: 'pc', enc, rt: String(args.rt),
+      isdrag: { play: '3', playing: '0', ended: '4' }[args.event], view: 'pc', enc, rt: String(args.rt),
       videoFaceCaptureEnc: args.videoFaceCaptureEnc ?? '', dtype: 'Video', _t: String(Date.now()),
       attDuration: String(args.attDuration ?? 0), attDurationEnc: args.attDurationEnc ?? '', courseEngineInfo: args.courseEngineInfo,
     };

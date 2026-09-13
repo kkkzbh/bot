@@ -212,21 +212,26 @@ export class ChaoxingStudyRunner {
     });
     auth = await this.authService.persistCookies(auth, statusResult.cookieJar);
     const duration = statusResult.status.duration;
-    let playingTime = Math.max(0, Math.min(duration, Math.floor(attachment.playTime)));
+    // An unfinished video whose cursor is at the end needs a new complete
+    // playback session; repeating the final event adds no watched interval.
+    let playingTime = attachment.playTime >= duration ? 0 : Math.max(0, Math.floor(attachment.playTime));
     const intervalSeconds = Math.max(1, Math.min(
       Math.floor(this.config.maximumReportIntervalMs / 1000),
       Math.floor(defaults.reportTimeInterval || 60),
     ));
     const rt = videoRate(attachment);
     let passed = false;
+    let event: 'play' | 'playing' | 'ended' = 'play';
     while (playingTime < duration || !passed) {
       await this.assertRunning(job.id);
-      if (playingTime < duration) {
+      if (event !== 'play' && playingTime < duration) {
         const increment = Math.min(intervalSeconds, duration - playingTime);
         await this.sleepWithCancellation(job.id, Math.ceil((increment * 1000) / this.config.playbackRate));
         playingTime += increment;
+        event = playingTime >= duration ? 'ended' : 'playing';
       }
       const report = await this.client.reportVideoProgress(auth.cookieJar, {
+        event,
         reportUrl: defaults.reportUrl,
         dtoken: statusResult.status.dtoken,
         classId: course.classId,
@@ -250,9 +255,10 @@ export class ChaoxingStudyRunner {
       const progress = { ...baseProgress, currentVideoTime: playingTime, currentVideoDuration: duration };
       await this.store.updateJobProgress(job.id, progress, this.now());
       await this.store.appendJobEvent(job.id, job.ownerKey, 'video_progress', {
-        chapterId: chapter.chapterId, jobId: attachment.jobid, playingTime, duration, passed, response: report.response,
+        chapterId: chapter.chapterId, jobId: attachment.jobid, event, playingTime, duration, passed, response: report.response,
       }, this.now());
-      if (playingTime >= duration && !passed) break;
+      if (playingTime >= duration) break;
+      event = 'playing';
     }
     if (!passed) {
       const verification = await this.client.getChapterTasks(auth.cookieJar, course, chapter);
