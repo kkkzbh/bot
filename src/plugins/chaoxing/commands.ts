@@ -1,5 +1,6 @@
 export type ChaoxingCommand =
   | { kind: 'menu' | 'bind' | 'confirm_help' | 'status' | 'unbind' | 'courses' | 'todo' | 'works' | 'exams' | 'sign_quick' | 'sign_list' | 'sign_stop' | 'job_status' | 'study_status' | 'study_stop' | 'answer_stop' | 'wrong_answers' }
+  | { kind: 'job_delete'; jobId: number }
   | { kind: 'study_resume'; jobId?: number }
   | { kind: 'confirm'; code: string }
   | { kind: 'chapters' | 'sign_watch' | 'study_start' | 'answer_start'; courseQuery: string }
@@ -34,6 +35,8 @@ export function parseChaoxingCommand(text: string): ChaoxingCommand | null {
   const study = text.match(/^学习通刷课\s+(.+)$/u);
   if (study?.[1] && study[1] !== '状态') return { kind: 'study_start', courseQuery: study[1].trim() };
   if (text === '学习通刷课状态' || text === '学习通刷课进度') return { kind: 'study_status' };
+  const deletion = text.match(/^学习通删除任务\s+#?([1-9]\d*)$/u);
+  if (deletion?.[1] && Number.isSafeInteger(Number(deletion[1]))) return { kind: 'job_delete', jobId: Number(deletion[1]) };
   if (text === '学习通任务状态') return { kind: 'job_status' };
   if (text === '学习通停止刷课') return { kind: 'study_stop' };
   const supplement = text.match(/^学习通答题补充\s+(\d+)\s+(\d+)\s+(.+)$/u);
@@ -52,5 +55,5 @@ export function parseChaoxingCommand(text: string): ChaoxingCommand | null {
 // Local controls operate on persisted task state and must remain available while
 // an upstream session is occupied by a long-running study operation.
 export function requiresChaoxingSession(command: ChaoxingCommand): boolean {
-  return !['menu', 'confirm_help', 'status', 'job_status', 'study_status', 'study_stop', 'answer_stop', 'sign_stop', 'wrong_answers'].includes(command.kind);
+  return !['menu', 'confirm_help', 'status', 'job_status', 'job_delete', 'study_status', 'study_stop', 'answer_stop', 'sign_stop', 'wrong_answers'].includes(command.kind);
 }

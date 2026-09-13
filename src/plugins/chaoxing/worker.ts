@@ -188,6 +188,7 @@ export class ChaoxingWorker {
   }
 
   private async sendNotification(job: ChaoxingJob, identity: OwnerIdentity, message: string): Promise<void> {
+    if (!await this.store.getJob(job.id)) return;
     try {
       await this.notifier.send(identity, message);
     } catch (error) {
@@ -200,7 +201,7 @@ export class ChaoxingWorker {
 
 export function formatJobStatus(job: ChaoxingJob): string {
   const status = {
-    queued: '排队中', running: '执行中', waiting_input: '等待输入', succeeded: '已完成', failed: '失败', cancelled: '已取消',
+    queued: '排队中', running: '执行中', waiting_input: '等待输入', succeeded: '已完成', failed: '失败', cancelled: '已取消', deleted: '已删除',
   }[job.status];
   let detail = '';
   if (job.type === 'study') {

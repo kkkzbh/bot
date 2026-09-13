@@ -20,7 +20,8 @@ export type ChaoxingJobStatus =
   | 'waiting_input'
   | 'succeeded'
   | 'failed'
-  | 'cancelled';
+  | 'cancelled'
+  | 'deleted';
 
 export type ChaoxingQuestionType = 'single' | 'multiple' | 'judgement' | 'completion';
 

@@ -32,6 +32,7 @@ describe('chaoxing command availability', () => {
       { id: 3, type: 'study', courseId: 'course', classId: 'class', updatedAt: 1 } as any,
     ]);
     const progress = vi.spyOn(progressCard, 'renderStudyProgressImage').mockResolvedValue('进度卡片');
+    const deletion = vi.spyOn(ChaoxingTaskStore.prototype, 'deleteJob').mockResolvedValue(true);
     const cancel = vi.spyOn(ChaoxingTaskStore.prototype, 'cancelJobs').mockResolvedValue(undefined);
     const ctx = {
       baseDir:dir, model:{extend:vi.fn()}, database:{}, bots:[], puppeteer:{},
@@ -47,17 +48,18 @@ describe('chaoxing command availability', () => {
       held=invoke('学习通绑定');
       await entered;
       await Promise.race([
-        (async()=>{await invoke('学习通');await invoke('学习通刷课进度');await invoke('学习通停止刷课');})(),
+        (async()=>{await invoke('学习通');await invoke('学习通刷课进度');await invoke('学习通停止刷课');await invoke('学习通删除任务 3');})(),
         new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('controls waited for the occupied session')),1000);}),
       ]);
-      expect(replies.map(r=>r.commandId)).toEqual(['menu','study_status','study_stop']);
+      expect(replies.map(r=>r.commandId)).toEqual(['menu','study_status','study_stop','job_delete']);
       expect(progress).toHaveBeenCalledOnce();
+      expect(deletion).toHaveBeenCalledWith('onebot:100',3,expect.any(Number));
       expect(cancel).toHaveBeenCalledWith('onebot:100','study',expect.any(Number));
     } finally {
       clearTimeout(timer);
       release();
       await held;
-      progress.mockRestore();binding.mockRestore();menu.mockRestore();jobs.mockRestore();cancel.mockRestore();
+      deletion.mockRestore();progress.mockRestore();binding.mockRestore();menu.mockRestore();jobs.mockRestore();cancel.mockRestore();
       rmSync(dir,{recursive:true,force:true});
     }
   });

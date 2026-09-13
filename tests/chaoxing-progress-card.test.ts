@@ -19,8 +19,8 @@ describe('study progress card', () => {
       tasks: [{ type: 'video', required: true, passed: true }, { type: 'workid', required: true, passed: false }, { type: 'read', required: false, passed: false }] }] });
     expect(summarizeStudyJob(row)).toMatchObject({ total: 2, passed: 1, coverageComplete: false });
     const $ = load(renderStudyProgressHtml([row]));
-    expect($('tbody tr').eq(3).text()).toContain('章节习题011');
-    expect($('.note').text()).toContain('课程总完成率待确认');
+    expect($('.metric').eq(1).text()).toBe('习题0 / 1');
+    expect($('.note').text()).toContain('统计未完整');
   });
 
   it.each(['queued', 'running', 'waiting_input', 'failed', 'cancelled', 'succeeded'] as const)('renders %s safely and keeps missing statistics unknown', status => {

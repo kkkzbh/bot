@@ -341,9 +341,14 @@ async function executeCommand(command: ChaoxingCommand, identity: OwnerIdentity,
       .sort((left, right) => right.updatedAt - left.updatedAt).slice(0, 10);
     if (command.kind === 'study_status' && jobs.length > 0) {
       const courses = jobs.filter((job, index) => jobs.findIndex(other => other.courseId === job.courseId && other.classId === job.classId) === index);
-      return renderStudyProgressImage(services.puppeteer, courses.slice(0, 3), allJobs);
+      return renderStudyProgressImage(services.puppeteer, courses.slice(0, 3));
     }
     return jobs.length > 0 ? jobs.map(formatJobStatus).join('\n') : command.kind === 'study_status' ? '当前没有学习通刷课任务。' : '当前没有学习通长任务。';
+  }
+  if (command.kind === 'job_delete') {
+    const deleted = await services.store.deleteJob(identity.ownerKey, command.jobId, Date.now());
+    if (!deleted) throw new ChaoxingUserError('没有找到这个任务，请发送“学习通任务状态”查看任务号。');
+    return `学习通任务 #${command.jobId} 已删除，后续执行已取消。`;
   }
   if (command.kind === 'study_stop') {
     await services.store.cancelJobs(identity.ownerKey, 'study', Date.now());
@@ -523,6 +528,7 @@ export function buildChaoxingCapabilityReference(session: Session, runtime: Pick
     '- 账号：学习通绑定、学习通确认 <确认码>、学习通状态、学习通解绑。',
     '- 查询：学习通课程、学习通章节 <课程>、学习通待办、学习通作业、学习通考试。',
     '- 签到：学习通签到（为每个待签到活动生成可转发的短期交互链接）、学习通签到状态、学习通签到 <活动ID> [签到码或二维码内容]、学习通签到监听 [课程]、学习通停止签到。',
+    '- 删除任务：学习通删除任务 <任务号>。',
     '- 刷课：学习通刷课 <课程>、学习通刷课状态、学习通恢复刷课 [任务号]、学习通停止刷课。',
     '- 答题：学习通答题 <课程>，收到预览后使用补充、保存、提交或停止命令；学习通错题查看记录。',
     enabled ? '- 命令参数缺失时给出正确格式。' : '- 当前群未开启学习通功能。',

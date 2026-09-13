@@ -357,11 +357,22 @@ export class ChaoxingTaskStore {
 
   async getJob(id: number): Promise<ChaoxingJob | null> {
     const [row] = await this.database.get<ChaoxingJob>('chaoxing_job', { id });
-    return row ?? null;
+    return row?.status === 'deleted' ? null : row ?? null;
   }
 
   async listJobs(ownerKey: string): Promise<ChaoxingJob[]> {
-    return this.database.get<ChaoxingJob>('chaoxing_job', { ownerKey });
+    return this.database.get<ChaoxingJob>('chaoxing_job', { ownerKey, status: { $ne: 'deleted' } });
+  }
+
+  async deleteJob(ownerKey: string, id: number, now: number): Promise<boolean> {
+    const job = await this.getJob(id);
+    if (!job || job.ownerKey !== ownerKey) return false;
+    // Deletion is a terminal state. In-flight worker writes require an active
+    // status, so they cannot resurrect a deleted job or its execution cursor.
+    await this.database.set('chaoxing_job', { id, ownerKey }, {
+      status: 'deleted', lockedAt: null, finishedAt: now, updatedAt: now,
+    });
+    return true;
   }
 
   async findActiveJob(ownerKey: string, type?: ChaoxingJobType): Promise<ChaoxingJob | null> {
