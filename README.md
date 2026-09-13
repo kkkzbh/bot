@@ -141,9 +141,9 @@ Test maintenance follows [`docs/testing-policy.md`](docs/testing-policy.md). Kee
 ```text
 cf
 cf tourist
-cf 趋势 tourist
-cf 提交 tourist
-cf 比赛
+rating tourist
+sub tourist
+ct
 ```
 
-发送 `cf` 查看图片菜单。比赛默认查询即将开始的赛程；也可发送 `cf 比赛 进行中` 或 `cf 比赛 已结束`。提交和比赛每次展示最近 5 条，比赛时间使用北京时间。
+发送 `cf` 查看图片菜单。比赛默认查询即将开始的赛程；也可发送 `ct 进行中` 或 `ct 已结束`。提交和比赛每次展示最近 5 条，比赛时间使用北京时间。

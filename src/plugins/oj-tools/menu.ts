@@ -9,11 +9,11 @@ export function buildCodeforcesMenuView(): FeatureMenuView {
     sections: [
       { title: '资料与趋势', icon: 'user', items: [
         { keyword: 'cf 用户名', description: '个人资料卡', icon: 'id-card', accent: true },
-        { keyword: 'cf 趋势 用户名', description: 'Rating 历史曲线', icon: 'chart' },
+        { keyword: 'rating 用户名', description: 'Rating 历史曲线', icon: 'chart' },
       ] },
       { title: '提交与赛程', icon: 'clock', items: [
-        { keyword: 'cf 提交 用户名', description: '最近提交记录', icon: 'list' },
-        { keyword: 'cf 比赛', description: '即将开始的比赛', icon: 'radar', accent: true },
+        { keyword: 'sub 用户名', description: '最近提交记录', icon: 'list' },
+        { keyword: 'ct', description: '即将开始的比赛', icon: 'radar', accent: true },
       ] },
     ],
   };

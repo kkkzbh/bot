@@ -52,21 +52,16 @@ export type CodeforcesCommand =
   | { kind: 'contests'; mode: ContestQueryMode }
   | { kind: 'invalid'; message: string };
 
-export function parseCodeforcesCommand(input = ''): CodeforcesCommand {
-  const parts = input.trim().split(/\s+/u).filter(Boolean);
-  if (!parts.length) return { kind: 'menu' };
-  const [action, target] = parts;
-  if (action === '比赛') {
-    const modes: Record<string, ContestQueryMode> = { '即将开始': 'upcoming', '进行中': 'running', '已结束': 'recent_finished' };
-    if (parts.length > 2 || (target && !modes[target])) return { kind: 'invalid', message: '试试：cf 比赛、cf 比赛 进行中、cf 比赛 已结束' };
-    return { kind: 'contests', mode: target ? modes[target] : 'upcoming' };
+export function parseCodeforcesCommand(command: 'cf' | 'rating' | 'sub' | 'ct', input = ''): CodeforcesCommand {
+  const value = input.trim();
+  if (command === 'ct') {
+    const modes: Record<string, ContestQueryMode> = { '': 'upcoming', '即将开始': 'upcoming', '进行中': 'running', '已结束': 'recent_finished' };
+    if (!Object.hasOwn(modes, value)) return { kind: 'invalid', message: '试试：ct、ct 进行中、ct 已结束' };
+    return { kind: 'contests', mode: modes[value] };
   }
-  if (action === '趋势' || action === '提交') {
-    if (parts.length !== 2) return { kind: 'invalid', message: `试试：cf ${action} tourist` };
-    return { kind: action === '趋势' ? 'rating' : 'submissions', handle: target };
-  }
-  if (parts.length !== 1) return { kind: 'invalid', message: '查资料请发送 cf 用户名，例如 cf tourist；发送 cf 查看菜单。' };
-  return { kind: 'profile', handle: action };
+  if (command === 'cf' && !value) return { kind: 'menu' };
+  if (!value || /\s/u.test(value)) return { kind: 'invalid', message: `试试：${command} tourist` };
+  return { kind: command === 'cf' ? 'profile' : command === 'rating' ? 'rating' : 'submissions', handle: value };
 }
 
 function timestamp(seconds: number | null): string {
@@ -91,42 +86,45 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
   }
 
-  ctx.command('cf [query:text]', 'Codeforces 查询')
-    .action(async (_, input = '') => {
-      const command = parseCodeforcesCommand(input);
-      if (command.kind === 'invalid') return command.message;
-      if (command.kind === 'menu') return query('Codeforces 菜单生成', async () => [await renderCodeforcesMenu(puppeteer)]);
-      if (command.kind === 'profile') {
-        return query('Codeforces 用户资料查询', async () => {
-          const profile = await provider.getUserProfile(command.handle);
-          const card = await renderCodeforcesProfileCard(profile);
-          return [h.image(card.buffer, 'image/png')];
-        });
-      }
-      if (command.kind === 'rating') {
-        return query('Codeforces Rating 查询', async () => {
-          const history = await provider.getUserRatingHistory(command.handle);
-          const chart = await renderCodeforcesRatingChart(history, { width: runtime.ratingChartWidth, height: runtime.ratingChartHeight });
-          return [h.image(chart.buffer, 'image/png')];
-        });
-      }
-      if (command.kind === 'submissions') {
-        return query('Codeforces 最近提交查询', async () => {
-          const items = await provider.getUserRecentSubmissions(command.handle, 5);
-          if (!items.length) return `${command.handle} 暂无提交记录。`;
-          return `${command.handle} 最近提交：\n` + items.map(item =>
-            `${item.contestId ?? ''}${item.problemIndex} ${item.problemName} · ${item.verdict}`,
-          ).join('\n');
-        });
-      }
-      if (command.kind === 'contests') {
-        return query('Codeforces 比赛查询', async () => {
-          const items = await provider.listContests(command.mode, 5);
-          if (!items.length) return '暂无符合条件的比赛。';
-          return 'Codeforces 比赛（北京时间）：\n' + items.map(item =>
-            `${item.name}\n${timestamp(item.startTimeSeconds)}\nhttps://codeforces.com/contest/${item.id}`,
-          ).join('\n\n');
-        });
-      }
-    });
+  async function execute(command: CodeforcesCommand) {
+    if (command.kind === 'invalid') return command.message;
+    if (command.kind === 'menu') return query('Codeforces 菜单生成', async () => [await renderCodeforcesMenu(puppeteer)]);
+    if (command.kind === 'profile') {
+      return query('Codeforces 用户资料查询', async () => {
+        const profile = await provider.getUserProfile(command.handle);
+        const card = await renderCodeforcesProfileCard(profile);
+        return [h.image(card.buffer, 'image/png')];
+      });
+    }
+    if (command.kind === 'rating') {
+      return query('Codeforces Rating 查询', async () => {
+        const history = await provider.getUserRatingHistory(command.handle);
+        const chart = await renderCodeforcesRatingChart(history, { width: runtime.ratingChartWidth, height: runtime.ratingChartHeight });
+        return [h.image(chart.buffer, 'image/png')];
+      });
+    }
+    if (command.kind === 'submissions') {
+      return query('Codeforces 最近提交查询', async () => {
+        const items = await provider.getUserRecentSubmissions(command.handle, 5);
+        if (!items.length) return `${command.handle} 暂无提交记录。`;
+        return `${command.handle} 最近提交：\n` + items.map(item =>
+          `${item.contestId ?? ''}${item.problemIndex} ${item.problemName} · ${item.verdict}`,
+        ).join('\n');
+      });
+    }
+    if (command.kind === 'contests') {
+      return query('Codeforces 比赛查询', async () => {
+        const items = await provider.listContests(command.mode, 5);
+        if (!items.length) return '暂无符合条件的比赛。';
+        return 'Codeforces 比赛（北京时间）：\n' + items.map(item =>
+          `${item.name}\n${timestamp(item.startTimeSeconds)}\nhttps://codeforces.com/contest/${item.id}`,
+        ).join('\n\n');
+      });
+    }
+  }
+
+  for (const [name, description] of [['cf', 'Codeforces 资料与菜单'], ['rating', 'Codeforces Rating 曲线'], ['sub', 'Codeforces 最近提交'], ['ct', 'Codeforces 比赛']] as const) {
+    ctx.command(`${name} [input:text]`, description)
+      .action((_, input = '') => execute(parseCodeforcesCommand(name, input)));
+  }
 }
