@@ -1,57 +1,19 @@
-# Codeforces command migration
+# Codeforces 命令
 
-## Objective
-
-Move every Codeforces query out of the ChatLuna Agent tool loop and into a deterministic Koishi command service. The provider and image renderers remain shared implementation details. The deployed release must expose one execution path only: commands.
-
-## User contract
-
-| Command | Result |
+| 命令 | 功能 |
 | --- | --- |
-| `cf <handle>` | Profile summary and profile card |
-| `cf.rating <handle>` | Rating history and rating chart |
-| `cf.submissions <handle> [limit]` | Recent submissions, with a bounded limit |
-| `cf.contests [mode] [limit]` | Contest list; `mode` accepts the modes already supported by `CodeforcesProvider` |
+| `cf` | 命令菜单 |
+| `cf 用户名` | 用户资料卡 |
+| `rating 用户名` | Rating 历史曲线 |
+| `sub 用户名` | 最近 5 次提交 |
+| `ct` | 即将开始的 5 场比赛 |
+| `ct 进行中` / `ct 已结束` | 指定状态的比赛 |
+| `rank` / `rank 2` | 已收录用户的 Rating 排行榜，每页 10 人 |
 
-Invalid arguments are rejected before an upstream request. Provider failures retain the failed operation, upstream HTTP status, and Codeforces error text where available. Commands send the rendered image before their concise text summary without passing through `StructuredReply` or the general reply action reorderer.
+成功查询的资料、Rating 历史、提交记录和比赛列表写入 SQLite 的 `codeforces_query` 表，包含查询时间和返回数据。缓存命中同样保存一次查询记录。菜单和排行榜读取不追加记录。数据随生产数据库持久保存。
 
-## Ownership and data flow
+排行榜使用每个账号最近一次资料或 Rating 查询的分数，账号忽略大小写去重，按分数降序排列；同分并列，未定级账号放在末尾。提交查询和比赛查询不改变排名。所有会话查询的公开 CF 账号共同收录，不保存查询者的 QQ 身份。分数更新遵循上游查询缓存时间，不后台轮询。
 
-```text
-QQ message
-  -> Koishi command parser
-  -> Codeforces command handler
-  -> CodeforcesProvider
-  -> renderCodeforcesProfileCard / renderCodeforcesRatingChart (when applicable)
-  -> QQ message sender
-```
+`provider.ts` 负责 API、缓存和请求间隔；`store.ts` 负责查询记录和排行榜；`render.ts`、`rank.ts` 和 `menu.ts` 负责图片。命令直接返回结果。查询成功后先保存，再渲染图片，渲染失败仍保留查询记录。失败响应保留具体操作和原始错误原因。
 
-`src/plugins/oj-tools/provider.ts` owns Codeforces API access, validation, rate limiting, and cache behavior. `src/plugins/oj-tools/render.ts` owns image artifacts. The plugin entry owns command registration and user-visible formatting. ChatLuna, ToolPolicy, context presets, and the Agent reply pipeline have no Codeforces responsibility after the cutover.
-
-## Implementation sequence
-
-1. Replace the four `chatluna.platform.registerTool` registrations in `src/plugins/oj-tools/index.ts` with the four command contracts above. Keep provider and renderer inputs typed and shared; remove the tool schemas and session-dependent tool wrappers.
-2. Send command results directly from each handler. Profile and rating commands send the stored image asset first, followed by the concise structured summary. Submissions and contests send deterministic text.
-3. Remove the four Codeforces entries from `src/plugins/tool-policy/catalog.ts` and remove the Codeforces Plugin card from the Agent catalog in the same change set.
-4. Remove the Codeforces tool instruction from `src/plugins/shared/llm/reply-output-contract.ts`.
-5. Remove Codeforces-specific image reordering from `src/plugins/reply/pipeline/resolver.ts`; direct command handlers already own send order.
-6. Replace Agent scenario tests with command contract tests. Retain provider and renderer tests unchanged where their public behavior remains valid.
-
-## Required tests
-
-- Command registration exposes exactly the four public commands and no ChatLuna tools.
-- Each command validates missing/invalid arguments without calling `CodeforcesProvider`.
-- Profile and rating commands emit image then text.
-- Submissions and contests enforce bounded limits and preserve provider errors.
-- ToolPolicy and Agent state contain no `cf_*` entries after the migration.
-- The reply semantic contract and reply pipeline contain no Codeforces-specific rules.
-
-## Verification
-
-```bash
-pnpm vitest run tests/oj-tools-plugin.test.ts tests/oj-tools-provider.test.ts tests/oj-tools-render.test.ts
-pnpm vitest run tests/tool-policy.test.ts tests/chatluna-model-guard.test.ts tests/reply-pipeline-v3.test.ts
-pnpm build
-```
-
-The migration ships atomically. There is no period where Agent tools and commands are both enabled, and no alias or compatibility handler remains after deployment.
+验证：`pnpm typecheck`、`pnpm test`、`pnpm build`。持久化测试使用真实 SQLite，覆盖关闭重开、重复查询、并列、未定级和分页；HTML 卡片还需浏览器检查。

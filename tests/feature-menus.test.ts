@@ -63,8 +63,8 @@ describe('campus feature HTML menus', () => {
     ]);
   });
 
-  it('shows the four simple Codeforces entry points', () => {
-    expect(keywords(buildCodeforcesMenuView())).toEqual(['cf 用户名', 'rating 用户名', 'sub 用户名', 'ct']);
+  it('shows the simple Codeforces entry points', () => {
+    expect(keywords(buildCodeforcesMenuView())).toEqual(['cf 用户名', 'rating 用户名', 'rank', 'sub 用户名', 'ct']);
   });
 
   it('lists every public entry point in the corresponding menu', () => {
