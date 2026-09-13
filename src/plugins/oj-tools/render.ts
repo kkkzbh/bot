@@ -442,13 +442,19 @@ function bucketBarWidth(percent: number): number {
 
 async function loadAvatar(avatarUrl: string | null): Promise<Awaited<ReturnType<typeof loadImage>> | null> {
   if (!avatarUrl) return null;
+  let response: Response;
   try {
-    const response = await fetch(avatarUrl);
-    if (!response.ok) return null;
-    const buffer = Buffer.from(await response.arrayBuffer());
+    response = await fetch(avatarUrl, { signal: AbortSignal.timeout(15_000) });
+  } catch (error) {
+    const cause = error as Error & { cause?: { code?: string } };
+    throw new Error(`Codeforces 头像下载失败：${cause.message}${cause.cause?.code ? `（${cause.cause.code}）` : ''}`, { cause: error });
+  }
+  if (!response.ok) throw new Error(`Codeforces 头像下载失败（HTTP ${response.status}）。`);
+  const buffer = Buffer.from(await response.arrayBuffer());
+  try {
     return await loadImage(buffer);
-  } catch {
-    return null;
+  } catch (error) {
+    throw new Error(`Codeforces 头像解码失败：${(error as Error).message}`, { cause: error });
   }
 }
 

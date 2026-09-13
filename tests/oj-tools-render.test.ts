@@ -1,4 +1,4 @@
-import { createCanvas } from '@napi-rs/canvas';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { __testables, renderCodeforcesProfileCard, renderCodeforcesRatingChart } from '../src/plugins/oj-tools/render.js';
 
@@ -63,9 +63,38 @@ describe('oj-tools renderer', () => {
       ],
     });
 
+    const canvas = createCanvas(600, 800);
+    const context = canvas.getContext('2d');
+    context.drawImage(await loadImage(rendered.buffer), 0, 0);
+    expect([...context.getImageData(300, 160, 1, 1).data]).toEqual([46, 91, 255, 255]);
     expect(rendered.alt).toContain('YingCir');
     expect(rendered.buffer.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
     expect(readPngSize(rendered.buffer)).toEqual({ width: 600, height: 800 });
+  });
+
+  it.each([503, 404])('reports avatar HTTP %s instead of producing a placeholder card', async status => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status })));
+    await expect(renderCodeforcesProfileCard({
+      handle: 'YingCir',
+      displayName: 'YingCir',
+      rating: 1015,
+      rank: 'newbie',
+      maxRating: 1015,
+      maxRank: 'newbie',
+      avatarUrl: 'https://example.com/avatar.png',
+      organization: null,
+      contribution: null,
+      lastOnlineAt: null,
+      registeredAt: null,
+      stars: 1,
+      solvedTotal: 21,
+      solvedBuckets: [
+        { threshold: 800, label: '800+', solvedCount: 9, solvedPercent: 42.9 },
+        { threshold: 1400, label: '1400+', solvedCount: 1, solvedPercent: 4.8 },
+        { threshold: 2000, label: '2000+', solvedCount: 0, solvedPercent: 0 },
+        { threshold: 2600, label: '2600+', solvedCount: 0, solvedPercent: 0 },
+      ],
+    })).rejects.toThrow(`头像下载失败（HTTP ${status}）`);
   });
 
   it('renders the YingCir rating chart as a 1789x838 PNG with the expected alt text', async () => {

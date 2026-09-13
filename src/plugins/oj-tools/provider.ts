@@ -159,9 +159,12 @@ function normalizeHandle(handle: string): string {
 function normalizeCodeforcesAssetUrl(url: string | undefined): string | null {
   const normalized = String(url ?? '').trim();
   if (!normalized) return null;
-  if (normalized.startsWith('http://') || normalized.startsWith('https://')) return normalized;
-  if (normalized.startsWith('//')) return `https:${normalized}`;
-  return normalized;
+  const asset = new URL(normalized, 'https://codeforces.com');
+  if (asset.hostname === 'userpic.codeforces.org') {
+    asset.hostname = 'cdn-userpic.codeforces.com';
+    asset.protocol = 'https:';
+  }
+  return asset.href;
 }
 
 function buildQuery(params: Record<string, string | number | boolean | undefined>): string {

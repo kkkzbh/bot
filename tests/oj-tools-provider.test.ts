@@ -40,6 +40,17 @@ describe('CodeforcesProvider helpers', () => {
 });
 
 describe('CodeforcesProvider', () => {
+  it.each(['https://userpic.codeforces.org', '//userpic.codeforces.org'])('uses the official image CDN for %s profile photos', async origin => {
+    const fetchImpl = vi.fn(async (url: string) => ({
+      ok: true,
+      json: async () => ({ status: 'OK', result: url.includes('/user.info')
+        ? [{ handle: 'YingCir', titlePhoto: `${origin}/5282437/title/462e9015b80742c2.jpg` }]
+        : [] }),
+    }));
+    const provider = new CodeforcesProvider({ fetchImpl: fetchImpl as never, requestIntervalMs: 1 });
+    expect((await provider.getUserProfile('YingCir')).avatarUrl).toBe('https://cdn-userpic.codeforces.com/5282437/title/462e9015b80742c2.jpg');
+  });
+
   it('parses public profile, rating, status, and contest responses', async () => {
     const fetchImpl = vi.fn(async (url: string) => {
       if (url.includes('/user.info')) {
