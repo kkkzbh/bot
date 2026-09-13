@@ -822,13 +822,19 @@ export function parseTaskCard(html: string, refererUrl = ''): ChaoxingTaskCard {
   const attachments = rawAttachments.map((raw) => {
     const attachment = objectValue(raw);
     const type = stringValue(attachment.type).toLowerCase();
+    const jobid = idValue(attachment.jobid);
+    // The read module's judgeJobFinish uses a retained jobid with no pending
+    // job flag; completed read attachments do not include isPassed.
+    const isPassed = type === 'read'
+      ? jobid !== '' && !attachment.job
+      : attachment.isPassed === true;
     return {
-      type, job: attachment.job === true, jobid: idValue(attachment.jobid),
+      type, job: attachment.job === true, jobid,
       objectId: idValue(attachment.objectId || objectValue(attachment.property).objectid),
       otherInfo: stringValue(attachment.otherInfo), startTime: stringValue(attachment.startTime), endTime: stringValue(attachment.endTime),
       refererUrl: type === 'video' && refererUrl ? new URL('/ananas/modules/video/index.html', refererUrl).href : refererUrl,
       jtoken: stringValue(attachment.jtoken), enc: stringValue(attachment.enc),
-      isPassed: attachment.isPassed === true, playTime: Math.floor(numberValue(attachment.playTime) / 1000), attDuration: numberValue(attachment.attDuration),
+      isPassed, playTime: Math.floor(numberValue(attachment.playTime) / 1000), attDuration: numberValue(attachment.attDuration),
       attDurationEnc: stringValue(attachment.attDurationEnc), videoFaceCaptureEnc: stringValue(attachment.videoFaceCaptureEnc),
       property: objectValue(attachment.property),
     } satisfies ChaoxingTaskAttachment;
