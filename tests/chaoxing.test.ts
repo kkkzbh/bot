@@ -12,7 +12,7 @@ import {
   parseTaskCardCount,
   videoProgressEnc,
 } from '../src/plugins/chaoxing/client.js';
-import { parseChaoxingCommand } from '../src/plugins/chaoxing/commands.js';
+import { requiresChaoxingSession, parseChaoxingCommand } from '../src/plugins/chaoxing/commands.js';
 import { ChaoxingDeadlineService, filterPendingTasks } from '../src/plugins/chaoxing/deadline-service.js';
 import { ChaoxingOwnerCoordinator } from '../src/plugins/chaoxing/owner-coordinator.js';
 import {
@@ -93,6 +93,34 @@ describe('chaoxing protocol parsers', () => {
   it('reads the authoritative task-card count from the chapter page', () => {
     expect(parseTaskCardCount('<input id="cardcount" value="3">')).toBe(3);
     expect(parseTaskCardCount('<script>var cardcount = "2";</script>')).toBe(2);
+    expect(parseTaskCardCount('<input id="cardcount" value="0">')).toBe(0);
+    expect(() => parseTaskCardCount('<title>学生学习页面</title>')).toThrow('任务卡数量');
+  });
+
+  it('loads task cards from the chapter content after the study shell', async () => {
+    const paths: string[] = [];
+    const client = new ChaoxingClient({fetchImpl: (async (input) => {
+      const url = new URL(String(input));
+      paths.push(url.pathname);
+      if (url.pathname === '/mycourse/studentstudy') return new Response('<title>学生学习页面</title>');
+      if (url.pathname === '/mooc-ans/mycourse/studentstudyAjax') return new Response('<input id="cardcount" value="1">');
+      if (url.pathname === '/mooc-ans/knowledge/cards') return new Response('var mArg = '+JSON.stringify({
+        defaults:{fid:'1',userid:'2',cpi:'300',knowledgeid:'400',ktoken:'token'},
+        attachments:[{type:'video',job:true,jobid:'video-task',objectId:'object',isPassed:false}],
+      })+';');
+      throw new Error('Unexpected chapter request');
+    }) as typeof fetch});
+    const course = {courseId:'100',classId:'200',cpi:'300',name:'课程',className:'',teacherName:'',schoolName:'',imageUrl:'',state:1,isRetired:0};
+    const result = await client.getChapterTasks({cookies:[]},course,{chapterId:'400',enc:'chapter-enc'});
+    expect(result.card.attachments).toMatchObject([{type:'video',jobid:'video-task',isPassed:false}]);
+    expect(paths).toEqual(['/mycourse/studentstudy','/mooc-ans/mycourse/studentstudyAjax','/mooc-ans/knowledge/cards']);
+  });
+
+  it('keeps task controls available independently of the occupied upstream session', () => {
+    for (const text of ['学习通','学习通刷课状态','学习通任务状态','学习通停止刷课','学习通停止答题']) {
+      expect(requiresChaoxingSession(parseChaoxingCommand(text)!)).toBe(false);
+    }
+    expect(requiresChaoxingSession(parseChaoxingCommand('学习通课程')!)).toBe(true);
   });
 
   it('uses the LearningPass video progress signature contract', () => {
@@ -255,7 +283,7 @@ describe('chaoxing protocol parsers', () => {
     '<template><span>请输入验证码</span></template>',
   ])('reads chapter cards with an inactive captcha template: %s', async (template) => {
     const client = new ChaoxingClient({
-      fetchImpl: vi.fn().mockResolvedValue(new Response(`<input id="cardcount" value="0">${template}`)) as typeof fetch,
+      fetchImpl: vi.fn(async () => new Response(`<input id="cardcount" value="0">${template}`)) as typeof fetch,
     });
     const course = {
       courseId: '100', classId: '200', cpi: '300', name: '软件工程', className: '', teacherName: '', schoolName: '', imageUrl: '', state: 1, isRetired: 0,

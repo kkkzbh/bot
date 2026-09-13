@@ -8,7 +8,7 @@ import { ChaoxingAnswerService, formatAnswerDraft, formatWrongAnswers } from './
 import { ChaoxingAuthService } from './auth-service.js';
 import { ChaoxingCatalogService, formatChapterList, formatCourseList } from './catalog-service.js';
 import { ChaoxingClient } from './client.js';
-import { parseChaoxingCommand, type ChaoxingCommand } from './commands.js';
+import { requiresChaoxingSession, parseChaoxingCommand, type ChaoxingCommand } from './commands.js';
 import { loadOrCreateKek, resolveKekPath } from './crypto.js';
 import { ChaoxingDeadlineService, formatTaskList } from './deadline-service.js';
 import { ChaoxingMenuService, type ChaoxingMenuPuppeteerLike } from './menu.js';
@@ -227,7 +227,10 @@ function registerCommands(ctx: Context, nativeFeatureChat: NativeFeatureChatServ
     }
     try {
       const identity = resolveOwnerIdentity(session);
-      const reply = await services.coordinator.run(identity.ownerKey, () => executeCommand(command, identity, services));
+      const operation = () => executeCommand(command, identity, services);
+      const reply = requiresChaoxingSession(command)
+        ? await services.coordinator.run(identity.ownerKey, operation)
+        : await operation();
       await sendReply(nativeFeatureChat, session, command, text, reply, true);
     } catch (error) {
       const message = toUserMessage(error);

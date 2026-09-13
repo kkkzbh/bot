@@ -347,7 +347,15 @@ export class ChaoxingClient {
     if (/章节未开放/u.test(studyPage.text)) {
       return { card: { defaults: emptyTaskDefaults(), attachments: [], notOpen: true, faceRequired: false }, cookieJar: jar.serialize() };
     }
-    const cardCount = parseTaskCardCount(studyPage.text);
+    const chapterUrl = new URL('/mooc-ans/mycourse/studentstudyAjax', MOOC1_ORIGIN);
+    for (const [key, value] of Object.entries({ courseId: course.courseId, clazzid: course.classId,
+      chapterId: chapter.chapterId, cpi: course.cpi, verificationcode: '', mooc2: '1' })) chapterUrl.searchParams.set(key, value);
+    const chapterPage = await this.request(chapterUrl.href, { jar, headers: { referer: studyPage.url } });
+    assertAuthenticatedPage(chapterPage, 'chapter_content');
+    if (/章节未开放/u.test(chapterPage.text)) {
+      return { card: { defaults: emptyTaskDefaults(), attachments: [], notOpen: true, faceRequired: false }, cookieJar: jar.serialize() };
+    }
+    const cardCount = parseTaskCardCount(chapterPage.text);
     if (cardCount === 0) {
       return { card: { defaults: emptyTaskDefaults(), attachments: [], notOpen: false, faceRequired: false }, cookieJar: jar.serialize() };
     }
@@ -833,7 +841,7 @@ export function parseTaskCardCount(html: string): number {
     || html.match(/\bcardcount\s*=\s*["']?(\d+)/u)?.[1]
     || '';
   const count = Number(raw);
-  if (!Number.isInteger(count) || count < 0 || count > 200) {
+  if (!/^\d+$/u.test(raw) || !Number.isInteger(count) || count < 0 || count > 200) {
     throw new ChaoxingProtocolError('task_card_count_missing', '章节页面缺少有效的任务卡数量。', excerpt(html));
   }
   return count;

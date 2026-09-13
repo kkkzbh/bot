@@ -48,3 +48,9 @@ export function parseChaoxingCommand(text: string): ChaoxingCommand | null {
   if (answer?.[1]) return { kind: 'answer_start', courseQuery: answer[1].trim() };
   return null;
 }
+
+// Local controls operate on persisted task state and must remain available while
+// an upstream session is occupied by a long-running study operation.
+export function requiresChaoxingSession(command: ChaoxingCommand): boolean {
+  return !['menu', 'confirm_help', 'status', 'job_status', 'study_status', 'study_stop', 'answer_stop', 'sign_stop', 'wrong_answers'].includes(command.kind);
+}
