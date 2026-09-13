@@ -14,9 +14,7 @@ deployment_transaction_initialize() {
   DEPLOYMENT_TRANSACTION_STATE_FILE=""
   DEPLOYMENT_TRANSACTION_ID=""
   DEPLOYMENT_TRANSACTION_BACKUP_DIR=""
-  DEPLOYMENT_TRANSACTION_PREFLIGHT_REPORT=""
   DEPLOYMENT_TRANSACTION_VERIFY_SCOPE="full"
-  DEPLOYMENT_TRANSACTION_PURPOSE="ordinary"
   DEPLOYMENT_TRANSACTION_ACTIVATION_MODE="start"
   DEPLOYMENT_TRANSACTION_SNAPSHOT_COMPLETE=0
   DEPLOYMENT_TRANSACTION_APP_SWAPPED=0
@@ -36,22 +34,15 @@ deployment_transaction_configure() {
   local state_file="$1"
   local transaction_id="$2"
   local backup_dir="$3"
-  local preflight_report="$4"
-  local verify_scope="$5"
-  local purpose="$6"
-  local activation_mode="$7"
+  local verify_scope="$4"
+  local activation_mode="$5"
 
   deployment_transaction_assert_field "state file" "${state_file}"
   deployment_transaction_assert_field "id" "${transaction_id}"
   deployment_transaction_assert_field "backup directory" "${backup_dir}"
-  deployment_transaction_assert_field "preflight report" "${preflight_report:-none}"
   case "${verify_scope}" in
     koishi|full) ;;
     *) echo "[installer] invalid deployment transaction verify scope: ${verify_scope}" >&2; return 1 ;;
-  esac
-  case "${purpose}" in
-    ordinary|memory-v3) ;;
-    *) echo "[installer] invalid deployment transaction purpose: ${purpose}" >&2; return 1 ;;
   esac
   case "${activation_mode}" in
     start|keep-stopped) ;;
@@ -61,9 +52,7 @@ deployment_transaction_configure() {
   DEPLOYMENT_TRANSACTION_STATE_FILE="${state_file}"
   DEPLOYMENT_TRANSACTION_ID="${transaction_id}"
   DEPLOYMENT_TRANSACTION_BACKUP_DIR="${backup_dir}"
-  DEPLOYMENT_TRANSACTION_PREFLIGHT_REPORT="${preflight_report}"
   DEPLOYMENT_TRANSACTION_VERIFY_SCOPE="${verify_scope}"
-  DEPLOYMENT_TRANSACTION_PURPOSE="${purpose}"
   DEPLOYMENT_TRANSACTION_ACTIVATION_MODE="${activation_mode}"
   DEPLOYMENT_TRANSACTION_CONFIGURED=1
 }
@@ -80,13 +69,11 @@ deployment_transaction_persist() {
   state_tmp="$(mktemp "${state_file}.tmp.XXXXXX")" || return 1
   chmod 600 "${state_tmp}" || return 1
   {
-    printf 'schemaVersion\t1\n'
+    printf 'schemaVersion\t2\n'
     printf 'transactionId\t%s\n' "${DEPLOYMENT_TRANSACTION_ID}"
     printf 'phase\t%s\n' "${DEPLOYMENT_TRANSACTION_PHASE}"
     printf 'backupDir\t%s\n' "${DEPLOYMENT_TRANSACTION_BACKUP_DIR}"
-    printf 'preflightReport\t%s\n' "${DEPLOYMENT_TRANSACTION_PREFLIGHT_REPORT}"
     printf 'verifyScope\t%s\n' "${DEPLOYMENT_TRANSACTION_VERIFY_SCOPE}"
-    printf 'purpose\t%s\n' "${DEPLOYMENT_TRANSACTION_PURPOSE}"
     printf 'activationMode\t%s\n' "${DEPLOYMENT_TRANSACTION_ACTIVATION_MODE}"
     printf 'snapshotComplete\t%s\n' "${DEPLOYMENT_TRANSACTION_SNAPSHOT_COMPLETE}"
     printf 'appSwapped\t%s\n' "${DEPLOYMENT_TRANSACTION_APP_SWAPPED}"
@@ -111,9 +98,7 @@ deployment_transaction_load_existing() {
   local transaction_id=""
   local phase=""
   local backup_dir=""
-  local preflight_report=""
   local verify_scope=""
-  local purpose=""
   local activation_mode=""
   local snapshot_complete=""
   local app_swapped=""
@@ -131,9 +116,7 @@ deployment_transaction_load_existing() {
       transactionId) transaction_id="${value}" ;;
       phase) phase="${value}" ;;
       backupDir) backup_dir="${value}" ;;
-      preflightReport) preflight_report="${value}" ;;
       verifyScope) verify_scope="${value}" ;;
-      purpose) purpose="${value}" ;;
       activationMode) activation_mode="${value}" ;;
       snapshotComplete) snapshot_complete="${value}" ;;
       appSwapped) app_swapped="${value}" ;;
@@ -142,7 +125,7 @@ deployment_transaction_load_existing() {
     esac
   done < "${state_file}"
 
-  if [[ "${schema_version}" != "1" ]]; then
+  if [[ "${schema_version}" != "2" ]]; then
     echo "[installer] unsupported deployment transaction schema: ${schema_version:-missing}" >&2
     return 2
   fi
@@ -159,9 +142,7 @@ deployment_transaction_load_existing() {
     "${state_file}" \
     "${transaction_id}" \
     "${backup_dir}" \
-    "${preflight_report}" \
     "${verify_scope}" \
-    "${purpose}" \
     "${activation_mode}"
   DEPLOYMENT_TRANSACTION_PHASE="${phase}"
   DEPLOYMENT_TRANSACTION_SNAPSHOT_COMPLETE="${snapshot_complete}"

@@ -32,9 +32,7 @@ export interface ModelPageConfigurationLoadResult {
 
 export const MODEL_SETTING_WORKLOAD_ORDER = [
   'main.chat',
-  'memory.extract',
   'naturalTrigger.decision',
-  'affinity.analysis',
   'agent.subagent.default',
   'sticker.index',
   'groupSummary.generate',

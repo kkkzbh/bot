@@ -23,7 +23,7 @@ Usage:
 Description:
   Recover and remove one explicitly owned temporary group probe. The journal,
   controlled temporary IDs, conversation marker, and active binding must agree
-  before any persisted chat or memory state is changed.
+  before any persisted chat state is changed.
 EOF
 }
 
@@ -252,99 +252,6 @@ if table_exists chathub_user; then
   fi
 fi
 
-memory_schema="$(sqlite3 "$db_path" "select group_concat(name, ',') from (select name from sqlite_schema where type='table' and name like 'memory_v3_%' and name != 'memory_v3_meta' order by name);" | tr -d '\n')"
-memory_cleanup_sql=""
-case "$memory_schema" in
-  "") ;;
-  "memory_v3_context,memory_v3_principal")
-    memory_cleanup_sql="
-delete from memory_v3_principal where userKey=$(sql_quote "onebot:user:${fake_user_id}") and platform='onebot' and userId=$(sql_quote "$fake_user_id");
-delete from memory_v3_context where platform='onebot' and channelType='group' and groupId=$(sql_quote "$group_id");"
-    ;;
-  "memory_v3_audit,memory_v3_context,memory_v3_cursor,memory_v3_event,memory_v3_evidence,memory_v3_head,memory_v3_lexical_document,memory_v3_lexical_term,memory_v3_payload,memory_v3_principal,memory_v3_suppression,memory_v3_work")
-    memory_cleanup_sql="
-create temp table probe_memory_context_keys as
-select contextKey from memory_v3_context where platform='onebot' and channelType='group' and groupId=$(sql_quote "$group_id");
-create temp table probe_memory_candidate_stream_ids as
-select distinct streamId from memory_v3_event
-where actorKey=$(sql_quote "onebot:user:${fake_user_id}")
-  and sourceContextKey in (select contextKey from probe_memory_context_keys);
-create temp table probe_memory_stream_ids as
-select candidate.streamId from probe_memory_candidate_stream_ids candidate
-where not exists (
-  select 1 from memory_v3_event event
-  where event.streamId=candidate.streamId
-    and (
-      event.actorKey is null
-      or event.actorKey!=$(sql_quote "onebot:user:${fake_user_id}")
-      or event.sourceContextKey is null
-      or event.sourceContextKey not in (select contextKey from probe_memory_context_keys)
-    )
-)
-and not exists (
-  select 1 from memory_v3_event event
-  join memory_v3_evidence evidence on evidence.eventId=event.eventId
-  where event.streamId=candidate.streamId
-    and (evidence.contextKey is null or evidence.contextKey not in (select contextKey from probe_memory_context_keys))
-)
-and not exists (
-  select 1 from memory_v3_head head
-  where head.streamId=candidate.streamId
-    and (
-      head.sourceContextKey is null
-      or head.sourceContextKey not in (select contextKey from probe_memory_context_keys)
-    )
-);
-create temp table probe_memory_ownership_guard (ambiguousCount integer check (ambiguousCount=0));
-insert into probe_memory_ownership_guard
-select count(*) from probe_memory_candidate_stream_ids
-where streamId not in (select streamId from probe_memory_stream_ids);
-create temp table probe_memory_event_ids as
-select eventId from memory_v3_event where streamId in (select streamId from probe_memory_stream_ids);
-create temp table probe_memory_payload_ids as
-select payloadId from memory_v3_payload where eventId in (select eventId from probe_memory_event_ids)
-union
-select payloadId from memory_v3_head where streamId in (select streamId from probe_memory_stream_ids) and payloadId is not null
-union
-select excerptPayloadId from memory_v3_evidence where eventId in (select eventId from probe_memory_event_ids) and excerptPayloadId is not null;
-delete from memory_v3_lexical_term where streamId in (select streamId from probe_memory_stream_ids);
-delete from memory_v3_lexical_document where streamId in (select streamId from probe_memory_stream_ids) or eventId in (select eventId from probe_memory_event_ids);
-delete from memory_v3_evidence where eventId in (select eventId from probe_memory_event_ids) and contextKey in (select contextKey from probe_memory_context_keys);
-delete from memory_v3_payload where payloadId in (select payloadId from probe_memory_payload_ids) or eventId in (select eventId from probe_memory_event_ids);
-delete from memory_v3_head where streamId in (select streamId from probe_memory_stream_ids);
-delete from memory_v3_event where eventId in (select eventId from probe_memory_event_ids) or streamId in (select streamId from probe_memory_stream_ids);
-delete from memory_v3_work where subjectKey=$(sql_quote "onebot:user:${fake_user_id}") and contextKey in (select contextKey from probe_memory_context_keys);
-delete from memory_v3_cursor where subjectKey=$(sql_quote "onebot:user:${fake_user_id}") and contextKey in (select contextKey from probe_memory_context_keys);
-delete from memory_v3_suppression where subjectKey=$(sql_quote "onebot:user:${fake_user_id}") and contextKey in (select contextKey from probe_memory_context_keys);
-delete from memory_v3_audit where subjectKey=$(sql_quote "onebot:user:${fake_user_id}") and contextKey in (select contextKey from probe_memory_context_keys);
-delete from memory_v3_principal where userKey=$(sql_quote "onebot:user:${fake_user_id}") and platform='onebot' and userId=$(sql_quote "$fake_user_id")
-  and not exists (select 1 from memory_v3_event where subjectKey=$(sql_quote "onebot:user:${fake_user_id}"))
-  and not exists (select 1 from memory_v3_event where actorKey=$(sql_quote "onebot:user:${fake_user_id}"))
-  and not exists (select 1 from memory_v3_head where subjectKey=$(sql_quote "onebot:user:${fake_user_id}"))
-  and not exists (select 1 from memory_v3_work where subjectKey=$(sql_quote "onebot:user:${fake_user_id}"))
-  and not exists (select 1 from memory_v3_cursor where subjectKey=$(sql_quote "onebot:user:${fake_user_id}"))
-  and not exists (select 1 from memory_v3_suppression where subjectKey=$(sql_quote "onebot:user:${fake_user_id}"))
-  and not exists (select 1 from memory_v3_audit where subjectKey=$(sql_quote "onebot:user:${fake_user_id}"));
-delete from memory_v3_context where contextKey in (select contextKey from probe_memory_context_keys)
-  and not exists (select 1 from memory_v3_event where sourceContextKey=memory_v3_context.contextKey)
-  and not exists (select 1 from memory_v3_evidence where contextKey=memory_v3_context.contextKey)
-  and not exists (select 1 from memory_v3_head where sourceContextKey=memory_v3_context.contextKey)
-  and not exists (select 1 from memory_v3_work where contextKey=memory_v3_context.contextKey)
-  and not exists (select 1 from memory_v3_cursor where contextKey=memory_v3_context.contextKey)
-  and not exists (select 1 from memory_v3_suppression where contextKey=memory_v3_context.contextKey)
-  and not exists (select 1 from memory_v3_audit where contextKey=memory_v3_context.contextKey);
-drop table probe_memory_payload_ids;
-drop table probe_memory_event_ids;
-drop table probe_memory_stream_ids;
-drop table probe_memory_candidate_stream_ids;
-drop table probe_memory_ownership_guard;
-drop table probe_memory_context_keys;"
-    ;;
-  *)
-    echo "[error] unsupported probe memory schema: ${memory_schema}" >&2
-    exit 2
-    ;;
-esac
 
 ownership_guard_sql="create temp table probe_cleanup_ownership_guard (owned integer check (owned=1));"
 binding_cleanup_sql=""
@@ -428,7 +335,6 @@ sqlite3 "$db_path" <<SQL
 .bail on
 begin immediate;
 ${chat_cleanup_sql}
-${memory_cleanup_sql}
 commit;
 SQL
 

@@ -217,8 +217,6 @@ export type ModelDefinition = z.infer<typeof modelDefinitionSchema>;
 
 export const FIXED_MODEL_WORKLOADS = [
   'main.chat',
-  'memory.extract',
-  'affinity.analysis',
   'naturalTrigger.decision',
   'agent.subagent.default',
   'sticker.index',
@@ -276,8 +274,6 @@ export type ModelBinding = z.infer<typeof modelBindingSchema>;
 
 export const WORKLOAD_ALLOWED_MODES = {
   'main.chat': ['dedicated'],
-  'memory.extract': ['inheritMain', 'dedicated', 'disabled'],
-  'affinity.analysis': ['inheritMain', 'dedicated'],
   'naturalTrigger.decision': ['dedicated', 'disabled'],
   'agent.subagent.default': ['inheritInvocation', 'dedicated'],
   'sticker.index': ['dedicated', 'disabled'],
@@ -294,8 +290,6 @@ const REQUIRED_CAPABILITIES: Record<
   readonly (keyof ModelCapabilities)[]
 > = {
   'main.chat': ['tools', 'structuredOutput'],
-  'memory.extract': ['structuredOutput'],
-  'affinity.analysis': ['structuredOutput'],
   'naturalTrigger.decision': ['structuredOutput'],
   'agent.subagent.default': ['tools'],
   'agent.subagent.override': ['tools'],
@@ -312,8 +306,6 @@ export function requiredCapabilitiesForWorkload(
 }
 
 const NATIVE_SCHEMA_WORKLOADS = new Set<ModelWorkload>([
-  'memory.extract',
-  'affinity.analysis',
   'naturalTrigger.decision',
   'sticker.index',
   'groupSummary.generate',
@@ -500,13 +492,6 @@ export const modelConfigDraftSchema = z.object({
 });
 export type ModelConfigDraft = z.infer<typeof modelConfigDraftSchema>;
 
-export const modelConfigMigrationSchema = z.object({
-  completedAt: z.string().datetime(),
-  sourceVersion: z.string().trim().min(1).max(120),
-  reportHash: z.string().regex(/^[a-f0-9]{64}$/),
-}).strict();
-export type ModelConfigMigration = z.infer<typeof modelConfigMigrationSchema>;
-
 export const encryptedModelSecretSchema = z.object({
   secretRef: secretReferenceSchema,
   connectionId: connectionIdSchema,
@@ -520,7 +505,6 @@ export const modelConfigDocumentSchema = z.object({
   savedRevision: z.number().int().positive(),
   appliedRevision: z.number().int().nonnegative(),
   updatedAt: z.string().datetime(),
-  migration: modelConfigMigrationSchema.nullable(),
   connections: z.array(connectionDefinitionSchema),
   models: z.array(modelDefinitionSchema),
   bindings: z.array(modelBindingSchema),
@@ -626,7 +610,6 @@ export const modelConfigAggregateSchema = z.object({
   pending: z.boolean(),
   pendingReason: z.literal('saved_revision_not_applied').nullable(),
   updatedAt: z.string().datetime(),
-  migration: modelConfigMigrationSchema.nullable(),
   connections: z.array(redactedConnectionSchema),
   models: z.array(modelDefinitionSchema),
   bindings: z.array(modelBindingSchema),

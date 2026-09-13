@@ -5,7 +5,6 @@ import {
   BookOpen,
   Brain,
   CheckCircle2,
-  Heart,
   MessageCircle,
   Paperclip,
   Server,
@@ -49,7 +48,7 @@ interface DocumentPreview {
 interface RuntimeSection extends ReadableItem {
   entries: Array<{ key: string; value: string }>;
   lines: string[];
-  view: 'skills' | 'rules' | 'metadata' | 'state' | 'attachment' | 'capabilities' | 'text';
+  view: 'skills' | 'rules' | 'metadata' | 'attachment' | 'capabilities' | 'text';
   skills: Array<{ name: string; description: string }>;
 }
 
@@ -93,7 +92,6 @@ const outboundLabels: Record<string, string> = {
 const runtimeTitleLabels: Record<string, string> = {
   'Context Interpretation Protocol': '上下文解释协议',
   'User Turn Metadata': '本轮用户信息',
-  'Sakiko Relationship State': '关系状态',
   'Recent Attachments': '最近附件',
   'QQ Native Feature Capabilities': 'QQ 能力',
 };
@@ -124,7 +122,6 @@ function runtimeIcon(view: RuntimeSection['view']): Component {
   if (view === 'skills') return Sparkles;
   if (view === 'rules') return ShieldCheck;
   if (view === 'metadata') return User;
-  if (view === 'state') return Heart;
   if (view === 'attachment') return Paperclip;
   if (view === 'capabilities') return MessageCircle;
   return BookOpen;
@@ -395,13 +392,11 @@ function runtimeSection(item: ReadableItem, index: number): RuntimeSection {
       ? 'rules'
       : item.title === '本轮用户信息'
         ? 'metadata'
-        : item.title === '关系状态'
-          ? 'state'
-          : item.title === '最近附件'
-            ? 'attachment'
-            : item.title === 'QQ 能力'
-              ? 'capabilities'
-              : 'text';
+        : item.title === '最近附件'
+          ? 'attachment'
+          : item.title === 'QQ 能力'
+            ? 'capabilities'
+            : 'text';
   const skills = view === 'skills'
     ? lines.map((line) => {
         const separator = line.indexOf('：');

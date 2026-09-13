@@ -124,7 +124,6 @@ function createHarness(options: { chatChainAvailableInitially?: boolean } = {}) 
         source: 'default' as const,
         updatedAt: null,
         config: {
-          relationshipState: true,
           attachmentReferences: true,
           nativeCapabilities: true,
         },
@@ -236,7 +235,6 @@ describe('chatluna model guard runtime shape', () => {
       {
         turnId: 'qqreply:run-1',
         selection: {
-          relationshipState: true,
           attachmentReferences: true,
           nativeCapabilities: true,
         },

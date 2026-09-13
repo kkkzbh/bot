@@ -38,7 +38,7 @@ describe('agent progress narrator', () => {
     expect(['我搜一下。', '等我查一下。', '我去翻翻看。']).toContain(sent[0]);
   });
 
-  it('retries a memory opening when the first delivery has no receipt', async () => {
+  it('retries a reading opening when the first delivery has no receipt', async () => {
     const sent: string[] = [];
     let attempts = 0;
     const run = new AgentProgressRun({
@@ -53,11 +53,11 @@ describe('agent progress narrator', () => {
     });
 
     await run.onAgentEvent({ type: 'tool-call', actions: [action('web_search')] });
-    await run.onAgentEvent({ type: 'tool-call', actions: [action('memory_search')] });
+    await run.onAgentEvent({ type: 'tool-call', actions: [action('file_read')] });
     await run.onAgentEvent({ type: 'done' });
 
     expect(sent).toHaveLength(2);
-    expect(['让我想想。', '我翻一下之前的记录。', '等等，我回忆一下。']).toContain(sent[1]);
+    expect(['我先看看这个。', '等我读一下。', '我看一眼里面写了什么。']).toContain(sent[1]);
   });
 
   it('keeps the internal final reply submission silent', async () => {
@@ -137,7 +137,7 @@ describe('agent progress narrator', () => {
     now = 4_500;
     await run.onAgentEvent({ type: 'round-decision', canContinue: true });
     expect(sent).toHaveLength(2);
-    expect(['我再翻一下记录。', '我接着理一下。']).toContain(sent[1]);
+    expect(['我接着弄。', '我再理一下。']).toContain(sent[1]);
 
     await run.onAgentEvent({ type: 'tool-call', actions: [action('history_lookup')] });
     expect(sent).toHaveLength(2);

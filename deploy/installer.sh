@@ -22,10 +22,8 @@ STAGING_DIR="${BASE_DIR}/.staging"
 WORK_DIR="${STAGING_DIR}/work"
 ENV_SERVER="${SHARED_DIR}/.env.server"
 ENV_RUNTIME="${SHARED_DIR}/.env.runtime"
-MODEL_CONFIG_MAPPING_FILE="${SHARED_DIR}/model-config-mapping.json"
 AGENT_DATA_ROOT="${DATA_DIR}/chatluna"
 PERSISTENT_AGENT_DIR="${AGENT_DATA_ROOT}/agents"
-LEGACY_APP_AGENT_DIR="${APP_DIR}/data/chatluna/agent"
 CLOUDFLARED_HBU_JW_TOKEN_FILE="${QQBOT_CLOUDFLARED_HBU_JW_TOKEN_FILE:-/etc/cloudflared/qqbot-hbu-jw.token}"
 CLOUDFLARED_GENSHIN_TOKEN_FILE="${QQBOT_CLOUDFLARED_GENSHIN_TOKEN_FILE:-/etc/cloudflared/qqbot-genshin.token}"
 HBU_WEBVPN_BROKER_CREDENTIAL="${QQBOT_HBU_WEBVPN_BROKER_CREDENTIAL:-/etc/credstore.encrypted/hbu-webvpn-broker.cred}"
@@ -129,23 +127,18 @@ restore_offline_transaction() {
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "persistent-agents" "${PERSISTENT_AGENT_DIR}" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "persistent-skills" "${AGENT_DATA_ROOT}/skills" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "persistent-computer" "${AGENT_DATA_ROOT}/computer" || restore_failed=1
-      deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "legacy-app-agent" "${LEGACY_APP_AGENT_DIR}" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "archives" "${DATA_DIR}/chatluna/archive" || restore_failed=1
-      deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "legacy-presets" "${DATA_DIR}/chathub/presets" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "context-presets" "${DATA_DIR}/chathub/context-presets" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "role-presets" "${DATA_DIR}/chathub/role-presets" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-config" "${DATA_DIR}/model-config.json" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "natural-trigger-config" "${DATA_DIR}/natural-trigger.json" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-kek" "${SHARED_DIR}/model-config.kek" || restore_failed=1
-      deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-map" "${MODEL_CONFIG_MAPPING_FILE}" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-pmhq-container" "${QUADLET_DIR}/qqbot-pmhq.container" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-llbot" "${SYSTEMD_DIR}/qqbot-llbot.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-koishi" "${SYSTEMD_DIR}/qqbot-koishi.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-hbu-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-hbu-jw.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-genshin-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-genshin.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-target" "${SYSTEMD_DIR}/qqbot.target" || restore_failed=1
-      deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "legacy-pmhq-unit" "${SYSTEMD_DIR}/qqbot-pmhq.service" || restore_failed=1
-      deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "legacy-podman-dropin" "${SYSTEMD_DIR}/podman-restart.service.d/qqbot-no-global-stop.conf" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "journald-retention" "${JOURNALD_RETENTION_FILE}" || restore_failed=1
     fi
 
@@ -522,11 +515,6 @@ reset_new_deployment_transaction() {
 }
 
 run_runtime_gates() {
-  if [[ "${DEPLOYMENT_TRANSACTION_PURPOSE}" == "memory-v3" && ! -s "${DEPLOYMENT_TRANSACTION_PREFLIGHT_REPORT}" ]]; then
-    echo "[installer] persisted Memory V3 preflight report is missing: ${DEPLOYMENT_TRANSACTION_PREFLIGHT_REPORT}" >&2
-    return 1
-  fi
-
   verify_deployment_boot_inhibited
   systemctl daemon-reload
   systemctl restart qqbot.target
@@ -548,13 +536,6 @@ resume_or_recover_deployment_transaction() {
     "${BASE_DIR}/backup/deploy-"*) ;;
     *) echo "[installer] persisted deployment backup is outside the managed backup root" >&2; return 2 ;;
   esac
-  if [[
-    "${DEPLOYMENT_TRANSACTION_PURPOSE}" == "memory-v3"
-    && "${DEPLOYMENT_TRANSACTION_PREFLIGHT_REPORT}" != "${DEPLOYMENT_TRANSACTION_BACKUP_DIR}/memory-v3-preflight.json"
-  ]]; then
-    echo "[installer] persisted Memory V3 report path is outside its transaction backup" >&2
-    return 2
-  fi
   adopt_loaded_deployment_transaction
   inhibit_deployment_boot
   verify_deployment_boot_inhibited
@@ -629,20 +610,6 @@ ensure_server_env_defaults() {
     remove_env_key "${file}" "CHATLUNA_PRESET_DIRS"
     remove_env_key "${file}" "CHATLUNA_BUNDLED_PRESET_DIR"
     remove_env_key "${file}" "CHATLUNA_RUNTIME_PRESET_DIR"
-    remove_env_key "${file}" "MEMORY_EXTRACT_BASE_URL"
-    remove_env_key "${file}" "MEMORY_EXTRACT_API_KEY"
-    remove_env_key "${file}" "MEMORY_EXTRACT_MODEL"
-    remove_env_key "${file}" "MEMORY_EXTRACT_TIMEOUT_MS"
-    remove_env_key "${file}" "MEMORY_EXTRACT_REQUEST_MODE"
-    remove_env_key "${file}" "MEMORY_EXTRACT_STRUCTURED_OUTPUT_PROTOCOL"
-    remove_env_key "${file}" "MEMORY_EXTRACT_SUPPORTS_JSON_MODE"
-    remove_env_key "${file}" "MEMORY_EMBED_BASE_URL"
-    remove_env_key "${file}" "MEMORY_EMBED_API_KEY"
-    remove_env_key "${file}" "MEMORY_EMBED_MODEL"
-    remove_env_key "${file}" "MEMORY_EMBED_TIMEOUT_MS"
-    remove_env_key "${file}" "MEMORY_EMBED_BATCH_SIZE"
-    remove_env_key "${file}" "MEMORY_QUERY_TOPK"
-    remove_env_key "${file}" "MEMORY_PROMPT_BUDGET_TOKENS"
   done
   chown root:qqbot "${ENV_SERVER}"
   chmod 640 "${ENV_SERVER}"
@@ -680,15 +647,6 @@ require_bundle_entry "build-manifest.json"
 require_bundle_entry "qqbot/package.json"
 require_bundle_entry "qqbot/koishi.yml"
 require_bundle_entry "qqbot/dist"
-require_bundle_entry "qqbot/dist/tools/context-preset-cutover.mjs"
-require_bundle_entry "qqbot/dist/tools/context-preset-sqlite.py"
-require_bundle_entry "qqbot/dist/tools/model-config-v3-cutover.mjs"
-require_bundle_entry "qqbot/dist/tools/model-config-v4-cutover.mjs"
-require_bundle_entry "qqbot/dist/tools/model-auth-connection-cutover.mjs"
-require_bundle_entry "qqbot/dist/tools/natural-trigger-cutover.mjs"
-require_bundle_entry "qqbot/dist/tools/memory-v3-cutover.mjs"
-require_bundle_entry "qqbot/dist/tools/memory-evaluation.mjs"
-require_bundle_entry "qqbot/dist/tools/memory-evaluation-adapter.mjs"
 require_bundle_entry "qqbot/data/chathub/context-presets"
 require_bundle_entry "qqbot/data/chathub/role-presets"
 require_bundle_catalog "qqbot/data/chathub/context-presets"
@@ -697,9 +655,7 @@ require_bundle_entry "qqbot/deploy/deployment-transaction.sh"
 require_bundle_entry "qqbot/deploy/render-systemd.mjs"
 require_bundle_entry "qqbot/deploy/install-service-control.sh"
 require_bundle_entry "qqbot/scripts/stop-agent-workspace-containers.sh"
-require_bundle_entry "qqbot/scripts/verify-memory-v3-readiness.mjs"
 require_bundle_entry "qqbot/scripts/wait-pmhq-login-network.sh"
-require_bundle_entry "qqbot/scripts/migrate-agent-workspace-podman.mjs"
 require_bundle_entry "qqbot/docker/agent-workspace/Dockerfile"
 require_bundle_entry "chatluna/packages/core/package.json"
 
@@ -924,30 +880,6 @@ CHATLUNA_ROOT_DIR="${STAGE_CHATLUNA}" bash "${STAGE_QQBOT}/scripts/ensure-chatlu
   node ./scripts/verify-runtime-artifacts.mjs --config koishi.yml
 )
 
-CONTEXT_PRESET_CUTOVER_REQUIRED=0
-CONTEXT_PRESET_BACKUP_DIR=""
-if [[ -d "${APP_DIR}/data/chathub/presets" ]]; then
-  if [[ ! -d "${DATA_DIR}/chathub/presets" ]]; then
-    echo "[installer] legacy bundled presets exist without the legacy runtime directory" >&2
-    exit 2
-  fi
-  CONTEXT_PRESET_CUTOVER_REQUIRED=1
-  CONTEXT_PRESET_BACKUP_DIR="${BASE_DIR}/backup/context-presets-$(date -u +%Y%m%dT%H%M%SZ)"
-  node "${STAGE_QQBOT}/dist/tools/context-preset-cutover.mjs" preflight \
-    --database "${DATA_DIR}/koishi.db" \
-    --legacy-bundled-dir "${APP_DIR}/data/chathub/presets" \
-    --legacy-runtime-dir "${DATA_DIR}/chathub/presets" \
-    --bundled-role-dir "${STAGE_QQBOT}/data/chathub/role-presets" \
-    --bundled-context-dir "${STAGE_QQBOT}/data/chathub/context-presets" \
-    --runtime-role-dir "${DATA_DIR}/chathub/role-presets" \
-    --runtime-context-dir "${DATA_DIR}/chathub/context-presets" \
-    --report "${STAGING_DIR}/context-preset-preflight.json"
-fi
-
-MODEL_CONFIG_V3_CUTOVER_REQUIRED=0
-MODEL_CONFIG_V3_REPORT="${TRANSACTION_BACKUP_DIR}/model-config-v3-preflight.json"
-MODEL_CONFIG_V4_CUTOVER_REQUIRED=0
-MODEL_CONFIG_V4_REPORT="${TRANSACTION_BACKUP_DIR}/model-config-v4-preflight.json"
 if [[ -f "${DATA_DIR}/model-config.json" && -f "${SHARED_DIR}/model-config.kek" ]]; then
   MODEL_CONFIG_SCHEMA_VERSION="$(
     node -e '
@@ -957,17 +889,7 @@ if [[ -f "${DATA_DIR}/model-config.json" && -f "${SHARED_DIR}/model-config.kek" 
       process.stdout.write(String(value.schemaVersion));
     ' "${DATA_DIR}/model-config.json"
   )"
-  if [[ "${MODEL_CONFIG_SCHEMA_VERSION}" == "2" ]]; then
-    MODEL_CONFIG_V3_CUTOVER_REQUIRED=1
-    node "${STAGE_QQBOT}/dist/tools/model-config-v3-cutover.mjs" preflight \
-      --config "${DATA_DIR}/model-config.json" \
-      --report "${MODEL_CONFIG_V3_REPORT}"
-  elif [[ "${MODEL_CONFIG_SCHEMA_VERSION}" == "3" ]]; then
-    MODEL_CONFIG_V4_CUTOVER_REQUIRED=1
-    node "${STAGE_QQBOT}/dist/tools/model-config-v4-cutover.mjs" preflight \
-      --config "${DATA_DIR}/model-config.json" \
-      --report "${MODEL_CONFIG_V4_REPORT}"
-  elif [[ "${MODEL_CONFIG_SCHEMA_VERSION}" == "4" ]]; then
+  if [[ "${MODEL_CONFIG_SCHEMA_VERSION}" == "4" ]]; then
     node -e '
       const { pathToFileURL } = require("node:url");
       const fs = require("node:fs");
@@ -987,63 +909,16 @@ elif [[ -e "${DATA_DIR}/model-config.json" || -e "${SHARED_DIR}/model-config.kek
   echo "[installer] canonical model config and KEK must either both exist or both be absent" >&2
   exit 2
 else
-  echo "[installer] Model Config V2, V3, or V4 and its KEK are required" >&2
+  echo "[installer] Model Config V4 and its KEK are required" >&2
   exit 2
 fi
 
-NATURAL_TRIGGER_CUTOVER_REPORT="${TRANSACTION_BACKUP_DIR}/natural-trigger-preflight.json"
-node "${STAGE_QQBOT}/dist/tools/natural-trigger-cutover.mjs" preflight \
-  --env "${ENV_SERVER}" \
-  --override-env "${ENV_RUNTIME}" \
-  --database "${DATA_DIR}/koishi.db" \
-  --config "${DATA_DIR}/natural-trigger.json" \
-  --report "${NATURAL_TRIGGER_CUTOVER_REPORT}"
-
-MEMORY_V3_CUTOVER_REQUIRED=0
-MEMORY_V3_INITIALIZE_REQUIRED=0
-MEMORY_V3_PREFLIGHT_REPORT="${TRANSACTION_BACKUP_DIR}/memory-v3-preflight.json"
-if [[ -f "${DATA_DIR}/koishi.db" ]]; then
-  MEMORY_SCHEMA_STATE="$(
-    node -e '
-      const { DatabaseSync } = require("node:sqlite");
-      const db = new DatabaseSync(process.argv[1], { readOnly: true });
-      const rows = db.prepare(
-        "SELECT name FROM sqlite_master WHERE type = '\''table'\'' AND name LIKE '\''memory\\_%'\'' ESCAPE '\''\\'\''"
-      ).all();
-      db.close();
-      const names = rows.map((row) => row.name);
-      const hasV2 = names.some((name) => name.startsWith("memory_v2_"));
-      const hasV3 = names.some((name) => name.startsWith("memory_v3_"));
-      if (hasV2 && hasV3) process.exit(2);
-      process.stdout.write(hasV2 ? "v2" : hasV3 ? "v3" : "empty");
-    ' "${DATA_DIR}/koishi.db"
-  )"
-  if [[ "${MEMORY_SCHEMA_STATE}" == "v2" ]]; then
-    MEMORY_V3_CUTOVER_REQUIRED=1
-    node "${STAGE_QQBOT}/dist/tools/memory-v3-cutover.mjs" preflight \
-      --database "${DATA_DIR}/koishi.db" \
-      --report "${MEMORY_V3_PREFLIGHT_REPORT}"
-  elif [[ "${MEMORY_SCHEMA_STATE}" == "empty" ]]; then
-    MEMORY_V3_INITIALIZE_REQUIRED=1
-  fi
-else
-  MEMORY_V3_INITIALIZE_REQUIRED=1
-fi
-
 ACTIVATION_STARTED=1
-DEPLOYMENT_TRANSACTION_PURPOSE="ordinary"
-if [[ "${MEMORY_V3_CUTOVER_REQUIRED}" == "1" ]]; then
-  DEPLOYMENT_TRANSACTION_PURPOSE="memory-v3"
-  sync -f "${MEMORY_V3_PREFLIGHT_REPORT}"
-  sync -f "${TRANSACTION_BACKUP_DIR}"
-fi
 deployment_transaction_configure \
   "${DEPLOYMENT_TRANSACTION_STATE_FILE}" \
   "${TRANSACTION_ID}" \
   "${TRANSACTION_BACKUP_DIR}" \
-  "${MEMORY_V3_PREFLIGHT_REPORT}" \
   "${VERIFY_SCOPE}" \
-  "${DEPLOYMENT_TRANSACTION_PURPOSE}" \
   "${ACTIVATION_MODE}"
 if [[ -e "${APP_ROOT}" || -L "${APP_ROOT}" ]]; then
   APP_PREVIOUS_EXISTED=1
@@ -1061,23 +936,18 @@ deployment_transaction_snapshot_database "${TRANSACTION_PATHS_DIR}" "${DATA_DIR}
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "persistent-agents" "${PERSISTENT_AGENT_DIR}"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "persistent-skills" "${AGENT_DATA_ROOT}/skills"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "persistent-computer" "${AGENT_DATA_ROOT}/computer"
-deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "legacy-app-agent" "${LEGACY_APP_AGENT_DIR}"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "archives" "${DATA_DIR}/chatluna/archive"
-deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "legacy-presets" "${DATA_DIR}/chathub/presets"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "context-presets" "${DATA_DIR}/chathub/context-presets"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "role-presets" "${DATA_DIR}/chathub/role-presets"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-config" "${DATA_DIR}/model-config.json"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "natural-trigger-config" "${DATA_DIR}/natural-trigger.json"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-kek" "${SHARED_DIR}/model-config.kek"
-deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-map" "${MODEL_CONFIG_MAPPING_FILE}"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-pmhq-container" "${QUADLET_DIR}/qqbot-pmhq.container"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-llbot" "${SYSTEMD_DIR}/qqbot-llbot.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-koishi" "${SYSTEMD_DIR}/qqbot-koishi.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-hbu-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-hbu-jw.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-genshin-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-genshin.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-target" "${SYSTEMD_DIR}/qqbot.target"
-deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "legacy-pmhq-unit" "${SYSTEMD_DIR}/qqbot-pmhq.service"
-deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "legacy-podman-dropin" "${SYSTEMD_DIR}/podman-restart.service.d/qqbot-no-global-stop.conf"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "journald-retention" "${JOURNALD_RETENTION_FILE}"
 TRANSACTION_SNAPSHOT_COMPLETE=1
 deployment_transaction_mark_snapshot_complete
@@ -1106,68 +976,6 @@ systemctl daemon-reload
 systemctl restart systemd-journald.service
 systemctl cat qqbot-pmhq.service >/dev/null
 
-if [[ "${CONTEXT_PRESET_CUTOVER_REQUIRED}" == "1" ]]; then
-  node "${STAGE_QQBOT}/dist/tools/context-preset-cutover.mjs" apply \
-    --database "${DATA_DIR}/koishi.db" \
-    --legacy-bundled-dir "${APP_DIR}/data/chathub/presets" \
-    --legacy-runtime-dir "${DATA_DIR}/chathub/presets" \
-    --bundled-role-dir "${STAGE_QQBOT}/data/chathub/role-presets" \
-    --bundled-context-dir "${STAGE_QQBOT}/data/chathub/context-presets" \
-    --runtime-role-dir "${DATA_DIR}/chathub/role-presets" \
-    --runtime-context-dir "${DATA_DIR}/chathub/context-presets" \
-    --backup-dir "${CONTEXT_PRESET_BACKUP_DIR}" \
-    --report "${CONTEXT_PRESET_BACKUP_DIR}/applied.json" \
-    --confirm-service-stopped
-fi
-if [[ "${MODEL_CONFIG_V3_CUTOVER_REQUIRED}" == "1" ]]; then
-  node "${STAGE_QQBOT}/dist/tools/model-config-v3-cutover.mjs" apply \
-    --config "${DATA_DIR}/model-config.json" \
-    --report "${MODEL_CONFIG_V3_REPORT}"
-  MODEL_CONFIG_V4_CUTOVER_REQUIRED=1
-  node "${STAGE_QQBOT}/dist/tools/model-config-v4-cutover.mjs" preflight \
-    --config "${DATA_DIR}/model-config.json" \
-    --report "${MODEL_CONFIG_V4_REPORT}"
-fi
-if [[ "${MODEL_CONFIG_V4_CUTOVER_REQUIRED}" == "1" ]]; then
-  node "${STAGE_QQBOT}/dist/tools/model-config-v4-cutover.mjs" apply \
-    --config "${DATA_DIR}/model-config.json" \
-    --report "${MODEL_CONFIG_V4_REPORT}" \
-    --confirm-service-stopped
-fi
-node "${STAGE_QQBOT}/dist/tools/natural-trigger-cutover.mjs" apply \
-  --env "${ENV_SERVER}" \
-  --override-env "${ENV_RUNTIME}" \
-  --database "${DATA_DIR}/koishi.db" \
-  --config "${DATA_DIR}/natural-trigger.json" \
-  --report "${NATURAL_TRIGGER_CUTOVER_REPORT}" \
-  --confirm-service-stopped
-if [[ "${MEMORY_V3_INITIALIZE_REQUIRED}" == "1" ]]; then
-  node "${STAGE_QQBOT}/dist/tools/memory-v3-cutover.mjs" initialize \
-    --database "${DATA_DIR}/koishi.db"
-  set_env_key "${ENV_SERVER}" "MEMORY_ENABLED" "true"
-  set_env_key "${ENV_SERVER}" "MEMORY_MAINTENANCE" "false"
-  set_env_key "${ENV_SERVER}" "MEMORY_READ_ENABLED" "true"
-  set_env_key "${ENV_SERVER}" "MEMORY_WRITE_ENABLED" "false"
-  remove_env_key "${ENV_RUNTIME}" "MEMORY_ENABLED"
-  remove_env_key "${ENV_RUNTIME}" "MEMORY_MAINTENANCE"
-  remove_env_key "${ENV_RUNTIME}" "MEMORY_READ_ENABLED"
-  remove_env_key "${ENV_RUNTIME}" "MEMORY_WRITE_ENABLED"
-fi
-if [[ "${MEMORY_V3_CUTOVER_REQUIRED}" == "1" ]]; then
-  node "${STAGE_QQBOT}/dist/tools/memory-v3-cutover.mjs" apply \
-    --database "${DATA_DIR}/koishi.db" \
-    --report "${MEMORY_V3_PREFLIGHT_REPORT}"
-  set_env_key "${ENV_SERVER}" "MEMORY_ENABLED" "true"
-  set_env_key "${ENV_SERVER}" "MEMORY_MAINTENANCE" "false"
-  set_env_key "${ENV_SERVER}" "MEMORY_READ_ENABLED" "true"
-  set_env_key "${ENV_SERVER}" "MEMORY_WRITE_ENABLED" "false"
-  remove_env_key "${ENV_RUNTIME}" "MEMORY_ENABLED"
-  remove_env_key "${ENV_RUNTIME}" "MEMORY_MAINTENANCE"
-  remove_env_key "${ENV_RUNTIME}" "MEMORY_READ_ENABLED"
-  remove_env_key "${ENV_RUNTIME}" "MEMORY_WRITE_ENABLED"
-fi
-node "${STAGE_QQBOT}/scripts/migrate-agent-workspace-podman.mjs" \
-  "${PERSISTENT_AGENT_DIR}/config.json"
 adopt_runtime_data_ownership
 chgrp -R qqbot "${SHARED_DIR}"
 find "${SHARED_DIR}" -type f -exec chmod g+r {} +
@@ -1200,9 +1008,6 @@ else
   echo "[installer] application installed with qqbot.target kept stopped"
 fi
 
-if [[ "${CONTEXT_PRESET_CUTOVER_REQUIRED}" == "1" && "${ACTIVATION_MODE}" == "start" ]]; then
-  rm -r -- "${DATA_DIR}/chathub/presets"
-fi
 clear_managed_dir "${INCOMING_DIR}"
 clear_managed_dir "${STAGING_DIR}"
 if [[ "${ACTIVATION_MODE}" == "start" ]]; then

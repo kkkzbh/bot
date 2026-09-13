@@ -99,8 +99,6 @@ describe('qq voice config wiring', () => {
     expect(content).not.toContain('QQBOT_ATTACHMENT_MAX_PDF_PREVIEW_PAGES_PER_FILE');
     expect(content).not.toContain('QQBOT_ATTACHMENT_HISTORY_WINDOW');
     expect(content).not.toContain('QQBOT_ATTACHMENT_MAX_REQUEST_BODY_BYTES');
-    expect(content).toContain('MEMORY_MAX_FACTS=8');
-    expect(content).toContain('MEMORY_MAX_EPISODES=8');
     expect(content).toContain('PMHQ_BIND_HOST=127.0.0.1');
     expect(content).toContain('PMHQ_PORT=13000');
     expect(content).toContain('LLBOT_VERSION=7.12.15');
@@ -124,8 +122,6 @@ describe('qq voice config wiring', () => {
     expect(content).not.toContain('QQBOT_ATTACHMENT_MAX_PDF_PREVIEW_PAGES_PER_FILE');
     expect(content).not.toContain('QQBOT_ATTACHMENT_HISTORY_WINDOW');
     expect(content).not.toContain('QQBOT_ATTACHMENT_MAX_REQUEST_BODY_BYTES');
-    expect(content).toContain('MEMORY_MAX_FACTS=8');
-    expect(content).toContain('MEMORY_MAX_EPISODES=8');
     expect(content).toContain('PMHQ_BIND_HOST=127.0.0.1');
     expect(content).toContain('PMHQ_PORT=13000');
     expect(content).toContain('LLBOT_VERSION=7.12.15');

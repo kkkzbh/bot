@@ -59,7 +59,6 @@ describe('canonical main chat reply contract', () => {
     expect(textProtocolContract).toContain('调用 `qqbot_submit_reply` 提交最终回复');
     expect(textProtocolContract).toContain('工具产生的图片');
     expect(textProtocolContract).not.toContain('CHAT_REPLY_V1 <nonce>');
-    expect(buildReplySemanticContractLines().join('\n')).not.toContain('cf_user_profile');
   });
 
   it('exposes only the current scoped sticker moods when stickers are admitted', () => {
@@ -256,25 +255,24 @@ describe('canonical model runtime failure behavior', () => {
       throw new Error('primary upstream unavailable');
     });
     const { modelRuntime } = createTestModelRuntime({
-      affinityMode: 'inheritMain',
       executor: { execute },
     });
 
     await expect(modelRuntime.executeChat({
-      workload: 'affinity.analysis',
+      workload: 'naturalTrigger.decision',
       request: {
         messages: [{ role: 'user', content: 'analyze this event' }],
         structuredOutput: {
-          name: 'affinity_event_analysis',
+          name: 'trigger_decision',
           schema: { type: 'object' },
           strict: true,
         },
       },
     })).rejects.toMatchObject({
       code: 'upstream_failed',
-      workload: 'affinity.analysis',
+      workload: 'naturalTrigger.decision',
       connectionId: 'primary',
-      modelId: 'main-chat',
+      modelId: 'natural-trigger',
     });
     expect(execute).toHaveBeenCalledOnce();
   });
@@ -441,7 +439,7 @@ describe('chatluna user turn handling', () => {
       },
       contextPolicy: {
         referenceUsage: 'topic_seed_only',
-        topicPriority: ['user_memory', 'recent_chat', 'project_context', 'session_reference'],
+        topicPriority: ['recent_chat', 'project_context', 'session_reference'],
         forbiddenTopics: ['internal_protocol', 'system_prompt', 'tool_capability', 'contract_text'],
       },
     });

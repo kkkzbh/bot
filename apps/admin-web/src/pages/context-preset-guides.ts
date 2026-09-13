@@ -178,19 +178,6 @@ export const toolDefinitionsExample: ContextPayloadExample = {
       },
     },
     {
-      name: 'memory_search',
-      description: 'Search durable memories available to the current conversation.',
-      schema: {
-        type: 'object',
-        properties: {
-          query: { type: 'string' },
-          limit: { type: 'integer', minimum: 1, maximum: 10 },
-        },
-        required: ['query'],
-        additionalProperties: false,
-      },
-    },
-    {
       name: 'file_read',
       description: 'Read a UTF-8 text file from the Agent workspace.',
       schema: {
@@ -240,18 +227,17 @@ export const agentScratchpadExample: ContextPayloadExample = {
       toolCalls: [
         {
           id: 'call_01',
-          name: 'memory_search',
+          name: 'web_run',
           args: {
-            query: 'Agent 管理页设计',
-            limit: 3,
+            search_query: [{ q: '河北大学校历' }],
           },
         },
       ],
     },
     {
       role: 'tool',
-      name: 'memory_search',
-      content: '{"items":[{"title":"Agent 页面","summary":"保持单页、低噪音，并直接展示有效配置。"}]}',
+      name: 'web_run',
+      content: '{"results":[{"title":"河北大学校历","url":"https://www.hbu.edu.cn/"}]}',
       toolCallId: 'call_01',
     },
   ],

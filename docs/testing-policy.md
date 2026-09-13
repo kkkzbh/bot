@@ -8,7 +8,7 @@ Add or keep tests when they protect one of these contracts:
 
 - User-visible behavior, protocol shape, data persistence, migration, permissions, privacy, or security boundaries.
 - Runtime artifact contracts required to start the bot.
-- Parser, normalization, scheduler, queue, memory, and provider routing behavior where regressions are hard to detect manually.
+- Parser, normalization, scheduler, queue, and provider routing behavior where regressions are hard to detect manually.
 
 ## Avoid low-value assertions
 
@@ -25,4 +25,4 @@ For runtime scripts, prefer boundary checks over incidental string snapshots. Ve
 
 ## Placement
 
-Put tests in the narrowest relevant file. Do not place runtime-script assertions in voice, memory, reply, or UI tests unless the script is the direct owner of that feature.
+Put tests in the narrowest relevant file. Do not place runtime-script assertions in voice, reply, or UI tests unless the script is the direct owner of that feature.

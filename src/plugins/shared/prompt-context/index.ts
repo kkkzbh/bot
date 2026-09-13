@@ -4,19 +4,16 @@ export type PromptFragmentTtl = 'sticky' | 'turn';
 export type PromptFragmentPayloadKind = 'text' | 'json';
 export type PromptFragmentChannel =
   | 'required'
-  | 'relationshipState'
   | 'attachmentReferences'
   | 'nativeCapabilities';
 export type PromptEnvelopeMessageRole = 'system' | 'human' | 'ai';
 
 export interface PromptFragmentSelection {
-  relationshipState: boolean;
   attachmentReferences: boolean;
   nativeCapabilities: boolean;
 }
 
 export const DEFAULT_PROMPT_FRAGMENT_SELECTION = Object.freeze({
-  relationshipState: true,
   attachmentReferences: true,
   nativeCapabilities: true,
 } satisfies PromptFragmentSelection);
@@ -89,7 +86,6 @@ const TTL_VALUES = new Set<PromptFragmentTtl>(['sticky', 'turn']);
 const PAYLOAD_KINDS = new Set<PromptFragmentPayloadKind>(['text', 'json']);
 const CHANNELS = new Set<PromptFragmentChannel>([
   'required',
-  'relationshipState',
   'attachmentReferences',
   'nativeCapabilities',
 ]);
@@ -190,7 +186,6 @@ function normalizeChannel(channel: unknown, source: string): PromptFragmentChann
 
 function normalizeSelection(selection: PromptFragmentSelection): PromptFragmentSelection {
   return {
-    relationshipState: selection.relationshipState,
     attachmentReferences: selection.attachmentReferences,
     nativeCapabilities: selection.nativeCapabilities,
   };

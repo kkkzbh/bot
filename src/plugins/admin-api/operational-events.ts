@@ -15,7 +15,6 @@ import type {
   OperationalEventType,
 } from '../../types/admin.js';
 import type { OperationalEventBulkAcknowledgeResult } from '../../admin/contracts/index.js';
-import type { MemoryAdminService, MemoryOperationalAttentionItem } from '../memory/index.js';
 import { redactAdminLogContent } from './logs.js';
 import type { AdminRuntimeManager } from './server.js';
 
@@ -103,8 +102,6 @@ const CURSOR_TABLE = 'admin_operational_event_cursor';
 const OCCURRENCE_TABLE = 'admin_operational_event_occurrence';
 const SYSTEMD_FAILURE_CURSOR_SOURCE = 'systemd-failure-journal';
 const RUNTIME_ISSUE_CURSOR_SOURCE = 'runtime-issue-journal';
-const RUNTIME_FINGERPRINT_MIGRATION_SOURCE = 'runtime-fingerprint-version';
-const RUNTIME_FINGERPRINT_VERSION = '3';
 const SYSTEMD_JOB_FAILED_MESSAGE_ID = 'be02cf6855d2428ba40df7e9d022f03d';
 const MAX_PENDING_RUNTIME_LOGS = 5_000;
 const MAX_RUNTIME_EVENT_DETAILS = 64_000;
@@ -294,9 +291,7 @@ function runtimeIssueFromJournal(
 
 function targetPath(record: OperationalEventRecord): string {
   if (record.source === 'systemd') return `/?service=${encodeURIComponent(record.unit ?? '')}`;
-  if (record.source === 'runtime') return '/runtime/logs';
-  if (record.type === 'memory_job_dead_letter') return '/intelligence/memory';
-  return '/intelligence/memory?tab=reviews';
+  return '/runtime/logs';
 }
 
 function availableActions(record: OperationalEventRecord): OperationalEventAction[] {
@@ -327,7 +322,6 @@ export class OperationalEventService {
   constructor(
     private readonly database: DatabaseLike,
     private readonly manager: AdminRuntimeManager,
-    private readonly getMemoryAdmin: () => MemoryAdminService | undefined,
     private readonly logger: Logger,
   ) {}
 
@@ -358,7 +352,6 @@ export class OperationalEventService {
   }
 
   private async performSync(): Promise<void> {
-    await this.runCollector('runtime fingerprint migration', () => this.migrateRuntimeFingerprints());
     await this.collectLiveRuntimeIssues();
     await this.runCollector('runtime journal collection', () => this.collectJournalRuntimeIssues());
     await this.runCollector('systemd failure collection', () => this.collectSystemdFailures());
@@ -366,7 +359,6 @@ export class OperationalEventService {
       const statuses = await this.manager.getServiceStatuses();
       await this.reconcileServiceEvents(statuses);
     });
-    await this.runCollector('memory event reconciliation', () => this.reconcileMemoryEvents());
   }
 
   private async runCollector(stage: string, collect: () => Promise<void>): Promise<void> {
@@ -470,77 +462,6 @@ export class OperationalEventService {
       lastOccurredAt: Math.max(existing.lastOccurredAt, issue.occurredAt),
       updatedAt: Date.now(),
     });
-  }
-
-  private async migrateRuntimeFingerprints(): Promise<void> {
-    if (await this.readJournalCursor(RUNTIME_FINGERPRINT_MIGRATION_SOURCE) === RUNTIME_FINGERPRINT_VERSION) return;
-    const records = await this.database.get(EVENT_TABLE, { source: 'runtime' }) as OperationalEventRecord[];
-    const groups = new Map<string, OperationalEventRecord[]>();
-    for (const record of records.filter((item) => item.status === 'open')) {
-      const fingerprint = runtimeFingerprint(this.runtimeIssueFromRecord(record));
-      const group = groups.get(fingerprint) ?? [];
-      group.push(record);
-      groups.set(fingerprint, group);
-    }
-    const now = Date.now();
-    for (const [fingerprint, group] of groups) {
-      const sorted = group.sort((left, right) => (
-        (right.lastOccurredAt ?? right.occurredAt) - (left.lastOccurredAt ?? left.occurredAt)
-      ));
-      const keeper = sorted[0];
-      const occurrenceGroups = new Map<string, {
-        issue: RuntimeIssue;
-        details: string;
-        occurrenceCount: number;
-        firstOccurredAt: number;
-        lastOccurredAt: number;
-      }>();
-      for (const record of sorted) {
-        const issue = this.runtimeIssueFromRecord(record);
-        const key = this.runtimeOccurrenceSourceKey(keeper.id, issue);
-        const previous = occurrenceGroups.get(key);
-        const details = record.details ?? record.summary;
-        occurrenceGroups.set(key, {
-          issue,
-          details: !previous || details.length >= previous.details.length ? details : previous.details,
-          occurrenceCount: (previous?.occurrenceCount ?? 0) + Math.max(1, record.occurrenceCount ?? 1),
-          firstOccurredAt: Math.min(previous?.firstOccurredAt ?? record.occurredAt, record.occurredAt),
-          lastOccurredAt: Math.max(
-            previous?.lastOccurredAt ?? (record.lastOccurredAt ?? record.occurredAt),
-            record.lastOccurredAt ?? record.occurredAt,
-          ),
-        });
-      }
-      for (const occurrence of occurrenceGroups.values()) {
-        await this.setRuntimeOccurrence(
-          keeper.id,
-          occurrence.issue,
-          occurrence.details,
-          occurrence.occurrenceCount,
-          occurrence.firstOccurredAt,
-          occurrence.lastOccurredAt,
-        );
-      }
-      await this.database.set(EVENT_TABLE, { id: keeper.id }, {
-        fingerprint,
-        occurredAt: Math.min(...sorted.map((record) => record.occurredAt)),
-        lastOccurredAt: Math.max(...sorted.map((record) => record.lastOccurredAt ?? record.occurredAt)),
-        occurrenceCount: sorted.reduce(
-          (total, record) => total + Math.max(1, record.occurrenceCount ?? 1),
-          0,
-        ),
-        updatedAt: now,
-      });
-      for (const duplicate of sorted.slice(1)) {
-        await this.database.set(EVENT_TABLE, { id: duplicate.id }, {
-          status: 'resolved',
-          resolution: 'deduplicated',
-          resolvedAt: now,
-          updatedAt: now,
-        });
-      }
-    }
-    await this.writeJournalCursor(RUNTIME_FINGERPRINT_MIGRATION_SOURCE, RUNTIME_FINGERPRINT_VERSION);
   }
 
   private async collectLiveRuntimeIssues(): Promise<void> {
@@ -703,35 +624,6 @@ export class OperationalEventService {
         });
       }
     }
-  }
-
-  private async reconcileMemoryEvents(): Promise<void> {
-    const memoryAdmin = this.getMemoryAdmin();
-    if (!memoryAdmin) return;
-    const attentionItems = await memoryAdmin.getOperationalAttentionItems();
-    const currentKeys = new Set(attentionItems.map((item) => `memory:${item.key}`));
-    for (const item of attentionItems) await this.openMemoryEvent(item);
-    const existing = await this.database.get(EVENT_TABLE, { source: 'memory' }) as OperationalEventRecord[];
-    for (const record of existing) {
-      if (record.status === 'resolved' || currentKeys.has(record.sourceKey)) continue;
-      await this.resolveEvent(record.id, 'completed');
-    }
-  }
-
-  private openMemoryEvent(item: MemoryOperationalAttentionItem): Promise<OperationalEventRecord> {
-    return this.openEvent({
-      sourceKey: `memory:${item.key}`,
-      source: 'memory',
-      type: item.type === 'memory_work_dead_letter'
-        ? 'memory_job_dead_letter'
-        : 'memory_review_required',
-      severity: item.type === 'memory_work_dead_letter' ? 'error' : 'warning',
-      title: item.title,
-      summary: redactAdminLogContent(item.detail),
-      unit: null,
-      invocationId: null,
-      occurredAt: item.occurredAt,
-    });
   }
 
   private async openEvent(input: CreateOperationalEvent): Promise<OperationalEventRecord> {

@@ -31,8 +31,7 @@ let timer: number | undefined;
 
 function sourceLabel(item: OperationalEventItem): string {
   if (item.source === 'systemd') return '服务';
-  if (item.source === 'runtime') return item.component || '运行时';
-  return item.type === 'memory_job_dead_letter' ? '记忆任务' : '记忆审核';
+  return item.component || '运行时';
 }
 
 function statusLabel(item: OperationalEventItem): string {

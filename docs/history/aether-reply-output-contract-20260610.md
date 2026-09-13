@@ -14,7 +14,6 @@
 - 代码、列表、引用等需要保留结构的内容用 `structured_block`。
 - 发送图片用 `image`，并填写工具返回的 `assetRef` 与 `alt`。
 - 如果工具结果里带有 `image.assetRef`，且该图片就是当前答案的一部分，最终回复必须包含对应 `image` 消息，不能只复述文字摘要。
-- 用户在问 Codeforces / CF 的用户资料、分数卡、rating 历史图、最近提交、比赛列表时，优先调用 `cf_user_profile`、`cf_user_rating`、`cf_user_submissions`、`cf_contests`，不要先走 `web_search`。
 - 用户明确要分数卡或 rating 曲线图时，必须调用对应的 `cf_*` 工具，并把工具返回的图片作为最终回复的一部分发出去。
 - CF 用户资料、分数卡、rating 图这类带图结果的最终回复顺序必须是：第一条 `image`，第二条 `message` 再根据 rating/rank、recentPerformance 或 rating history 评价最近表现。
 - CF 评价要短，基于工具返回数据；如果只有当前 rating/rank 而没有近期提交或 rating 变化，就明确说只能看当前段位，不要假装知道最近状态。

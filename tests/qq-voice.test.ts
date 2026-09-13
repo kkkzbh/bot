@@ -1816,7 +1816,6 @@ describe('qq voice plugin', () => {
     expect(getPolicy()).toBeTypeOf('function');
     expect(getPromptCompiler()).toBeTypeOf('function');
     expect(getExecutor()).toBeTypeOf('function');
-    expect(getChainConstraints().some((item) => item.name === 'qqbot_reply_tool_memory_state')).toBe(false);
     expect(getChainConstraints()).toContainEqual({
       name: 'qqbot_reply_runtime_prepare',
       kind: 'after',
@@ -1942,7 +1941,7 @@ describe('qq voice plugin', () => {
     }, 'callback-run');
     await callbacks?.handleCustomEvent?.('chatluna-agent-event', {
       context: { kind: 'main', requestId: 'chatluna-request-progress-receipt' },
-      event: { type: 'tool-call', actions: [{ tool: 'memory_search' }] },
+      event: { type: 'tool-call', actions: [{ tool: 'file_read' }] },
     }, 'callback-run');
     await awaitAllCallbacks();
 
@@ -2151,14 +2150,14 @@ describe('qq voice plugin', () => {
     }) as { handleCustomEvent?: (...args: unknown[]) => Promise<void> } | undefined;
     await callbacks?.handleCustomEvent?.('chatluna-agent-event', {
       context: { kind: 'main', requestId: 'chatluna-request-progress-no-reply' },
-      event: { type: 'tool-call', actions: [{ tool: 'memory_search' }] },
+      event: { type: 'tool-call', actions: [{ tool: 'file_read' }] },
     }, 'callback-run');
 
     await getExecutor()?.(session, context);
 
     expect(session.send).not.toHaveBeenCalled();
     expect(extractSentMessagePayloads(bot)).toEqual([
-      expect.stringMatching(/想|回忆|记录|翻/u),
+      expect.stringMatching(/看|读/u),
       '我看完了，暂时没找到合适的答案。',
     ]);
     expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
@@ -2221,7 +2220,7 @@ describe('qq voice plugin', () => {
         inputMessage: createExecutorInputMessage('查一下这个 CF 用户'),
         responseMessage: createReplyV2Response({
           decision: 'reply',
-          outbound_messages: [{ type: 'image', assetRef, alt: 'CF 用户卡片' }],
+          outbound_messages: [{ type: 'image', assetRef, alt: '培养方案卡片' }],
         }),
       },
     };
@@ -2237,10 +2236,11 @@ describe('qq voice plugin', () => {
       event: {
         type: 'tool-result',
         steps: [{
-          action: { tool: 'cf_user_profile' },
+          action: { tool: 'hbu_jw_course_guidance_context' },
           observation: JSON.stringify({
-            tool: 'cf_user_profile',
-            image: { assetRef, alt: 'CF 用户卡片' },
+            tool: 'hbu_jw_course_guidance_context',
+            card: { assetRef, alt: '培养方案卡片', expiresInHours: 1 },
+            recommendedReplyOrder: ['card-image', 'validated-course-recommendations'],
           }),
         }],
       },

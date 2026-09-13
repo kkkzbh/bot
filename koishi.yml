@@ -232,15 +232,3 @@ plugins:
       music: false
     chatluna-agent:computer-agent: {}
     ./dist/plugins/model-guard:mjddgg: {}
-    ./dist/plugins/memory:memory:
-      enabled: ${{ env.MEMORY_ENABLED !== 'false' }}
-      maintenance: ${{ env.MEMORY_MAINTENANCE === 'true' }}
-      readEnabled: ${{ env.MEMORY_READ_ENABLED !== 'false' }}
-      writeEnabled: ${{ env.MEMORY_WRITE_ENABLED !== 'false' }}
-      extractIdleMs: ${{ +env.MEMORY_EXTRACT_IDLE_MS || 90000 }}
-      extractMessageBatch: ${{ +env.MEMORY_EXTRACT_MESSAGE_BATCH || 12 }}
-      archiveDays: ${{ +env.MEMORY_ARCHIVE_DAYS || 90 }}
-      maxJobRetries: ${{ +env.MEMORY_MAX_JOB_RETRIES || 5 }}
-      jobLockTimeoutMs: ${{ +env.MEMORY_JOB_LOCK_TIMEOUT_MS || 300000 }}
-      maxFacts: ${{ +env.MEMORY_MAX_FACTS || 8 }}
-      maxEpisodes: ${{ +env.MEMORY_MAX_EPISODES || 8 }}

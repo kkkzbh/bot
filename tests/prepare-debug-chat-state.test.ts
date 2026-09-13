@@ -126,7 +126,6 @@ function writeCanonicalModelConfig(
       savedRevision: 1,
       appliedRevision: 1,
       updatedAt: '2026-07-26T00:00:00.000Z',
-      migration: null,
       connections: [
         {
           id: connectionId,
@@ -157,8 +156,6 @@ function writeCanonicalModelConfig(
       ],
       bindings: [
         mainBinding,
-        { workload: 'memory.extract', mode: 'disabled' },
-        { workload: 'affinity.analysis', mode: 'inheritMain' },
         { workload: 'naturalTrigger.decision', mode: 'disabled' },
         { workload: 'agent.subagent.default', mode: 'inheritInvocation' },
         { workload: 'sticker.index', mode: 'disabled' },

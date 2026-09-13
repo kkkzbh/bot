@@ -196,7 +196,6 @@ describe('prompt assembly', () => {
     beginPromptAssemblyTurn('conv-1', {
       turnId: 'run-1',
       selection: {
-        relationshipState: false,
         attachmentReferences: true,
         nativeCapabilities: false,
       },
@@ -210,15 +209,6 @@ describe('prompt assembly', () => {
         ttl: 'turn' as const,
         channel: 'required' as const,
         payload: { kind: 'text' as const, value: '必须保留' },
-      },
-      {
-        source: 'qqbot_affinity',
-        title: 'Relationship State',
-        authority: 'assistant_state' as const,
-        trust: 'trusted' as const,
-        ttl: 'turn' as const,
-        channel: 'relationshipState' as const,
-        payload: { kind: 'text' as const, value: '关系状态' },
       },
       {
         source: 'qqbot_recent_attachments',
@@ -250,21 +240,20 @@ describe('prompt assembly', () => {
   it('applies a policy snapshot when the same prepared turn is begun again', () => {
     beginPromptAssemblyTurn('conv-1', { turnId: 'run-1' });
     registerPromptFragment('conv-1', {
-      source: 'qqbot_affinity',
-      title: 'Relationship State',
+      source: 'qqbot_context',
+      title: 'Native Capabilities',
       authority: 'assistant_state',
       trust: 'trusted',
       ttl: 'turn',
-      channel: 'relationshipState',
-      payload: { kind: 'text', value: '关系状态' },
+      channel: 'nativeCapabilities',
+      payload: { kind: 'text', value: 'QQ 功能' },
     });
 
     beginPromptAssemblyTurn('conv-1', {
       turnId: 'run-1',
       selection: {
-        relationshipState: false,
         attachmentReferences: true,
-        nativeCapabilities: true,
+        nativeCapabilities: false,
       },
     });
 

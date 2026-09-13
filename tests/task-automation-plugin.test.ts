@@ -926,10 +926,11 @@ describe('task automation tools and execution', () => {
       await harness.emitAgentEvent(session, room, options, {
         type: 'tool-result',
         steps: [{
-          action: { tool: 'cf_user_profile' },
+          action: { tool: 'hbu_jw_course_guidance_context' },
           observation: JSON.stringify({
-            tool: 'cf_user_profile',
-            image: { assetRef, alt: 'CF 用户卡片' },
+            tool: 'hbu_jw_course_guidance_context',
+            card: { assetRef, alt: '培养方案卡片', expiresInHours: 1 },
+            recommendedReplyOrder: ['card-image', 'validated-course-recommendations'],
           }),
         }],
       });
@@ -939,7 +940,7 @@ describe('task automation tools and execution', () => {
       return {
         content: nativeStructuredReplyContent({
           decision: 'reply',
-          outbound_messages: [{ type: 'image', assetRef, alt: 'CF 用户卡片' }],
+          outbound_messages: [{ type: 'image', assetRef, alt: '培养方案卡片' }],
         }),
         additional_kwargs: {},
       };
@@ -1009,10 +1010,11 @@ describe('task automation tools and execution', () => {
         await harness.emitAgentEvent(session, room, options, {
           type: 'tool-result',
           steps: [{
-            action: { tool: 'cf_user_profile' },
+            action: { tool: 'hbu_jw_course_guidance_context' },
             observation: JSON.stringify({
-              tool: 'cf_user_profile',
-              image: { assetRef, alt: '第一轮图片' },
+              tool: 'hbu_jw_course_guidance_context',
+              card: { assetRef, alt: '第一轮图片', expiresInHours: 1 },
+              recommendedReplyOrder: ['card-image', 'validated-course-recommendations'],
             }),
           }],
         });
@@ -1032,10 +1034,11 @@ describe('task automation tools and execution', () => {
         {
           type: 'tool-result',
           steps: [{
-            action: { tool: 'cf_user_profile' },
+            action: { tool: 'hbu_jw_course_guidance_context' },
             observation: JSON.stringify({
-              tool: 'cf_user_profile',
-              image: { assetRef, alt: '第一轮图片' },
+              tool: 'hbu_jw_course_guidance_context',
+              card: { assetRef, alt: '第一轮图片', expiresInHours: 1 },
+              recommendedReplyOrder: ['card-image', 'validated-course-recommendations'],
             }),
           }],
         },

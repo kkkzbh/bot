@@ -39,6 +39,7 @@ export function buildFeatureIndexMenuView(): FeatureMenuView {
         icon: 'book',
         items: [
           { keyword: '教务', description: '课表、成绩、GPA、选课与考试安排', icon: 'clipboard', accent: true },
+          { keyword: 'cf', description: 'Codeforces 资料卡、Rating、提交与比赛', icon: 'chart' },
           { keyword: '学习通', description: '课程、待办、签到、刷课与章节答题', icon: 'book', accent: true },
         ],
       },

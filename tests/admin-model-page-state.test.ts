@@ -32,7 +32,6 @@ function aggregate(): ModelConfigAdminAggregate {
     pending: true,
     pendingReason: 'saved_revision_not_applied',
     updatedAt: '2026-07-26T00:00:00.000Z',
-    migration: null,
     connections: [{
       id: 'provider',
       displayName: 'Provider',
@@ -61,8 +60,6 @@ function aggregate(): ModelConfigAdminAggregate {
     }],
     bindings: [
       { workload: 'main.chat', mode: 'dedicated', connectionId: 'provider', modelId: 'chat' },
-      { workload: 'memory.extract', mode: 'dedicated', connectionId: 'provider', modelId: 'chat' },
-      { workload: 'affinity.analysis', mode: 'inheritMain' },
       { workload: 'naturalTrigger.decision', mode: 'disabled' },
       { workload: 'agent.subagent.default', mode: 'inheritInvocation' },
       { workload: 'sticker.index', mode: 'dedicated', connectionId: 'provider', modelId: 'chat' },
@@ -161,9 +158,7 @@ describe('admin unified model page state', () => {
       { workload: 'sticker.index', mode: 'disabled' },
       { workload: 'agent.subagent.preset:research', mode: 'inheritInvocation' },
       { workload: 'main.chat', mode: 'dedicated', connectionId: 'provider', modelId: 'chat' },
-      { workload: 'affinity.analysis', mode: 'inheritMain' },
       { workload: 'agent.subagent.default', mode: 'inheritInvocation' },
-      { workload: 'memory.extract', mode: 'disabled' },
       { workload: 'naturalTrigger.decision', mode: 'disabled' },
     ] satisfies ModelConfigDraft['bindings'];
 
@@ -171,9 +166,7 @@ describe('admin unified model page state', () => {
 
     expect(ordered.map(({ binding }) => binding.workload)).toEqual([
       'main.chat',
-      'memory.extract',
       'naturalTrigger.decision',
-      'affinity.analysis',
       'agent.subagent.default',
       'agent.subagent.preset:research',
       'sticker.index',
@@ -375,17 +368,16 @@ describe('admin unified model page state', () => {
 
   it('preserves the exact workload mode matrix when switching bindings', () => {
     expect(allowedBindingModes('main.chat')).toEqual(['dedicated']);
-    expect(allowedBindingModes('memory.extract')).toEqual(['inheritMain', 'dedicated', 'disabled']);
-    expect(allowedBindingModes('affinity.analysis')).toEqual(['inheritMain', 'dedicated']);
+    expect(allowedBindingModes('groupSummary.generate')).toEqual(['inheritMain', 'dedicated']);
     expect(allowedBindingModes('agent.subagent.researcher')).toEqual(['inheritInvocation', 'dedicated']);
     expect(allowedBindingModes('agent.subagent.builtin:plan')).toEqual(['inheritInvocation', 'dedicated']);
     expect(allowedBindingModes('agent.subagent.preset:researcher')).toEqual(['inheritInvocation', 'dedicated']);
 
     expect(replaceBindingMode(
-      { workload: 'memory.extract', mode: 'disabled' },
+      { workload: 'naturalTrigger.decision', mode: 'disabled' },
       'dedicated',
     )).toEqual({
-      workload: 'memory.extract',
+      workload: 'naturalTrigger.decision',
       mode: 'dedicated',
       connectionId: '',
       modelId: '',
@@ -436,7 +428,7 @@ describe('admin unified model page state', () => {
     });
     const draft = createModelConfigDraft(configuration);
 
-    expect([...compatibleConnectionIds(draft, 'memory.extract')]).toEqual(['provider']);
+    expect([...compatibleConnectionIds(draft, 'naturalTrigger.decision')]).toEqual(['provider']);
     expect([...compatibleConnectionIds(draft, 'agent.subagent.default')]).toEqual(['provider']);
   });
 
@@ -472,8 +464,6 @@ describe('admin unified model page state', () => {
     expect(incompatibleWorkloadsForModel(draft, withoutStructuredOutput)).toEqual(
       expect.arrayContaining([
         'main.chat',
-        'memory.extract',
-        'affinity.analysis',
         'sticker.index',
       ]),
     );

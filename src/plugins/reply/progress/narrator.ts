@@ -33,23 +33,20 @@ export type AgentProgressCallbacksProvider = ChatCallbacksProviderLike & {
   dispose: () => void;
 };
 
-export type ProgressActivity = 'search' | 'memory' | 'reading' | 'action' | 'work';
+export type ProgressActivity = 'search' | 'reading' | 'action' | 'work';
 
 type ProgressPhraseKind = `start:${ProgressActivity}` | `wait:${ProgressActivity}` | `continue:${ProgressActivity}`;
 
 const PROGRESS_PHRASES: Record<ProgressPhraseKind, readonly string[]> = {
   'start:search': ['我搜一下。', '等我查一下。', '我去翻翻看。'],
-  'start:memory': ['让我想想。', '我翻一下之前的记录。', '等等，我回忆一下。'],
   'start:reading': ['我先看看这个。', '等我读一下。', '我看一眼里面写了什么。'],
   'start:action': ['我先弄一下。', '等我处理一下。', '我来试试。'],
   'start:work': ['等我一下。', '我看看怎么回事。', '我先理一理。'],
   'wait:search': ['我还在找，再等我一下。', '我还在查。'],
-  'wait:memory': ['我还在翻之前的记录。', '我还在回想。'],
   'wait:reading': ['我还在看。', '我还没读完，再等我一下。'],
   'wait:action': ['还在处理，稍等我一下。', '我还在弄。'],
   'wait:work': ['还在弄，稍等我一下。', '我还在处理。'],
   'continue:search': ['我接着查一下。', '我再核对一下。'],
-  'continue:memory': ['我再翻一下记录。', '我接着理一下。'],
   'continue:reading': ['我接着看。', '我再核对一下内容。'],
   'continue:action': ['我接着处理。', '我再确认一下。'],
   'continue:work': ['我接着弄。', '我再理一下。'],
@@ -66,7 +63,6 @@ function hashSeed(value: string): number {
 
 function classifyToolName(toolName: string): ProgressActivity {
   const normalized = toolName.trim().toLowerCase();
-  if (/(?:memory|history|context|recall)/u.test(normalized)) return 'memory';
   if (/(?:read|grep|glob|document|attachment|file_view)/u.test(normalized)) return 'reading';
   if (/(?:web|search|fetch|weather|browser|url|http)/u.test(normalized)) return 'search';
   if (/(?:write|edit|publish|bash|command|automation|trigger|create|update|delete|pause|resume)/u.test(normalized)) {
@@ -80,7 +76,6 @@ function classifyActions(event: Extract<AgentEvent, { type: 'tool-call' }>): Pro
     .filter((action) => !action.tool.endsWith('_Exception'))
     .map((action) => classifyToolName(action.tool));
   if (categories.includes('search')) return 'search';
-  if (categories.includes('memory')) return 'memory';
   if (categories.includes('reading')) return 'reading';
   if (categories.includes('action')) return 'action';
   return 'work';

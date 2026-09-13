@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 function envValue(name, fallback = '') {
@@ -65,20 +65,6 @@ SystemKeepFree=20G
 SystemMaxFileSize=256M
 MaxFileSec=7day
 `);
-
-const podmanRestartDropInDir = join(systemdDir, 'podman-restart.service.d');
-const legacyPodmanRestartDropIn = join(podmanRestartDropInDir, 'qqbot-no-global-stop.conf');
-const legacyPmhqUnit = join(systemdDir, 'qqbot-pmhq.service');
-for (const file of [legacyPodmanRestartDropIn, legacyPmhqUnit]) {
-  if (!existsSync(file)) continue;
-  rmSync(file);
-  console.log(`[systemd] removed obsolete ${file}`);
-}
-try {
-  rmdirSync(podmanRestartDropInDir);
-} catch (error) {
-  if (error?.code !== 'ENOENT' && error?.code !== 'ENOTEMPTY') throw error;
-}
 
 writeUnit(quadletDir, 'qqbot-pmhq.container', `
 [Unit]
@@ -150,7 +136,6 @@ EnvironmentFile=${server}
 EnvironmentFile=-${runtime}
 Environment=QQBOT_ENV_BASE_FILE=${server}
 Environment=QQBOT_ENV_OVERRIDE_FILE=${runtime}
-Environment=QQBOT_MEMORY_READY_FILE=/run/qqbot/memory-v3-ready.json
 Environment=HOME=${data}/qqbot-home
 Environment=XDG_RUNTIME_DIR=/run/qqbot
 Environment=CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR=${app}/data/chathub/context-presets
@@ -165,7 +150,6 @@ Environment=HBU_JW_WEBVPN_BROKER_TOKEN_FILE=%d/hbu-webvpn-broker
 ExecStartPre=/usr/bin/install -d -m 700 ${data}/chatluna/archive
 ExecStartPre=/usr/bin/install -d -m 700 ${data}/chatluna/web-artifacts
 ExecStartPre=/usr/bin/install -d -m 700 ${data}/chatluna/agents
-ExecStartPre=/usr/bin/rm -f /run/qqbot/memory-v3-ready.json
 ExecStart=/usr/bin/env bash -lc 'cd "${app}" && exec pnpm start:server'
 ExecStop=${app}/scripts/stop-agent-workspace-containers.sh
 TimeoutStopSec=60

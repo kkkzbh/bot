@@ -16,10 +16,7 @@ describe('model capability verification', () => {
       'toolCalling',
       'nativeStructuredOutput',
     ]);
-    expect(capabilityProbeKindsForWorkload('memory.extract', target.model)).toEqual([
-      'nativeStructuredOutput',
-    ]);
-    expect(capabilityProbeKindsForWorkload('affinity.analysis', target.model)).toEqual([
+    expect(capabilityProbeKindsForWorkload('naturalTrigger.decision', target.model)).toEqual([
       'nativeStructuredOutput',
     ]);
     expect(capabilityProbeKindsForWorkload('agent.subagent.default', target.model)).toEqual([
@@ -34,7 +31,7 @@ describe('model capability verification', () => {
     };
 
     await expect(verifyModelCapabilityProbe({
-      workload: 'memory.extract',
+      workload: 'naturalTrigger.decision',
       kind: 'nativeStructuredOutput',
       target,
       executor,
@@ -42,7 +39,7 @@ describe('model capability verification', () => {
       code: 'binding_invalid',
       operation: 'save',
       stage: 'validate',
-      workload: 'memory.extract',
+      workload: 'naturalTrigger.decision',
       connectionId: 'provider',
       modelId: 'chat',
       providerCode: 'capability_probe_failed',
@@ -148,8 +145,6 @@ function createPutInput(): ModelConfigPutInput {
           connectionId: 'provider',
           modelId: 'chat',
         },
-        { workload: 'memory.extract', mode: 'disabled' },
-        { workload: 'affinity.analysis', mode: 'inheritMain' },
         { workload: 'naturalTrigger.decision', mode: 'disabled' },
         { workload: 'agent.subagent.default', mode: 'inheritInvocation' },
         { workload: 'sticker.index', mode: 'disabled' },

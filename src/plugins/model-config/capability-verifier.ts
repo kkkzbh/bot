@@ -47,9 +47,7 @@ export function capabilityProbeKindsForWorkload(
 ): readonly ModelCapabilityProbeKind[] {
   if (workload === 'sticker.index') return ['visionStructuredOutput'];
   if (
-    workload === 'memory.extract'
-    || workload === 'affinity.analysis'
-    || workload === 'naturalTrigger.decision'
+    workload === 'naturalTrigger.decision'
   ) {
     return ['nativeStructuredOutput'];
   }

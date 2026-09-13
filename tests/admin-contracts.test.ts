@@ -1,13 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   adminErrorSchema,
-  affinitySettingsRequestSchema,
   modelAdminAggregateSchema,
   modelConfigPutSchema,
   modelOAuthPollRequestSchema,
-  memoryArchiveRequestSchema,
-  memoryForgetRequestSchema,
-  memoryPageQuerySchema,
   contextPresetCatalogResponseSchema,
   contextPresetCreateRequestSchema,
   contextPresetPreviewResponseSchema,
@@ -72,8 +68,6 @@ const modelDraft = {
   }],
   bindings: [
     { workload: 'main.chat', mode: 'dedicated' as const, connectionId: 'openai', modelId: 'gpt-test' },
-    { workload: 'memory.extract', mode: 'disabled' as const },
-    { workload: 'affinity.analysis', mode: 'inheritMain' as const },
     { workload: 'naturalTrigger.decision', mode: 'disabled' as const },
     { workload: 'agent.subagent.default', mode: 'inheritInvocation' as const },
     { workload: 'sticker.index', mode: 'disabled' as const },
@@ -95,78 +89,23 @@ describe('admin shared contracts', () => {
     }).error.code).toBe('unauthorized');
     expect(adminErrorSchema.parse({
       error: {
-        code: 'memory_error',
-        message: 'memory operation failed',
+        code: 'upstream_error',
+        message: 'model operation failed',
         requestId: 'request-3',
         details: {
-          operation: 'forget',
+          operation: 'probe',
           stage: 'finalize',
-          memoryCode: 'lease_expired',
+          providerCode: 'rate_limit',
           retryable: true,
         },
       },
-    }).error.code).toBe('memory_error');
+    }).error.code).toBe('upstream_error');
   });
 
   it('models secret retention and explicit clear as separate operations', () => {
     expect(settingsPatchRequestSchema.parse({ changes: [{ key: 'API_KEY' }] })).toEqual({ changes: [{ key: 'API_KEY' }] });
     expect(settingsPatchRequestSchema.parse({ changes: [{ key: 'API_KEY', clear: true }] })).toEqual({ changes: [{ key: 'API_KEY', clear: true }] });
     expect(() => settingsPatchRequestSchema.parse({ changes: [{ key: 'API_KEY', value: 'next', clear: true }] })).toThrow();
-  });
-
-  it('normalizes bounded pagination query values', () => {
-    expect(memoryPageQuerySchema.parse({})).toEqual({ page: 1, pageSize: 20 });
-    expect(memoryPageQuerySchema.parse({ page: '2', pageSize: '50' })).toEqual({ page: 2, pageSize: 50 });
-    expect(() => memoryPageQuerySchema.parse({ pageSize: 101 })).toThrow();
-    expect(memoryForgetRequestSchema.parse({
-      streamId: 'stream-1',
-      reasonCode: 'operator-delete',
-    })).toEqual({
-      streamId: 'stream-1',
-      reasonCode: 'operator-delete',
-    });
-    expect(() => memoryForgetRequestSchema.parse({
-      reasonCode: 'operator-delete',
-    })).toThrow();
-    expect(() => memoryForgetRequestSchema.parse({
-      streamId: 'stream-1',
-      all: true,
-      reasonCode: 'operator-delete',
-    })).toThrow();
-    expect(() => memoryForgetRequestSchema.parse({
-      streamId: 'stream-1',
-      reasonCode: 'contains private content',
-    })).toThrow();
-    expect(memoryArchiveRequestSchema.parse({
-      streamId: 'stream-1',
-      reasonCode: 'duplicate',
-    })).toEqual({
-      streamId: 'stream-1',
-      reasonCode: 'duplicate',
-    });
-    expect(() => memoryArchiveRequestSchema.parse({
-      streamId: 'stream-1',
-      reasonCode: 'free form text',
-    })).toThrow();
-  });
-
-  it('keeps affinity settings free of model configuration', () => {
-    const settings = {
-      enabled: true,
-      proactiveEnabled: true,
-      randomWindowStartHour: 8,
-      randomWindowEndHour: 22,
-      randomCountWeights: [0, 1, 1, 0] as const,
-      enabledDirections: ['daily_greeting'] as const,
-      webSourceEnabled: false,
-    };
-    expect(affinitySettingsRequestSchema.parse({ settings })).toEqual({ settings });
-    expect(() => affinitySettingsRequestSchema.parse({
-      settings: {
-        ...settings,
-        analysisModel: { model: 'hidden-owner' },
-      },
-    })).toThrow();
   });
 
   it('shares strict aggregate, CAS mutation, and OAuth poll contracts', () => {
@@ -177,7 +116,6 @@ describe('admin shared contracts', () => {
       pending: true,
       pendingReason: 'saved_revision_not_applied',
       updatedAt: '2026-07-25T00:00:00.000Z',
-      migration: null,
       ...modelDraft,
       connections: [{
         ...modelDraft.connections[0],

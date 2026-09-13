@@ -11,7 +11,6 @@ export class AdminHttpError extends Error {
       | 'not_found'
       | 'conflict'
       | 'provider_auth_required'
-      | 'memory_error'
       | 'upstream_error'
       | 'service_unavailable'
       | 'internal_error',

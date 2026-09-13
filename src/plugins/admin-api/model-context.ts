@@ -538,7 +538,7 @@ export class ModelContextSnapshotStore {
       return {
         snapshot: null,
         unavailableReason: this.unavailable.get(conversationId)?.reason
-          ?? '该会话还没有 cutover 后的模型上下文实况。',
+          ?? '该会话还没有模型上下文实况。',
       };
     }
     this.snapshots.delete(conversationId);

@@ -109,7 +109,6 @@ connection.commit()
 connection.close()
 PY
 
-node ./dist/tools/memory-v3-cutover.mjs initialize --database "$SQLITE_PATH"
 
 node --input-type=module <<'NODE'
 import { ModelConfigService } from './dist/plugins/model-config/index.js';
@@ -151,12 +150,6 @@ await modelConfig.createInitial({
     bindings: [
       {
         workload: 'main.chat',
-        mode: 'dedicated',
-        connectionId: 'smoke',
-        modelId: 'chat',
-      },
-      {
-        workload: 'memory.extract',
         mode: 'dedicated',
         connectionId: 'smoke',
         modelId: 'chat',
@@ -242,7 +235,6 @@ const keep = new Set([
   'chatluna-web-run-service:web',
   './dist/plugins/sticker:sticker',
   './dist/plugins/model-guard:mjddgg',
-  './dist/plugins/memory:memory',
 ]);
 
 for (const key of Object.keys(entry)) {
@@ -402,10 +394,6 @@ if ! grep -F "dist/plugins/model-guard" "$LOG_FILE" >/dev/null; then
   exit 1
 fi
 
-if ! grep -F "dist/plugins/memory:memory" "$LOG_FILE" >/dev/null; then
-  echo "Koishi smoke startup did not load memory plugin." >&2
-  exit 1
-fi
 
 if ! grep -F "dist/plugins/admin-api:admin-api" "$LOG_FILE" >/dev/null; then
   echo "Koishi smoke startup did not load admin-api plugin." >&2

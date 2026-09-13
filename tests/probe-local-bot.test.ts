@@ -823,9 +823,6 @@ describe('cleanup-probe-chat-state.sh', () => {
       },
     });
     const bindingKey = `shared:onebot:2219854433:${OWNED_GROUP_ID}:preset:sakiko`;
-    const tempContext = `onebot:bot:2219854433:group:${OWNED_GROUP_ID}`;
-    const tempWorkOnlyContext = `${tempContext}:foreign-work-only`;
-    const realContext = 'onebot:bot:2219854433:group:10002';
     writeFileSync(dbPath, '');
     execFileSync(
       'sqlite3',
@@ -840,18 +837,6 @@ create table chathub_room_group_member (groupId text, roomId integer, primary ke
 create table chathub_user (userId text, defaultRoomId integer, groupId text, primary key (userId, groupId));
 create table chatluna_message (id text primary key, parentId text, role text, conversationId text, content blob);
 create table reply_delivery_checkpoint (requestId text primary key, conversationId text);
-create table memory_v3_principal (id integer primary key, userKey text, platform text, userId text);
-create table memory_v3_context (id integer primary key, contextKey text, platform text, channelType text, groupId text);
-create table memory_v3_event (eventId text, streamId text, subjectKey text, sourceContextKey text, actorKey text);
-create table memory_v3_payload (payloadId text, eventId text);
-create table memory_v3_evidence (eventId text, contextKey text, excerptPayloadId text);
-create table memory_v3_head (streamId text, payloadId text, subjectKey text, sourceContextKey text);
-create table memory_v3_lexical_document (streamId text, eventId text);
-create table memory_v3_lexical_term (streamId text);
-create table memory_v3_work (subjectKey text, contextKey text);
-create table memory_v3_cursor (subjectKey text, contextKey text);
-create table memory_v3_suppression (subjectKey text, contextKey text);
-create table memory_v3_audit (subjectKey text, contextKey text);
 insert into chatluna_binding values ('${bindingKey}', 'probe-conversation', 'previous-conversation', 200);
 insert into chatluna_conversation values ('probe-conversation', '${bindingKey}', 'qqbot-probe:${OWNERSHIP_TOKEN}', '${OWNED_USER_ID}', '${marker}', null, 0);
 insert into chathub_room values (147, 'qqbot-probe:${OWNERSHIP_TOKEN}', 'legacy-probe-conversation', '${OWNED_USER_ID}', 'template_clone', '', '', '', '', 0, 0);
@@ -864,47 +849,6 @@ insert into chatluna_message values ('msg-2', null, 'human', 'legacy-probe-conve
 insert into reply_delivery_checkpoint values ('reply-probe', 'probe-conversation');
 insert into reply_delivery_checkpoint values ('reply-legacy-probe', 'legacy-probe-conversation');
 insert into reply_delivery_checkpoint values ('reply-real', 'previous-conversation');
-insert into memory_v3_principal values (1, 'onebot:user:${OWNED_USER_ID}', 'onebot', '${OWNED_USER_ID}');
-insert into memory_v3_principal values (2, 'onebot:user:10001', 'onebot', '10001');
-insert into memory_v3_context values (1, '${tempContext}', 'onebot', 'group', '${OWNED_GROUP_ID}');
-insert into memory_v3_context values (2, '${realContext}', 'onebot', 'group', '10002');
-insert into memory_v3_context values (3, '${tempWorkOnlyContext}', 'onebot', 'group', '${OWNED_GROUP_ID}');
-insert into memory_v3_event values ('event-probe', 'stream-probe', 'onebot:user:${OWNED_USER_ID}', '${tempContext}', 'onebot:user:${OWNED_USER_ID}');
-insert into memory_v3_event values ('event-group-probe', 'stream-group-probe', 'onebot:group:${OWNED_GROUP_ID}', '${tempContext}', 'onebot:user:${OWNED_USER_ID}');
-insert into memory_v3_event values ('event-assistant-probe', 'stream-assistant-probe', 'onebot:bot:2219854433', '${tempContext}', 'onebot:user:${OWNED_USER_ID}');
-insert into memory_v3_event values ('event-fake-real', 'stream-fake-real', 'onebot:user:${OWNED_USER_ID}', '${realContext}', 'onebot:user:${OWNED_USER_ID}');
-insert into memory_v3_event values ('event-real-temp', 'stream-real-temp', 'onebot:user:10001', '${tempContext}', 'onebot:user:10001');
-insert into memory_v3_payload values ('payload-probe', 'event-probe');
-insert into memory_v3_payload values ('payload-group-probe', 'event-group-probe');
-insert into memory_v3_payload values ('payload-assistant-probe', 'event-assistant-probe');
-insert into memory_v3_payload values ('payload-fake-real', 'event-fake-real');
-insert into memory_v3_payload values ('payload-real-temp', 'event-real-temp');
-insert into memory_v3_evidence values ('event-probe', '${tempContext}', null);
-insert into memory_v3_evidence values ('event-group-probe', '${tempContext}', null);
-insert into memory_v3_evidence values ('event-assistant-probe', '${tempContext}', null);
-insert into memory_v3_evidence values ('event-fake-real', '${realContext}', null);
-insert into memory_v3_evidence values ('event-real-temp', '${tempContext}', null);
-insert into memory_v3_head values ('stream-probe', 'payload-probe', 'onebot:user:${OWNED_USER_ID}', '${tempContext}');
-insert into memory_v3_head values ('stream-group-probe', 'payload-group-probe', 'onebot:group:${OWNED_GROUP_ID}', '${tempContext}');
-insert into memory_v3_head values ('stream-assistant-probe', 'payload-assistant-probe', 'onebot:bot:2219854433', '${tempContext}');
-insert into memory_v3_head values ('stream-fake-real', 'payload-fake-real', 'onebot:user:${OWNED_USER_ID}', '${realContext}');
-insert into memory_v3_head values ('stream-real-temp', 'payload-real-temp', 'onebot:user:10001', '${tempContext}');
-insert into memory_v3_lexical_document values ('stream-probe', 'event-probe');
-insert into memory_v3_lexical_document values ('stream-group-probe', 'event-group-probe');
-insert into memory_v3_lexical_document values ('stream-assistant-probe', 'event-assistant-probe');
-insert into memory_v3_lexical_document values ('stream-fake-real', 'event-fake-real');
-insert into memory_v3_lexical_document values ('stream-real-temp', 'event-real-temp');
-insert into memory_v3_lexical_term values ('stream-probe');
-insert into memory_v3_lexical_term values ('stream-group-probe');
-insert into memory_v3_lexical_term values ('stream-assistant-probe');
-insert into memory_v3_lexical_term values ('stream-fake-real');
-insert into memory_v3_lexical_term values ('stream-real-temp');
-insert into memory_v3_work values ('onebot:user:${OWNED_USER_ID}', '${tempContext}');
-insert into memory_v3_work values ('onebot:user:${OWNED_USER_ID}', '${realContext}');
-insert into memory_v3_work values ('onebot:user:10001', '${tempWorkOnlyContext}');
-insert into memory_v3_cursor values ('onebot:user:${OWNED_USER_ID}', '${tempContext}');
-insert into memory_v3_suppression values ('onebot:user:${OWNED_USER_ID}', '${tempContext}');
-insert into memory_v3_audit values ('onebot:user:${OWNED_USER_ID}', '${tempContext}');
         `,
       ],
       { encoding: 'utf8' },
@@ -928,13 +872,6 @@ insert into memory_v3_audit values ('onebot:user:${OWNED_USER_ID}', '${tempConte
     expect(sqlite(dbPath, "select count(*) from reply_delivery_checkpoint where requestId = 'reply-real';")).toBe('1');
     expect(sqlite(dbPath, "select count(*) from chathub_room_member where roomId = 147;")).toBe('0');
     expect(sqlite(dbPath, `select count(*) from chathub_user where userId = '${OWNED_USER_ID}' and groupId = '${OWNED_GROUP_ID}';`)).toBe('0');
-    expect(sqlite(dbPath, "select count(*) from memory_v3_event where eventId in ('event-probe', 'event-group-probe', 'event-assistant-probe');")).toBe('0');
-    expect(sqlite(dbPath, "select count(*) from memory_v3_event where eventId in ('event-fake-real', 'event-real-temp');")).toBe('2');
-    expect(sqlite(dbPath, `select count(*) from memory_v3_principal where userKey = 'onebot:user:${OWNED_USER_ID}';`)).toBe('1');
-    expect(sqlite(dbPath, `select count(*) from memory_v3_context where groupId = '${OWNED_GROUP_ID}';`)).toBe('2');
-    expect(sqlite(dbPath, `select count(*) from memory_v3_context where contextKey = '${tempWorkOnlyContext}';`)).toBe('1');
-    expect(sqlite(dbPath, `select count(*) from memory_v3_work where subjectKey = 'onebot:user:${OWNED_USER_ID}' and contextKey = '${tempContext}';`)).toBe('0');
-    expect(sqlite(dbPath, `select count(*) from memory_v3_work where subjectKey = 'onebot:user:${OWNED_USER_ID}' and contextKey = '${realContext}';`)).toBe('1');
     expect(existsSync(journalPath)).toBe(false);
   });
 
@@ -1174,45 +1111,5 @@ insert into chatluna_message values ('message-1', 'probe-conversation');
     expect(result.status).toBe(2);
     expect(result.stderr).toContain('Refusing to clean the live acceptance group');
     expect(existsSync(journalPath)).toBe(true);
-  });
-
-  it('rejects a partial Memory V3 identity schema', () => {
-    const dir = createTempDir();
-    const dbPath = join(dir, 'koishi.db');
-    const ownershipDir = join(dir, 'probe-ownership');
-    const journalPath = createOwnershipJournal(dir, {
-      phase: 'reserved',
-      bindingKey: null,
-      conversationId: null,
-      previousBinding: null,
-    });
-    writeFileSync(dbPath, '');
-    execFileSync(
-      'sqlite3',
-      [
-        dbPath,
-        `
-create table chathub_user (userId text, defaultRoomId integer, groupId text, primary key (userId, groupId));
-create table memory_v3_principal (id integer primary key, userKey text, platform text, userId text);
-insert into memory_v3_principal values (1, 'onebot:user:${OWNED_USER_ID}', 'onebot', '${OWNED_USER_ID}');
-        `,
-      ],
-      { encoding: 'utf8' },
-    );
-
-    expect(() => execFileSync(
-      'bash',
-      [resolve(process.cwd(), 'scripts/cleanup-probe-chat-state.sh'), journalPath],
-      {
-        cwd: process.cwd(),
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          QQBOT_KOISHI_DB_PATH: dbPath,
-          QQBOT_PROBE_OWNERSHIP_DIR: ownershipDir,
-        },
-      },
-    )).toThrow();
-    expect(sqlite(dbPath, 'select count(*) from memory_v3_principal;')).toBe('1');
   });
 });

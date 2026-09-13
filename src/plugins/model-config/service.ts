@@ -25,7 +25,6 @@ import {
   type ModelConfigAggregate,
   type ModelConfigDocument,
   type ModelConfigDraft,
-  type ModelConfigMigration,
   type ModelConfigPutInput,
   type ModelRuntimeSnapshot,
   type RedactedConnection,
@@ -48,7 +47,6 @@ export interface ModelConfigServiceOptions {
 export interface CreateInitialModelConfigInput {
   draft: ModelConfigDraft;
   apiKeys?: Readonly<Record<string, string>>;
-  migration?: ModelConfigMigration | null;
 }
 
 export interface ModelConfigApplyReservation {
@@ -135,7 +133,6 @@ export class ModelConfigService {
         savedRevision: 1,
         appliedRevision: 0,
         updatedAt: now,
-        migration: input.migration ?? null,
         ...draft,
         secrets,
       }, 'initialize');
@@ -161,7 +158,6 @@ export class ModelConfigService {
         ? 'saved_revision_not_applied'
         : null,
       updatedAt: document.updatedAt,
-      migration: document.migration,
       connections: document.connections.map((connection) => (
         redactConnection(connection, encryptedSecretRefs)
       )),
@@ -223,7 +219,6 @@ export class ModelConfigService {
         savedRevision: loadedDocument.savedRevision + 1,
         appliedRevision: loadedDocument.appliedRevision,
         updatedAt: this.now().toISOString(),
-        migration: loadedDocument.migration,
         ...request.draft,
         secrets,
       }, 'save');

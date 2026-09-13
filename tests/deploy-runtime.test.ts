@@ -54,7 +54,7 @@ function runDeploymentFailureScenario(mode: 'offline' | 'runtime'): {
     '  deployment_transaction_transfer_runtime_ownership',
     '  printf "unrelated-plugin-write\\n" >> "${TEST_DATABASE}"',
     'else',
-    '  printf "offline-cutover-mutation\\n" >> "${TEST_DATABASE}"',
+    '  printf "offline-configuration-write\\n" >> "${TEST_DATABASE}"',
     'fi',
     'deployment_transaction_execute_activated_failure stop_stack restore_offline',
     'printf "%s" "${DEPLOYMENT_TRANSACTION_FAILURE_ACTION}"',
@@ -100,39 +100,39 @@ function runDurableRebootScenario(mode: 'offline' | 'runtime'): {
   const first = spawnSync('bash', ['-c', [
     'set -euo pipefail',
     'source "$1"',
-    'TEST_ENABLED="$5"',
-    'deployment_transaction_configure "$2" tx-reboot "$3" "$4" full memory-v3 start',
+    'TEST_ENABLED="$4"',
+    'deployment_transaction_configure "$2" tx-reboot "$3" full start',
     'inhibit() { rm -f -- "$TEST_ENABLED"; }',
     'verify_inhibited() { [[ ! -e "$TEST_ENABLED" ]]; }',
     'deployment_transaction_begin_offline_activation inhibit verify_inhibited',
     'deployment_transaction_mark_snapshot_complete',
-    'printf "v3-published\\n" >> "$6"',
-    'if [[ "$7" == runtime ]]; then',
+    'printf "v3-published\\n" >> "$5"',
+    'if [[ "$6" == runtime ]]; then',
     '  deployment_transaction_mark_app_swap_intent',
     '  deployment_transaction_mark_app_swapped 0',
     '  deployment_transaction_transfer_runtime_ownership',
     'fi',
   ].join('\n'), 'first-installer',
-  transaction, state, join(root, 'backup'), join(root, 'preflight.json'), enabled, database, mode]);
+  transaction, state, join(root, 'backup'), enabled, database, mode]);
 
   execFileSync('bash', ['-c', [
     'set -euo pipefail',
     'source "$1"',
     'deployment_transaction_load_existing "$2"',
-    '[[ ! -e "$5" ]]',
-    'if [[ "$7" == offline ]]; then',
+    '[[ ! -e "$4" ]]',
+    'if [[ "$6" == offline ]]; then',
     '  [[ "$DEPLOYMENT_TRANSACTION_PHASE" == offline-snapshot-ready ]]',
-    '  cp -- "$8" "$6"',
+    '  cp -- "$7" "$5"',
     '  deployment_transaction_mark_restore_verification',
     'else',
     '  [[ "$DEPLOYMENT_TRANSACTION_PHASE" == runtime-bootstrap ]]',
-    '  printf "runtime-gate\\n" >> "$9"',
+    '  printf "runtime-gate\\n" >> "$8"',
     '  deployment_transaction_mark_runtime_phase runtime-final',
     'fi',
-    'touch "$5"',
+    'touch "$4"',
     'deployment_transaction_complete',
   ].join('\n'), 'second-installer',
-  transaction, state, join(root, 'backup'), join(root, 'preflight.json'), enabled, database, mode, snapshot, gates]);
+  transaction, state, join(root, 'backup'), enabled, database, mode, snapshot, gates]);
 
   return {
     database: readFileSync(database, 'utf8'),
@@ -165,7 +165,7 @@ function runAppSwapKillScenario(
   const first = spawnSync('bash', ['-c', [
     'set -euo pipefail',
     'source "$1"',
-    'deployment_transaction_configure "$2" tx-app-swap "$3" "" full ordinary start',
+    'deployment_transaction_configure "$2" tx-app-swap "$3" full start',
     'deployment_transaction_set_previous_app_existed 1',
     'deployment_transaction_begin_offline_activation',
     'deployment_transaction_mark_snapshot_complete',
@@ -237,7 +237,7 @@ function runDurableSnapshotScenario(): {
   const phase = execFileSync('bash', ['-c', [
     'set -euo pipefail',
     'source "$1"',
-    'deployment_transaction_configure "$2" tx-snapshot "$3" "" full ordinary start',
+    'deployment_transaction_configure "$2" tx-snapshot "$3" full start',
     'deployment_transaction_begin_offline_activation',
     'deployment_transaction_snapshot_path "$4" config "$5"',
     'deployment_transaction_snapshot_database "$4" "$6"',
@@ -290,7 +290,7 @@ function runBootOwnershipResumeScenario(): {
   execFileSync('bash', ['-c', [
     'set -euo pipefail',
     'source "$1"',
-    'deployment_transaction_configure "$2" tx-boot "$3" "" full ordinary start',
+    'deployment_transaction_configure "$2" tx-boot "$3" full start',
     'deployment_transaction_set_previous_app_existed 1',
     'deployment_transaction_begin_offline_activation',
     'deployment_transaction_mark_snapshot_complete',
@@ -383,7 +383,7 @@ describe('deployment transaction ownership', () => {
     expect(result.stopped).toBe(true);
   });
 
-  it('survives a reboot after V3 publication and restores the offline snapshot before boot', () => {
+  it('survives a reboot after application publication and restores the offline snapshot before boot', () => {
     const result = runDurableRebootScenario('offline');
 
     expect(result.database).toBe('legacy-pair\n');
@@ -391,7 +391,7 @@ describe('deployment transaction ownership', () => {
     expect(result.stateExists).toBe(false);
   });
 
-  it('resumes the V3 runtime gate on a second installer run before boot enablement', () => {
+  it('resumes the runtime gate on a second installer run before boot enablement', () => {
     const result = runDurableRebootScenario('runtime');
 
     expect(result.database).toBe('legacy-pair\nv3-published\n');
@@ -437,68 +437,6 @@ describe('deployment transaction ownership', () => {
   });
 });
 
-describe('Memory V3 process readiness contract', () => {
-  it('accepts only a private marker bound to the current service cgroup', () => {
-    const root = createTempDir();
-    const marker = join(root, 'memory-v3-ready.json');
-    const procRoot = join(root, 'proc');
-    const script = join(process.cwd(), 'scripts/verify-memory-v3-readiness.mjs');
-    mkdirSync(join(procRoot, '4242'), { recursive: true });
-    writeFileSync(
-      join(procRoot, '4242/cgroup'),
-      '0::/system.slice/qqbot-koishi.service\n',
-    );
-    writeFileSync(marker, JSON.stringify({
-      pid: 4242,
-      schemaVersion: 3,
-      appliedModelRevision: 7,
-      extractionModel: 'qqbot-codex/gpt-5.6-luna',
-      readyAt: Date.now(),
-    }));
-    chmodSync(marker, 0o600);
-
-    const valid = execFileSync(process.execPath, [
-      script,
-      '--marker',
-      marker,
-      '--cgroup',
-      '/system.slice/qqbot-koishi.service',
-      '--proc-root',
-      procRoot,
-    ], { encoding: 'utf8' });
-    expect(valid).toContain('pid=4242 schema=3 modelRevision=7');
-
-    writeFileSync(
-      join(procRoot, '4242/cgroup'),
-      '0::/system.slice/another.service\n',
-    );
-    expect(() => execFileSync(process.execPath, [
-      script,
-      '--marker',
-      marker,
-      '--cgroup',
-      '/system.slice/qqbot-koishi.service',
-      '--proc-root',
-      procRoot,
-    ], { stdio: 'pipe' })).toThrow();
-
-    writeFileSync(
-      join(procRoot, '4242/cgroup'),
-      '0::/system.slice/qqbot-koishi.service\n',
-    );
-    chmodSync(marker, 0o644);
-    expect(() => execFileSync(process.execPath, [
-      script,
-      '--marker',
-      marker,
-      '--cgroup',
-      '/system.slice/qqbot-koishi.service',
-      '--proc-root',
-      procRoot,
-    ], { stdio: 'pipe' })).toThrow();
-  });
-});
-
 describe('server runtime artifact rendering', () => {
   it('removes labeled Agent containers while preserving their volumes', () => {
     const root = createTempDir();
@@ -536,7 +474,7 @@ describe('server runtime artifact rendering', () => {
     expect(calls).not.toContain('rm -v');
   });
 
-  it('renders PMHQ as a health-bound Quadlet service and removes legacy boot ownership', () => {
+  it('renders PMHQ as a health-bound Quadlet service', () => {
     const root = createTempDir();
     const systemdDir = join(root, 'systemd');
     const quadletDir = join(root, 'quadlet');
@@ -544,9 +482,6 @@ describe('server runtime artifact rendering', () => {
     const appDir = join(root, 'app/qqbot');
     const dataDir = join(root, 'data');
     const sharedDir = join(root, 'shared');
-    mkdirSync(join(systemdDir, 'podman-restart.service.d'), { recursive: true });
-    writeFileSync(join(systemdDir, 'qqbot-pmhq.service'), 'legacy\n');
-    writeFileSync(join(systemdDir, 'podman-restart.service.d/qqbot-no-global-stop.conf'), 'legacy\n');
 
     execFileSync('node', [join(process.cwd(), 'deploy/render-systemd.mjs')], {
       env: {
@@ -598,15 +533,11 @@ describe('server runtime artifact rendering', () => {
     expect(koishi).toContain('SupplementaryGroups=systemd-journal');
     expect(koishi).toContain(`Environment=HOME=${dataDir}/qqbot-home`);
     expect(koishi).toContain('Environment=XDG_RUNTIME_DIR=/run/qqbot');
-    expect(koishi).toContain('Environment=QQBOT_MEMORY_READY_FILE=/run/qqbot/memory-v3-ready.json');
-    expect(koishi).toContain('ExecStartPre=/usr/bin/rm -f /run/qqbot/memory-v3-ready.json');
     expect(koishi).toContain(`ExecStop=${appDir}/scripts/stop-agent-workspace-containers.sh`);
     expect(koishi).toContain('TimeoutStopSec=60');
     expect(journald).toContain('Storage=persistent');
     expect(journald).toContain('SystemMaxUse=4G');
     expect(journald).toContain('SystemKeepFree=20G');
-    expect(() => readFileSync(join(systemdDir, 'qqbot-pmhq.service'), 'utf8')).toThrow();
-    expect(() => readFileSync(join(systemdDir, 'podman-restart.service.d/qqbot-no-global-stop.conf'), 'utf8')).toThrow();
   });
 
   it('owns independent context and role catalog paths in shipped templates', () => {
@@ -639,39 +570,12 @@ describe('server runtime artifact rendering', () => {
     expect(installer).toContain('remove_env_key "${file}" "CHATLUNA_DEFAULT_PRESET"');
     expect(installer).toContain('remove_env_key "${file}" "CHATLUNA_PRESET_DIRS"');
     expect(installer).toContain('remove_env_key "${file}" "CHATLUNA_BUNDLED_PRESET_DIR"');
-    expect(installer).toContain('context-preset-cutover.mjs" preflight');
-    expect(installer).toContain('context-preset-cutover.mjs" apply');
-    expect(installer).toContain('model-config-v3-cutover.mjs" preflight');
-    expect(installer).toContain('model-config-v3-cutover.mjs" apply');
-    expect(installer).toContain('memory-v3-cutover.mjs" preflight');
-    expect(installer).toContain('memory-v3-cutover.mjs" initialize');
-    expect(installer).toContain('MEMORY_V3_INITIALIZE_REQUIRED=1');
-    expect(installer).toContain('memory-v3-cutover.mjs" apply');
     expect(installer).not.toContain('bootstrap-verify');
     expect(installer).not.toContain('probe-gate');
     expect(installer).not.toContain('runtime-backfill');
     expect(installer).toContain('AGENT_DATA_ROOT="${DATA_DIR}/chatluna"');
     expect(installer).toContain('PERSISTENT_AGENT_DIR="${AGENT_DATA_ROOT}/agents"');
     expect(installer).toContain('"CHATLUNA_AGENT_DATA_DIR=${AGENT_DATA_ROOT}"');
-    expect(installer).toContain('--confirm-service-stopped');
-    expect(installer).toContain('remove_env_key "${file}" "MEMORY_EXTRACT_API_KEY"');
-    expect(installer).toContain('remove_env_key "${file}" "MEMORY_EMBED_API_KEY"');
-    expect(installer).toContain(
-      'set_env_key "${ENV_SERVER}" "MEMORY_READ_ENABLED" "true"',
-    );
-    expect(installer).toContain(
-      'set_env_key "${ENV_SERVER}" "MEMORY_WRITE_ENABLED" "false"',
-    );
-    const memoryPreflight = installer.indexOf('memory-v3-cutover.mjs" preflight');
-    const stop = installer.indexOf('stop_deployment_stack', memoryPreflight);
-    const memoryApply = installer.indexOf('memory-v3-cutover.mjs" apply', stop);
-    const appSwap = installer.indexOf('deployment_transaction_swap_application', memoryApply);
-    const runtimeGates = installer.indexOf('run_runtime_gates', appSwap);
-    expect(memoryPreflight).toBeGreaterThanOrEqual(0);
-    expect(stop).toBeGreaterThan(memoryPreflight);
-    expect(memoryApply).toBeGreaterThan(stop);
-    expect(appSwap).toBeGreaterThan(memoryApply);
-    expect(runtimeGates).toBeGreaterThan(appSwap);
     expect(installer).toContain('trap rollback_after_failure EXIT');
     expect(installer).toContain('deployment_transaction_begin_offline_activation');
     expect(installer).toContain('deployment_transaction_transfer_runtime_ownership');
@@ -723,7 +627,6 @@ describe('server runtime artifact rendering', () => {
       '"CHATLUNA_SEARCH_SERVICE_ARTIFACT_DIR=${DATA_DIR}/chatluna/web-artifacts"',
     );
     expect(installer).toContain('node ./scripts/verify-runtime-artifacts.mjs --config koishi.yml');
-    expect(installer).toContain('migrate-agent-workspace-podman.mjs');
     expect(installer).toContain('run_qqbot_podman()');
     expect(installer).toContain('cd "${DATA_DIR}/qqbot-home"');
     expect(installer).toContain('podman --cgroup-manager=cgroupfs "$@"');
@@ -753,29 +656,8 @@ describe('server runtime artifact rendering', () => {
     expect(deploy).toContain(
       'require_bundle_entry "qqbot/scripts/stop-agent-workspace-containers.sh"',
     );
-    expect(deploy).toContain(
-      'require_bundle_entry "qqbot/dist/tools/model-config-v3-cutover.mjs"',
-    );
-    expect(deploy).toContain(
-      'require_bundle_entry "qqbot/dist/tools/model-auth-connection-cutover.mjs"',
-    );
-    expect(deploy).toContain(
-      'require_bundle_entry "qqbot/dist/tools/memory-v3-cutover.mjs"',
-    );
-    expect(deploy).toContain(
-      'require_bundle_entry "qqbot/dist/tools/memory-evaluation.mjs"',
-    );
-    expect(deploy).toContain(
-      'require_bundle_entry "qqbot/dist/tools/memory-evaluation-adapter.mjs"',
-    );
     expect(deploy.indexOf('pnpm chatluna:build')).toBeGreaterThan(deploy.indexOf('pnpm typecheck'));
     expect(deploy.indexOf('pnpm test -- --reporter=dot')).toBeGreaterThan(deploy.indexOf('pnpm chatluna:build'));
-    expect(installer).toContain(
-      'require_bundle_entry "qqbot/dist/tools/memory-evaluation.mjs"',
-    );
-    expect(installer).toContain(
-      'require_bundle_entry "qqbot/dist/tools/memory-evaluation-adapter.mjs"',
-    );
     expect(deploy).not.toContain('model-config-contract.mjs');
     expect(deploy).toContain(
       'require_bundle_entry "qqbot/deploy/deployment-transaction.sh"',
@@ -783,69 +665,5 @@ describe('server runtime artifact rendering', () => {
     expect(deploy).toContain(
       '${REMOTE_SHARED}/deployment-transaction.state',
     );
-  });
-
-  it('migrates the persisted Local workspace configuration to Podman once', () => {
-    const root = createTempDir();
-    const configDir = join(root, 'agents');
-    const configPath = join(configDir, 'config.json');
-    mkdirSync(configDir, { recursive: true });
-    writeFileSync(configPath, JSON.stringify({
-      version: 4,
-      computer: {
-        defaultProvider: 'local',
-        idleTimeoutMs: 600_000,
-        local: { enabled: true, commandTimeoutMs: 45_000 },
-        e2b: { enabled: false },
-      },
-    }));
-
-    const script = join(process.cwd(), 'scripts/migrate-agent-workspace-podman.mjs');
-    execFileSync('node', [script, configPath]);
-    const migrated = JSON.parse(readFileSync(configPath, 'utf8'));
-    expect(migrated.computer).toMatchObject({
-      defaultProvider: 'podman',
-      podman: {
-        enabled: true,
-        image: 'localhost/qqbot-agent-workspace:latest',
-        memoryMb: 1024,
-        pidsLimit: 256,
-        commandTimeoutMs: 45_000,
-      },
-    });
-    expect(migrated.computer).not.toHaveProperty('local');
-
-    execFileSync('node', [script, configPath]);
-    expect(JSON.parse(readFileSync(configPath, 'utf8'))).toEqual(migrated);
-  });
-
-  it('executes each context cutover argument once and publishes V3 before the app swap', () => {
-    const installerPath = join(process.cwd(), 'deploy/installer.sh');
-    const installer = readFileSync(installerPath, 'utf8');
-    execFileSync('bash', ['-n', installerPath]);
-
-    const contextBlock = installer.match(
-      /if \[\[ "\$\{CONTEXT_PRESET_CUTOVER_REQUIRED\}" == "1" \]\]; then[\s\S]*?\nfi/u,
-    )?.[0];
-    expect(contextBlock).toBeDefined();
-    const output = execFileSync('bash', ['-c', [
-      'set -euo pipefail',
-      'CONTEXT_PRESET_CUTOVER_REQUIRED=1',
-      'STAGE_QQBOT=/stage/qqbot',
-      'DATA_DIR=/opt/qqbot/data',
-      'APP_DIR=/opt/qqbot/app/qqbot',
-      'CONTEXT_PRESET_BACKUP_DIR=/opt/qqbot/backup/context',
-      'node() { printf "<%s>\\n" "$@"; }',
-      contextBlock!,
-    ].join('\n')], { encoding: 'utf8' });
-    expect(output.match(/<--confirm-service-stopped>/gu)).toHaveLength(1);
-
-    expect(installer).toContain('if [[ "${MEMORY_SCHEMA_STATE}" == "v2" ]]');
-    const modelApply = installer.indexOf('model-config-v3-cutover.mjs" apply');
-    const memoryApply = installer.indexOf('memory-v3-cutover.mjs" apply');
-    const appSwap = installer.indexOf('deployment_transaction_swap_application');
-    expect(modelApply).toBeGreaterThanOrEqual(0);
-    expect(memoryApply).toBeGreaterThan(modelApply);
-    expect(appSwap).toBeGreaterThan(memoryApply);
   });
 });

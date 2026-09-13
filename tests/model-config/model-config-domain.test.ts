@@ -18,19 +18,19 @@ import { createValidModelConfigDraft } from './fixtures.js';
 describe('canonical model config schema', () => {
   it('enforces the exact workload mode matrix', () => {
     const draft = createValidModelConfigDraft();
-    const affinity = draft.bindings.find(
-      (binding) => binding.workload === 'affinity.analysis',
+    const summary = draft.bindings.find(
+      (binding) => binding.workload === 'groupSummary.generate',
     );
-    if (!affinity) throw new Error('fixture is missing affinity.analysis');
-    Object.assign(affinity, { mode: 'disabled' });
+    if (!summary) throw new Error('fixture is missing groupSummary.generate');
+    Object.assign(summary, { mode: 'disabled' });
 
     const result = modelConfigDraftSchema.safeParse(draft);
     expect(result.success).toBe(false);
     if (result.success) return;
     expect(result.error.issues).toEqual(expect.arrayContaining([
       expect.objectContaining({
-        path: ['bindings', 2, 'mode'],
-        message: 'disabled is not allowed for affinity.analysis',
+        path: ['bindings', draft.bindings.indexOf(summary), 'mode'],
+        message: 'disabled is not allowed for groupSummary.generate',
       }),
     ]));
   });
@@ -38,7 +38,7 @@ describe('canonical model config schema', () => {
   it('requires all fixed workloads exactly once', () => {
     const missing = createValidModelConfigDraft();
     missing.bindings = missing.bindings.filter(
-      (binding) => binding.workload !== 'memory.extract',
+      (binding) => binding.workload !== 'groupSummary.generate',
     );
     expect(modelConfigDraftSchema.safeParse(missing).success).toBe(false);
 
@@ -185,10 +185,7 @@ describe('canonical model config schema', () => {
     if (result.success) return;
     const messages = result.error.issues.map((issue) => issue.message);
     expect(messages).toContain(
-      'memory.extract requires a compatible typed schema protocol',
-    );
-    expect(messages).toContain(
-      'affinity.analysis requires a compatible typed schema protocol',
+      'groupSummary.generate requires a compatible typed schema protocol',
     );
     expect(messages).toContain(
       'sticker.index requires a compatible typed schema protocol',
@@ -208,22 +205,13 @@ describe('CanonicalModelBindingResolver', () => {
       model: 'qqbot-primary/primary-chat',
       revision: 7,
     });
-    expect(resolver.resolve('affinity.analysis')).toMatchObject({
-      workload: 'affinity.analysis',
+    expect(resolver.resolve('groupSummary.generate')).toMatchObject({
+      workload: 'groupSummary.generate',
       sourceWorkload: 'main.chat',
       mode: 'inheritMain',
       model: 'qqbot-primary/primary-chat',
     });
-    expect(resolver.resolveAgent('researcher', {
-      invocationTarget: {
-        connectionId: 'primary',
-        modelId: 'primary-chat',
-      },
-    })).toMatchObject({
-      workload: 'agent.subagent.researcher',
-      mode: 'inheritInvocation',
-      model: 'qqbot-primary/primary-chat',
-    });
+
   });
 
   it('round-trips only the new canonical model syntax', () => {
@@ -293,7 +281,7 @@ describe('CanonicalModelBindingResolver', () => {
     if (!chat) throw new Error('fixture is missing primary-chat');
     chat.capabilities.tools = false;
     const noToolsResolver = new CanonicalModelBindingResolver(noToolsSnapshot);
-    expect(() => noToolsResolver.resolveAgent('researcher', {
+    expect(() => noToolsResolver.resolve('agent.subagent.default', {
       invocationTarget: {
         connectionId: 'primary',
         modelId: 'primary-chat',
@@ -318,13 +306,13 @@ describe('ModelRuntimeClient', () => {
     ]));
 
     const result = await client.executeChat({
-      workload: 'memory.extract',
+      workload: 'groupSummary.generate',
       request: {
         messages: [
           { role: 'user', content: 'hello' },
         ],
         structuredOutput: {
-          name: 'memory_extract',
+          name: 'summary_generate',
           schema: { type: 'object' },
           strict: true,
         },
@@ -352,11 +340,11 @@ describe('ModelRuntimeClient', () => {
       workload: 'naturalTrigger.decision',
     });
     await expect(client.executeChat({
-      workload: 'memory.extract',
+      workload: 'groupSummary.generate',
       request: {
         messages: [{ role: 'user', content: 'extract' }],
         structuredOutput: {
-          name: 'memory_extract',
+          name: 'summary_generate',
           schema: { type: 'object' },
           strict: true,
         },

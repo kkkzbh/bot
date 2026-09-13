@@ -52,16 +52,6 @@ export function createValidModelConfigDraft(): ModelConfigDraft {
         modelId: 'primary-chat',
       },
       {
-        workload: 'memory.extract',
-        mode: 'dedicated',
-        connectionId: 'primary',
-        modelId: 'primary-chat',
-      },
-      {
-        workload: 'affinity.analysis',
-        mode: 'inheritMain',
-      },
-      {
         workload: 'naturalTrigger.decision',
         mode: 'disabled',
       },

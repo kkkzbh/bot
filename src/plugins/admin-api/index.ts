@@ -8,10 +8,7 @@ import type { CodexOAuthBridgeService } from '../codex-oauth/index.js';
 import type { ModelConfigService } from '../model-config/index.js';
 import type { NaturalTriggerConfigService } from '../natural-trigger-config/index.js';
 import type { PromptFragmentPolicyServiceLike } from '../prompt-fragment-policy/index.js';
-import type { AffinityServiceLike } from '../../types/affinity.js';
 import type { FeaturePolicyServiceLike } from '../../types/feature-policy.js';
-import type { MemoryStatusServiceLike } from '../../types/memory.js';
-import type { MemoryAdminService } from '../memory/index.js';
 import type { ToolPolicyServiceLike } from '../../types/tool-policy.js';
 import type { StickerMaintenanceService } from '../../types/model-config.js';
 import type { GroupSummaryServiceLike } from '../../types/group-summary.js';
@@ -45,11 +42,8 @@ export const inject = {
     'copilotBridge',
   ],
   optional: [
-    'memoryStatus',
-    'memoryAdmin',
     'featurePolicy',
     'toolPolicy',
-    'affinity',
     'stickerMaintenance',
     'groupSummary',
   ],
@@ -76,11 +70,8 @@ type RuntimeContext = Context & {
   promptFragmentPolicy: PromptFragmentPolicyServiceLike;
   codexBridge: CodexOAuthBridgeService;
   copilotBridge: CopilotOAuthBridgeService;
-  memoryStatus?: MemoryStatusServiceLike;
-  memoryAdmin?: MemoryAdminService;
   featurePolicy?: FeaturePolicyServiceLike;
   toolPolicy?: ToolPolicyServiceLike;
-  affinity?: AffinityServiceLike;
   stickerMaintenance?: StickerMaintenanceService;
   groupSummary?: GroupSummaryServiceLike;
 };
@@ -108,18 +99,14 @@ export function apply(ctx: Context, config: Config): void {
   const services: AdminRuntimeServices = {
     agent: new ChatLunaAgentAdminService(runtimeCtx.chatluna_agent),
     database: ctx.database as unknown as AdminRuntimeServices['database'],
-    get memoryStatus() { return runtimeCtx.memoryStatus; },
-    get memoryAdmin() { return runtimeCtx.memoryAdmin; },
     get featurePolicy() { return runtimeCtx.featurePolicy; },
     get toolPolicy() { return runtimeCtx.toolPolicy; },
-    get affinity() { return runtimeCtx.affinity; },
     get stickerMaintenance() { return runtimeCtx.stickerMaintenance; },
     get groupSummary() { return runtimeCtx.groupSummary; },
   };
   const events = new OperationalEventService(
     services.database,
     manager,
-    () => runtimeCtx.memoryAdmin,
     logger,
   );
   const stopRuntimeEventCapture = logs.subscribe((entry) => events.captureRuntimeLog(entry));
@@ -154,7 +141,6 @@ export function apply(ctx: Context, config: Config): void {
     ctx,
     copilotBridge,
     codexBridge,
-    getAffinity: () => runtimeCtx.affinity,
     logger,
   });
   events.start(ctx);

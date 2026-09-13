@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 export const promptFragmentPolicyConfigSchema = z.object({
-  relationshipState: z.boolean(),
   attachmentReferences: z.boolean(),
   nativeCapabilities: z.boolean(),
 }).strict();
@@ -9,7 +8,6 @@ export const promptFragmentPolicyConfigSchema = z.object({
 export type PromptFragmentPolicyConfig = z.infer<typeof promptFragmentPolicyConfigSchema>;
 
 export const DEFAULT_PROMPT_FRAGMENT_POLICY = Object.freeze({
-  relationshipState: true,
   attachmentReferences: true,
   nativeCapabilities: true,
 } satisfies PromptFragmentPolicyConfig);

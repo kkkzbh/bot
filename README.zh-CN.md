@@ -135,3 +135,14 @@ scripts/publish-voice-tts-tailnet.sh
 ## 测试策略
 
 测试维护遵循 [`docs/testing-policy.md`](docs/testing-policy.md)。测试应聚焦稳定用户行为、运行时契约、产物形状和职责边界，避免继续为已经移除的部署路径保留大范围字符串快照。
+
+## Codeforces
+
+```text
+cf.profile tourist
+cf.rating tourist
+cf.submissions tourist 10
+cf.contests upcoming 10
+```
+
+命令直接返回资料卡、Rating 曲线、提交记录和比赛信息。数量范围为 1–20，默认 10；比赛状态支持 `upcoming`、`running`、`recent_finished`。时间以北京时间显示。

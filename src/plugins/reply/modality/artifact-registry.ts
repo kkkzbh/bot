@@ -1,8 +1,6 @@
 import { isIP } from 'node:net';
 
 export const TRUSTED_REPLY_ARTIFACT_PRODUCERS = [
-  'cf_user_profile',
-  'cf_user_rating',
   'hbu_jw_course_guidance_context',
 ] as const;
 
@@ -15,11 +13,6 @@ export interface ReplyArtifactRegistryOptions {
 interface ImageArtifact {
   assetRef: string;
   alt: string;
-}
-
-interface CodeforcesArtifactObservation {
-  tool: 'cf_user_profile' | 'cf_user_rating';
-  image: ImageArtifact;
 }
 
 interface HbuGuidanceArtifactObservation {
@@ -67,14 +60,6 @@ function isImageArtifact(value: unknown): value is ImageArtifact {
     && typeof value.assetRef === 'string'
     && typeof value.alt === 'string'
     && value.alt.trim().length > 0;
-}
-
-function parseCodeforcesArtifact(
-  producer: Extract<TrustedReplyArtifactProducer, 'cf_user_profile' | 'cf_user_rating'>,
-  observation: Record<string, unknown>,
-): CodeforcesArtifactObservation | null {
-  if (observation.tool !== producer || !isImageArtifact(observation.image)) return null;
-  return observation as unknown as CodeforcesArtifactObservation;
 }
 
 function parseHbuGuidanceArtifact(
@@ -196,9 +181,7 @@ export function extractTrustedReplyArtifactRefs(
   const observation = parseTopLevelObservation(rawObservation);
   if (!observation) return [];
 
-  const artifact = producerName === 'hbu_jw_course_guidance_context'
-    ? parseHbuGuidanceArtifact(observation)?.card
-    : parseCodeforcesArtifact(producerName, observation)?.image;
+  const artifact = parseHbuGuidanceArtifact(observation)?.card;
   const assetRef = normalizeTrustedReplyAssetRef(artifact?.assetRef);
   return assetRef ? [assetRef] : [];
 }

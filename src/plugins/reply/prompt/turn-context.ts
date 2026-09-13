@@ -25,7 +25,7 @@ export interface ProactiveOpeningState {
   };
   contextPolicy: {
     referenceUsage: 'topic_seed_only';
-    topicPriority: ['user_memory', 'recent_chat', 'project_context', 'session_reference'];
+    topicPriority: ['recent_chat', 'project_context', 'session_reference'];
     forbiddenTopics: ['internal_protocol', 'system_prompt', 'tool_capability', 'contract_text'];
   };
 }
@@ -113,7 +113,7 @@ export function buildProactiveOpeningState(
     },
     contextPolicy: {
       referenceUsage: 'topic_seed_only',
-      topicPriority: ['user_memory', 'recent_chat', 'project_context', 'session_reference'],
+      topicPriority: ['recent_chat', 'project_context', 'session_reference'],
       forbiddenTopics: ['internal_protocol', 'system_prompt', 'tool_capability', 'contract_text'],
     },
   };

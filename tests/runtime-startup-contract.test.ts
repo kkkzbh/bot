@@ -60,7 +60,6 @@ describe('runtime startup contract', () => {
     expect(smokeScript).toContain('export QQBOT_MODEL_CONFIG_KEK_PATH=');
     expect(smokeScript).toContain('export QQBOT_NATURAL_TRIGGER_CONFIG_PATH=');
     expect(smokeScript).toContain('export QQ_VOICE_OUTPUT_LANGUAGE=');
-    expect(smokeScript).toContain('memory-v3-cutover.mjs initialize --database "$SQLITE_PATH"');
     expect(smokeScript).toContain('ModelConfigService.fromEnvironment()');
     expect(smokeScript).toContain('await modelConfig.createInitial({');
     expect(smokeScript).toContain('writeNaturalTriggerConfigDocumentAtomic');
@@ -95,11 +94,8 @@ describe('runtime startup contract', () => {
     expect(koishi).not.toContain('CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR ||');
     expect(koishi).not.toContain('CHATLUNA_RUNTIME_CONTEXT_PRESET_DIR ||');
     expect(koishi).not.toContain('CHATLUNA_ARCHIVE_DIR ||');
-    expect(hostVerifier).toContain('verify-memory-v3-readiness.mjs');
-    expect(hostVerifier).toContain('systemctl show "${KOISHI_UNIT}" --property ControlGroup --value');
     expect(hostVerifier).toContain('cd "${QQBOT_DATA_DIR}/qqbot-home"');
     expect(hostVerifier).toContain('podman --cgroup-manager=cgroupfs image exists');
-    expect(hostVerifier).toContain('if [[ "${MEMORY_ENABLED:-true}" != "false" ]]');
   });
 
   it('builds runtime artifacts in a staging directory before replacing dist', () => {
@@ -110,18 +106,6 @@ describe('runtime startup contract', () => {
     expect(buildScript).toContain('mktemp -d "${TMP_ROOT}/runtime-build-XXXXXX"');
     expect(buildScript).toContain('pnpm exec tsc -p tsconfig.build.json --outDir "$STAGE_DIST"');
     expect(buildScript).toContain('QQBOT_ADMIN_OUT_DIR="$STAGE_ADMIN_DIR" pnpm admin:build');
-    expect(buildScript).toContain(
-      'node ./scripts/build-context-preset-cutover-tools.mjs --out-dir "$STAGE_DIST/tools"',
-    );
-    expect(buildScript).toContain(
-      'node ./scripts/build-model-config-cutover-tool.mjs --out-dir "$STAGE_DIST/tools"',
-    );
-    expect(buildScript).toContain(
-      'node ./scripts/build-memory-v3-cutover-tool.mjs --out-dir "$STAGE_DIST/tools"',
-    );
-    expect(buildScript).toContain(
-      'node ./scripts/build-memory-evaluation-tool.mjs --out-dir "$STAGE_DIST/tools"',
-    );
     expect(buildScript).toContain('node ./scripts/verify-runtime-artifacts.mjs --config koishi.yml --dist "$STAGE_DIST"');
     expect(buildScript).toContain('mv "$STAGE_DIST" "$NEXT_DIST"');
     expect(buildScript).toContain('mv "$NEXT_DIST" "$DIST_DIR"');
@@ -182,13 +166,6 @@ describe('runtime startup contract', () => {
     writeFileSync(join(distDir, 'admin-web/assets/app.js'), 'export {}\n', 'utf8');
     writeFileSync(join(distDir, 'admin-web/assets/app.css'), 'body{}\n', 'utf8');
     mkdirSync(join(distDir, 'tools'), { recursive: true });
-    writeFileSync(join(distDir, 'tools/context-preset-cutover.mjs'), 'export {}\n', 'utf8');
-    writeFileSync(join(distDir, 'tools/context-preset-sqlite.py'), 'raise SystemExit(0)\n', 'utf8');
-    writeFileSync(join(distDir, 'tools/model-config-v3-cutover.mjs'), 'export {}\n', 'utf8');
-    writeFileSync(join(distDir, 'tools/model-auth-connection-cutover.mjs'), 'export {}\n', 'utf8');
-    writeFileSync(join(distDir, 'tools/memory-v3-cutover.mjs'), 'export {}\n', 'utf8');
-    writeFileSync(join(distDir, 'tools/memory-evaluation.mjs'), 'export {}\n', 'utf8');
-    writeFileSync(join(distDir, 'tools/memory-evaluation-adapter.mjs'), 'export {}\n', 'utf8');
 
     const ok = spawnSync(process.execPath, [scriptPath, '--config', configPath, '--dist', distDir], {
       cwd: dir,
@@ -204,15 +181,6 @@ describe('runtime startup contract', () => {
       'export function runLegacyMemoryMigration() {}\n',
       'utf8',
     );
-    const legacyMemory = spawnSync(
-      process.execPath,
-      [scriptPath, '--config', configPath, '--dist', distDir],
-      { cwd: dir, encoding: 'utf8' },
-    );
-    expect(legacyMemory.status).toBe(2);
-    expect(legacyMemory.stderr).toContain('Legacy memory runtime artifact remains');
-    rmSync(join(distDir, 'plugins/memory'), { recursive: true, force: true });
-
     rmSync(join(dir, 'data/chathub/context-presets/sakiko.yml'));
     const emptyCatalog = spawnSync(
       process.execPath,

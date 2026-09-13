@@ -21,7 +21,6 @@ import {
   naturalTriggerConfigSchema,
 } from '../../plugins/natural-trigger-config/types.js';
 
-export * from './memory.js';
 export * from './agent.js';
 export * from './group-summary.js';
 
@@ -50,7 +49,6 @@ export const adminErrorCodeSchema = z.enum([
   'not_found',
   'conflict',
   'provider_auth_required',
-  'memory_error',
   'upstream_error',
   'service_unavailable',
   'internal_error',
@@ -135,17 +133,6 @@ export const fileSystemToolSettingKeys = [
   'CHATLUNA_COMMON_FS_ALLOWED_GROUPS',
   'CHATLUNA_COMMON_FS',
   'CHATLUNA_COMMON_FS_SCOPE_PATH',
-] as const;
-
-export const memoryFeatureSettingKeys = [
-  'MEMORY_ENABLED',
-  'MEMORY_READ_ENABLED',
-  'MEMORY_WRITE_ENABLED',
-  'MEMORY_EXTRACT_IDLE_MS',
-  'MEMORY_EXTRACT_MESSAGE_BATCH',
-  'MEMORY_ARCHIVE_DAYS',
-  'MEMORY_MAX_JOB_RETRIES',
-  'MEMORY_JOB_LOCK_TIMEOUT_MS',
 ] as const;
 
 export const generalFeatureSettingKeys = [
@@ -350,7 +337,6 @@ export const contextPresetDefaultResponseSchema = z.object({
 }).strict();
 
 export const promptFragmentPolicyConfigSchema = z.object({
-  relationshipState: z.boolean(),
   attachmentReferences: z.boolean(),
   nativeCapabilities: z.boolean(),
 }).strict();
@@ -536,40 +522,6 @@ export const contextSnapshotResponseSchema = z.object({
 export const ttsSampleRequestSchema = z.object({
   text: z.string().trim().min(1).max(500),
   style: z.enum(['white', 'black']),
-});
-
-export const affinitySettingsRequestSchema = z.object({
-  settings: z.object({
-    enabled: z.boolean(),
-    proactiveEnabled: z.boolean(),
-    randomWindowStartHour: z.number().int().min(0).max(23),
-    randomWindowEndHour: z.number().int().min(0).max(23),
-    randomCountWeights: z.tuple([
-      z.number().nonnegative(),
-      z.number().nonnegative(),
-      z.number().nonnegative(),
-      z.number().nonnegative(),
-    ]),
-    enabledDirections: z.array(z.enum([
-      'local_thread',
-      'daily_greeting',
-      'music_rehearsal',
-      'contest_discussion',
-      'computer_knowledge',
-      'web_hot_topic',
-      'relationship_scene',
-    ])),
-    webSourceEnabled: z.boolean(),
-  }).strict(),
-}).strict();
-export const affinityWhitelistRequestSchema = z.object({ scopes: z.array(z.unknown()) });
-export const affinityAdjustRequestSchema = z.object({
-  userKey: z.string().min(1),
-  reason: z.string().trim().min(1),
-  trust: z.number().optional(),
-  familiarity: z.number().optional(),
-  comfort: z.number().optional(),
-  tension: z.number().optional(),
 });
 
 export type AdminError = z.infer<typeof adminErrorSchema>;

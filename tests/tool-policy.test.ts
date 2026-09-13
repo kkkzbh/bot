@@ -29,10 +29,6 @@ vi.mock('koishi', () => {
 });
 
 import { apply, inject } from '../src/plugins/tool-policy/index.js';
-import {
-  AFFINITY_PROACTIVE_TOOL_MASK_POLICY,
-  createAffinityProactiveToolMask,
-} from '../src/plugins/affinity/proactive-tool-mask.js';
 import { GLOBAL_DEFAULT_SCOPE_ID, PRIVATE_DEFAULT_SCOPE_ID, TOOL_CATALOG } from '../src/plugins/shared/tool-policy-catalog.js';
 import { QQBOT_SUBMIT_REPLY_TOOL_NAME } from '../src/plugins/shared/internal-tool-names.js';
 import type { ToolCatalogEntry } from '../src/types/tool-policy.js';
@@ -104,7 +100,6 @@ function createHarness(
     question: { name: 'question' },
     task: { name: 'task' },
     hbu_jw_course_guidance_context: { name: 'hbu_jw_course_guidance_context' },
-    cf_user_profile: { name: 'cf_user_profile' },
     unknown_runtime_tool: { name: 'unknown_runtime_tool' },
   };
   const registerToolMaskResolver = vi.fn(function (this: any, name: string, resolver: unknown) {
@@ -202,22 +197,6 @@ function createHarness(
 }
 
 describe('tool policy service', () => {
-  it('gives affinity proactive generation only the terminal reply tool', () => {
-    expect(AFFINITY_PROACTIVE_TOOL_MASK_POLICY).toEqual({
-      id: 'affinity_proactive_generation',
-      allowedTools: [QQBOT_SUBMIT_REPLY_TOOL_NAME],
-    });
-    expect(createAffinityProactiveToolMask()).toEqual({
-      mode: 'allow',
-      allow: [QQBOT_SUBMIT_REPLY_TOOL_NAME],
-      deny: [],
-      toolCallMask: {
-        mode: 'allow',
-        allow: [QQBOT_SUBMIT_REPLY_TOOL_NAME],
-        deny: [],
-      },
-    });
-  });
 
   it('declares runtime services as required injections', () => {
     expect(inject).toEqual({ required: ['database', 'chatluna', 'featurePolicy'] });
@@ -430,7 +409,7 @@ describe('tool policy service', () => {
     await expect(service.resolveAllowedTools({
       session: { isDirect: true, userId: 'u1', channelId: 'private-1' },
       routeProfile: 'agent',
-      toolNames: ['question', 'task', 'hbu_jw_course_guidance_context', 'cf_user_profile'],
+      toolNames: ['question', 'task', 'hbu_jw_course_guidance_context'],
       room: { roomId: 7, conversationId: 'conv-private' },
     })).resolves.toEqual({ allowed: [], unknown: [] });
 
@@ -495,7 +474,7 @@ describe('tool policy service', () => {
     })).toThrow(/registerTool.*internal reply finalization/i);
   });
 
-  it('drops removed web overrides and migrates current file aliases', async () => {
+  it('drops unregistered tool overrides and preserves registered overrides', async () => {
     const { ctx, database } = createHarness({
       tool_scope_override: [
         {
@@ -536,7 +515,7 @@ describe('tool policy service', () => {
         },
         {
           id: 5,
-          toolName: 'file_update',
+          toolName: 'file_edit',
           routeProfile: 'agent',
           scopeKind: 'group',
           scopeId: '1003',

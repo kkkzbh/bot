@@ -91,10 +91,6 @@ import {
   type ReplyRuntimeRoomLike,
 } from '../runtime/index.js';
 import {
-  migrateStructuredReplyHistoryRows,
-  type StructuredReplyHistoryDatabaseLike,
-} from '../history-migration.js';
-import {
   isExplicitVoiceRequest,
   isExclusiveVoiceRequest,
   ModalityDirector,
@@ -445,7 +441,7 @@ type ReplyVoiceServicesLike = {
   modelConfig?: ModelConfigService;
   naturalTriggerConfig?: NaturalTriggerConfigService;
   toolPolicy?: ToolPolicyServiceLike;
-  database: StructuredReplyHistoryDatabaseLike;
+  database: ModalityPreferenceDatabase & ReplyDeliveryCheckpointDatabase;
 };
 type RuntimeRole = 'local' | 'server' | 'unknown';
 
@@ -1560,7 +1556,6 @@ function inferExplicitProgressTool(text: string): string | null {
   const normalized = text.trim();
   if (!normalized) return null;
   if (/(?:搜|查|天气|网页|网上|资料)/u.test(normalized)) return 'web_search';
-  if (/(?:想想|记得|回忆|之前|记录|记忆)/u.test(normalized)) return 'memory_search';
   if (/(?:读|看看|文档|附件|文件)/u.test(normalized)) return 'read_document';
   if (/(?:创建|修改|删除|设置|执行|运行|处理)/u.test(normalized)) return 'execute_action';
   return null;
@@ -2830,10 +2825,10 @@ export function apply(ctx: Context, config: Config = {}): void {
     stickerState: StickerCapabilityState | null;
   }>();
   const modalityPreferenceStore = new ModalityPreferenceStore(
-    services.database as StructuredReplyHistoryDatabaseLike & ModalityPreferenceDatabase,
+    services.database,
   );
   const replyDeliveryCheckpointStore = new ReplyDeliveryCheckpointStore(
-    services.database as StructuredReplyHistoryDatabaseLike & ReplyDeliveryCheckpointDatabase,
+    services.database,
   );
   const replyDeliveryCheckpointByRunId = new Map<string, ReplyDeliveryCheckpointRecord>();
   const replyDeliveryCheckpointStrand = createKeyedStrandRunner();
@@ -3781,26 +3776,6 @@ export function apply(ctx: Context, config: Config = {}): void {
   ctx.on('ready', async () => {
     ensureReplyRuntimeMiddlewaresRegistered();
     ensureProgressCallbacksRegistered();
-
-    const historyMigration = await migrateStructuredReplyHistoryRows(services.database);
-    if (historyMigration.migrated > 0) {
-      logger.info(
-        'migrated %d reply history row(s): structured=%d, legacyDirectHumans=%d, submitPlans=%d, emptySubmitTools=%d, protocolPrompts=%d, failedToolErrors=%d, danglingToolTails=%d, completedToolTraces=%d, transientKwargs=%d, invisibleNames=%d, nonAiToolCalls=%d, emptyAssistants=%d.',
-        historyMigration.migrated,
-        historyMigration.structuredRowsMigrated,
-        historyMigration.legacyDirectHumanRowsTagged,
-        historyMigration.submitReplyPlansMigrated,
-        historyMigration.emptySubmitReplyPlanToolsRemoved,
-        historyMigration.protocolViolationPromptsRemoved,
-        historyMigration.failedToolCallErrorRowsRemoved,
-        historyMigration.danglingToolCallTailRowsRemoved,
-        historyMigration.completedToolTraceRowsMigrated,
-        historyMigration.transientAdditionalKwargsRowsCleaned,
-        historyMigration.invisibleMessageNamesCleared,
-        historyMigration.nonAiToolCallsCleared,
-        historyMigration.emptyAssistantRowsRemoved,
-      );
-    }
 
     const recovery = await recoverPersistedReplyDeliveries();
     if (recovery.scanned > 0) {

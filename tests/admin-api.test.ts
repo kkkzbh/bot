@@ -52,8 +52,6 @@ import { voiceFeatureSettingKeys } from '../src/admin/contracts/index.js';
 import { ModelConfigError } from '../src/plugins/model-config/index.js';
 import { NaturalTriggerConfigError } from '../src/plugins/natural-trigger-config/errors.js';
 import type { RedactedResolvedBinding } from '../src/plugins/model-config/types.js';
-import { MemoryRuntimeError } from '../src/plugins/memory/errors.js';
-import { createUnavailableMemoryStatusSnapshot } from '../src/plugins/shared/memory-status.js';
 
 const tempDirs: string[] = [];
 afterEach(async () => {
@@ -101,8 +99,6 @@ function createModelDraft() {
     }],
     bindings: [
       { workload: 'main.chat', mode: 'dedicated' as const, connectionId: 'openai', modelId: 'gpt-test' },
-      { workload: 'memory.extract', mode: 'disabled' as const },
-      { workload: 'affinity.analysis', mode: 'inheritMain' as const },
       { workload: 'naturalTrigger.decision', mode: 'disabled' as const },
       { workload: 'agent.subagent.default', mode: 'inheritInvocation' as const },
       { workload: 'sticker.index', mode: 'disabled' as const },
@@ -172,7 +168,6 @@ function createModelConfigService() {
     pending: true,
     pendingReason: 'saved_revision_not_applied' as const,
     updatedAt: '2026-07-25T00:00:00.000Z',
-    migration: null,
     ...structuredClone(draft),
     connections: draft.connections.map((connection) => ({
       ...structuredClone(connection),
@@ -291,7 +286,6 @@ function createPromptFragmentPolicyService() {
   const states = new Map<string, {
     revision: number;
     config: {
-      relationshipState: boolean;
       attachmentReferences: boolean;
       nativeCapabilities: boolean;
     };
@@ -304,7 +298,6 @@ function createPromptFragmentPolicyService() {
       source: state ? 'override' as const : 'default' as const,
       updatedAt: state ? '2026-07-29T00:00:00.000Z' : null,
       config: structuredClone(state?.config ?? {
-        relationshipState: true,
         attachmentReferences: true,
         nativeCapabilities: true,
       }),
@@ -317,7 +310,6 @@ function createPromptFragmentPolicyService() {
       input: {
         expectedRevision: number;
         config: {
-          relationshipState: boolean;
           attachmentReferences: boolean;
           nativeCapabilities: boolean;
         };
@@ -638,9 +630,6 @@ describe('independent admin API plugin', () => {
     expect(getPaths).toContain('/api/admin/v1/events');
     expect(getPaths).toContain('/api/admin/v1/events/summary');
     expect(getPaths).toContain('/api/admin/v1/events/:id');
-    expect(getPaths).toContain('/api/admin/v1/memory');
-    expect(getPaths).toContain('/api/admin/v1/memory/assertions');
-    expect(getPaths).toContain('/api/admin/v1/memory/reviews');
     expect(getPaths).toContain('/api/admin/v1/logs');
     expect(getPaths).toContain('/api/admin/v1/models');
     expect(getPaths).toContain('/api/admin/v1/natural-trigger');
@@ -681,7 +670,6 @@ describe('independent admin API plugin', () => {
     expect(postPaths).toContain('/api/admin/v1/context-presets');
     expect(postPaths).toContain('/api/admin/v1/context-presets/preview');
     expect(postPaths).toContain('/api/admin/v1/role-presets');
-    expect(postPaths).toContain('/api/admin/v1/memory/reviews/:streamId');
     expect(postPaths).toContain('/api/admin/v1/agent/mcp/reload');
     expect(postPaths).toContain('/api/admin/v1/agent/skills/reload');
     expect(postPaths).toContain('/api/admin/v1/agent/plugins/workspace/backends/:type/probe');
@@ -689,12 +677,6 @@ describe('independent admin API plugin', () => {
     expect(postPaths).toContain('/api/admin/v1/agent/plugins/workspace/instances/:id/reset');
     expect(postPaths).not.toContain('/api/admin/v1/agent/sub-agents');
     expect(postPaths).not.toContain('/api/admin/v1/agent/trigger/tasks');
-    expect(postPaths).toContain('/api/admin/v1/memory/forget');
-    expect(postPaths).not.toContain('/api/admin/v1/memory/backfill');
-    expect(postPaths).toContain('/api/admin/v1/memory/probe/:workload');
-    expect(getPaths).not.toContain('/api/admin/v1/memory/users');
-    expect(getPaths).not.toContain('/api/admin/v1/memory/:kind');
-    expect(postPaths).not.toContain('/api/admin/v1/memory/mutations');
     expect(putPaths).toContain('/api/admin/v1/models');
     expect(putPaths).toContain('/api/admin/v1/natural-trigger');
     expect(putPaths).toContain('/api/admin/v1/agent/mcp/server');
@@ -790,7 +772,6 @@ describe('independent admin API plugin', () => {
       revision: 0,
       source: 'default',
       config: {
-        relationshipState: true,
         attachmentReferences: true,
         nativeCapabilities: true,
       },
@@ -802,7 +783,6 @@ describe('independent admin API plugin', () => {
       body: {
         expectedRevision: 0,
         config: {
-          relationshipState: false,
           attachmentReferences: true,
           nativeCapabilities: false,
         },
@@ -814,7 +794,6 @@ describe('independent admin API plugin', () => {
       revision: 1,
       source: 'override',
       config: {
-        relationshipState: false,
         attachmentReferences: true,
         nativeCapabilities: false,
       },
@@ -833,104 +812,6 @@ describe('independent admin API plugin', () => {
     });
     expect(promptFragmentPolicy.put).toHaveBeenCalledTimes(1);
     expect(promptFragmentPolicy.reset).toHaveBeenCalledWith('sakiko', 1);
-  });
-
-  it('serves the typed Memory Ledger V3 API without embedding or backfill routes', async () => {
-    const modelConfig = createModelConfigService();
-    const baseAggregate = modelConfig.getAggregate();
-    modelConfig.getAggregate.mockImplementation(() => ({
-      ...baseAggregate,
-      liveBindings: [
-        {
-          workload: 'memory.extract',
-          sourceWorkload: 'main.chat',
-          mode: 'inheritMain',
-          revision: 7,
-          canonicalModel: 'qqbot-openai/gpt-test',
-          connectionId: 'openai',
-          modelId: 'gpt-test',
-        },
-      ],
-    }));
-    const status = createUnavailableMemoryStatusSnapshot({
-      available: true,
-      enabled: true,
-      maintenance: false,
-      readEnabled: true,
-      writeEnabled: true,
-      extractConfigured: true,
-      extractModel: 'qqbot-openai/gpt-test',
-      toolReady: true,
-    });
-    const memoryAdmin = {
-      getAssertionsPage: vi.fn(async (query) => ({
-        items: [],
-        total: 0,
-        page: query.page,
-        pageSize: query.pageSize,
-      })),
-      getReviewsPage: vi.fn(async (query) => ({
-        items: [],
-        total: 0,
-        page: query.page,
-        pageSize: query.pageSize,
-      })),
-      review: vi.fn(async () => undefined),
-      archive: vi.fn(async () => undefined),
-      forget: vi.fn(async () => 1),
-      getOperationalAttentionItems: vi.fn(async () => []),
-    };
-    const memoryStatus = {
-      getSnapshot: vi.fn(async () => status),
-      probeExtraction: vi.fn(),
-    };
-    const { server } = createRuntime(createTempDir(), {
-      modelConfig,
-      memoryAdmin,
-      memoryStatus,
-    });
-    const readMemory = server.get.mock.calls.find(
-      (call) => call[0] === '/api/admin/v1/memory',
-    )?.[1];
-    const readAssertions = server.get.mock.calls.find(
-      (call) => call[0] === '/api/admin/v1/memory/assertions',
-    )?.[1];
-    const archiveMemory = server.post.mock.calls.find(
-      (call) => call[0] === '/api/admin/v1/memory/archive',
-    )?.[1];
-
-    const overviewRequest = createKoaCtx();
-    await readMemory(overviewRequest);
-    expect(overviewRequest.status).toBe(200);
-    expect(overviewRequest.body).toMatchObject({
-      status: { schemaVersion: 3, counts: { active: 0, stranded: 0 } },
-      bindings: {
-        extraction: { mode: 'inheritMain', canonicalModel: 'qqbot-openai/gpt-test' },
-      },
-    });
-
-    const assertionsRequest = createKoaCtx({
-      query: { page: '2', pageSize: '25', subjectKey: 'qq:user:1' },
-    });
-    await readAssertions(assertionsRequest);
-    expect(assertionsRequest.status).toBe(200);
-    expect(memoryAdmin.getAssertionsPage).toHaveBeenCalledWith({
-      page: 2,
-      pageSize: 25,
-      subjectKey: 'qq:user:1',
-    });
-
-    const archiveRequest = createKoaCtx({
-      origin: 'https://admin.example.com',
-      body: { streamId: 'stream-1', reasonCode: 'duplicate' },
-    });
-    await archiveMemory(archiveRequest);
-    expect(archiveRequest.status).toBe(200);
-    expect(memoryAdmin.archive).toHaveBeenCalledWith({
-      streamId: 'stream-1',
-      reasonCode: 'duplicate',
-    });
-
   });
 
   it('serves and saves the typed natural trigger aggregate', async () => {
@@ -1006,89 +887,6 @@ describe('independent admin API plugin', () => {
         details: {
           expectedRevision: 1,
           actualRevision: 2,
-        },
-      },
-    });
-  });
-
-  it('preserves typed Memory V3 failures without leaking provider credentials', async () => {
-    const memoryAdmin = {
-      getAssertionsPage: vi.fn(),
-      getReviewsPage: vi.fn(),
-      review: vi.fn(),
-      archive: vi.fn(),
-      forget: vi.fn(async () => {
-        throw new MemoryRuntimeError(
-          'forget',
-          'authorization',
-          'subject_private_required',
-          '仅记忆主体可执行此操作 token=must-not-surface',
-          { providerCode: 'subject_private_required' },
-        );
-      }),
-      getOperationalAttentionItems: vi.fn(async () => []),
-    };
-    const { server } = createRuntime(createTempDir(), { memoryAdmin });
-    const forgetMemory = server.post.mock.calls.find(
-      (call) => call[0] === '/api/admin/v1/memory/forget',
-    )?.[1];
-    const request = createKoaCtx({
-      origin: 'https://admin.example.com',
-      body: { streamId: 'stream-1', reasonCode: 'operator-delete' },
-    });
-
-    await forgetMemory(request);
-
-    expect(request.status).toBe(403);
-    expect(request.body).toMatchObject({
-      error: {
-        code: 'memory_error',
-        details: {
-          operation: 'forget',
-          stage: 'authorization',
-          memoryCode: 'subject_private_required',
-          providerCode: 'subject_private_required',
-        },
-      },
-    });
-    expect(JSON.stringify(request.body)).not.toContain('must-not-surface');
-  });
-
-  it('maps missing Memory V3 streams to a typed 404 response', async () => {
-    const memoryAdmin = {
-      getAssertionsPage: vi.fn(),
-      getReviewsPage: vi.fn(),
-      review: vi.fn(),
-      archive: vi.fn(async () => {
-        throw new MemoryRuntimeError(
-          'archive',
-          'validation',
-          'memory_stream_not_found',
-          'Memory stream does not exist.',
-        );
-      }),
-      forget: vi.fn(),
-      getOperationalAttentionItems: vi.fn(async () => []),
-    };
-    const { server } = createRuntime(createTempDir(), { memoryAdmin });
-    const archiveMemory = server.post.mock.calls.find(
-      (call) => call[0] === '/api/admin/v1/memory/archive',
-    )?.[1];
-    const request = createKoaCtx({
-      origin: 'https://admin.example.com',
-      body: { streamId: 'missing-stream', reasonCode: 'operator-archive' },
-    });
-
-    await archiveMemory(request);
-
-    expect(request.status).toBe(404);
-    expect(request.body).toMatchObject({
-      error: {
-        code: 'memory_error',
-        details: {
-          operation: 'archive',
-          stage: 'validation',
-          memoryCode: 'memory_stream_not_found',
         },
       },
     });
@@ -1723,26 +1521,6 @@ describe('independent admin API plugin', () => {
       },
     });
     expect(saveTtsSettings).not.toHaveBeenCalled();
-  });
-
-  it('keeps the authenticated affinity internal bridge endpoint', async () => {
-    const previous = process.env.QQ_VOICE_BRIDGE_API_KEY;
-    process.env.QQ_VOICE_BRIDGE_API_KEY = 'bridge-secret';
-    try {
-      const createManualRandomPlan = vi.fn(async () => ({ ok: true, planId: 123, scheduledAt: 1800000005000, triggerKind: 'manual' }));
-      const { server } = createRuntime(createTempDir(), { affinity: { createManualRandomPlan } });
-      const handler = server.post.mock.calls.find((call) => call[0] === '/api/internal/affinity/v1/random-plans')?.[1];
-      const bad = createKoaCtx({ body: { scopeKind: 'group', scopeId: '829573670' } });
-      await handler(bad);
-      expect(bad.status).toBe(401);
-      const good = createKoaCtx({ body: { scopeKind: 'group', scopeId: '829573670', delayMs: 5000 }, authorization: 'Bearer bridge-secret' });
-      await handler(good);
-      expect(good.status).toBe(200);
-      expect(createManualRandomPlan).toHaveBeenCalledWith(expect.objectContaining({ scopeKind: 'group', scopeId: '829573670', delayMs: 5000 }));
-    } finally {
-      if (previous == null) delete process.env.QQ_VOICE_BRIDGE_API_KEY;
-      else process.env.QQ_VOICE_BRIDGE_API_KEY = previous;
-    }
   });
 
   it('delegates independent context and role CRUD, preview, and default mutations', async () => {

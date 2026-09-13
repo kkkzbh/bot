@@ -54,6 +54,7 @@ describe('campus feature HTML menus', () => {
   it('lists every top-level feature keyword in the feature index', () => {
     expect(keywords(buildFeatureIndexMenuView())).toEqual([
       '教务',
+      'cf',
       '学习通',
       '志愿汇',
       '二课',

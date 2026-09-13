@@ -7,25 +7,9 @@ import type {
 } from 'koishi-plugin-chatluna/preset';
 import { ContextPresetCompileError } from 'koishi-plugin-chatluna/preset-schema';
 import {
-  affinityAdjustRequestSchema,
-  affinitySettingsRequestSchema,
-  affinityWhitelistRequestSchema,
   agentToolPolicyPutSchema,
   adminLogsQuerySchema,
   connectionIdSchema,
-  memoryAssertionsResponseSchema,
-  memoryArchiveRequestSchema,
-  memoryArchiveResponseSchema,
-  memoryForgetRequestSchema,
-  memoryForgetResponseSchema,
-  memoryOverviewResponseSchema,
-  memoryPageQuerySchema,
-  memoryProbeResponseSchema,
-  memoryProbeWorkloadSchema,
-  memoryReviewRequestSchema,
-  memoryReviewResponseSchema,
-  memoryReviewsQuerySchema,
-  memoryReviewsResponseSchema,
   groupSummaryAdminStateSchema,
   groupSummaryClearRequestSchema,
   groupSummaryClearResponseSchema,
@@ -79,9 +63,7 @@ import {
   voiceFeatureSettingKeys,
   type SettingsSection,
 } from '../../admin/contracts/index.js';
-import type { AffinityServiceLike } from '../../types/affinity.js';
 import type { FeaturePolicyServiceLike } from '../../types/feature-policy.js';
-import type { MemoryStatusServiceLike } from '../../types/memory.js';
 import type { ToolPolicyServiceLike } from '../../types/tool-policy.js';
 import type { StickerMaintenanceService } from '../../types/model-config.js';
 import { GroupSummaryError, type GroupSummaryServiceLike } from '../../types/group-summary.js';
@@ -105,11 +87,6 @@ import {
   PromptFragmentPolicyError,
   type PromptFragmentPolicyServiceLike,
 } from '../prompt-fragment-policy/index.js';
-import { createUnavailableMemoryStatusSnapshot } from '../shared/memory-status.js';
-import {
-  MemoryRuntimeError,
-  type MemoryAdminService,
-} from '../memory/index.js';
 import { TTS_LOCAL_ENV_KEYS } from './tts.js';
 import {
   ADMIN_ENV_FIELDS,
@@ -142,11 +119,8 @@ type DatabaseLike = {
 
 export type AdminRuntimeServices = {
   agent: ChatLunaAgentAdminService;
-  memoryStatus?: MemoryStatusServiceLike;
-  memoryAdmin?: MemoryAdminService;
   featurePolicy?: FeaturePolicyServiceLike;
   toolPolicy?: ToolPolicyServiceLike;
-  affinity?: AffinityServiceLike;
   stickerMaintenance?: StickerMaintenanceService;
   groupSummary?: GroupSummaryServiceLike;
   database: DatabaseLike;
@@ -322,73 +296,12 @@ function ttsBotFields(env: Record<string, string>) {
   return settingsFields('features', env).filter((field) => TTS_BOT_ENV_KEYS.has(field.key));
 }
 
-function redactAffinityState(state: Awaited<ReturnType<AffinityServiceLike['getAdminState']>>) {
-  return state;
-}
-
 async function domain<T>(operation: () => Promise<T>): Promise<T> {
   try {
     return await operation();
   } catch (error) {
     if (error instanceof AdminHttpError) throw error;
     throw new AdminHttpError(400, 'bad_request', error instanceof Error ? error.message : String(error));
-  }
-}
-
-function memoryHttpError(error: MemoryRuntimeError): AdminHttpError {
-  const upstreamStatus = Number.isInteger(error.upstreamStatus)
-    && Number(error.upstreamStatus) >= 400
-    && Number(error.upstreamStatus) <= 599
-    ? Number(error.upstreamStatus)
-    : null;
-  const providerCode = typeof error.providerCode === 'string'
-    && /^[A-Za-z0-9._:-]{1,120}$/.test(error.providerCode)
-    && !/(?:secret|token|password|credential|cookie|authorization)/i.test(error.providerCode)
-    ? error.providerCode
-    : null;
-  const status = error.code.includes('not_found')
-    ? 404
-    : error.code.includes('maintenance')
-      ? 503
-      : error.stage === 'authorization'
-    ? 403
-    : error.stage === 'validation'
-      ? 400
-      : error.code.includes('conflict')
-        || error.code.includes('lease')
-        || error.code.includes('revision')
-        || error.code.includes('generation')
-        ? 409
-        : error.stage === 'provider'
-          ? 502
-          : error.retryable
-            ? 503
-            : 500;
-  return new AdminHttpError(
-    status,
-    'memory_error',
-    safeOperationDiagnostic(error),
-    {
-      operation: error.operation,
-      stage: error.stage,
-      memoryCode: error.code,
-      retryable: error.retryable,
-      upstreamStatus,
-      providerCode,
-    },
-  );
-}
-
-async function memoryDomain<T>(operation: () => Promise<T>): Promise<T> {
-  try {
-    return await operation();
-  } catch (error) {
-    if (error instanceof AdminHttpError) throw error;
-    if (error instanceof MemoryRuntimeError) throw memoryHttpError(error);
-    throw new AdminHttpError(500, 'memory_error', 'Memory V3 请求执行失败。', {
-      operation: 'admin',
-      stage: 'unexpected',
-    });
   }
 }
 
@@ -833,12 +746,10 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
   registerAgentAdminRoutes(register, options.services.agent, options.logger);
 
   register('get', '/overview', async () => {
-    const [services, modelAggregate, tts, memoryStatus, affinity, eventSummary] = await Promise.all([
+    const [services, modelAggregate, tts, eventSummary] = await Promise.all([
       options.manager.getServiceStatuses(),
       readModelAdminAggregate(options.modelConfig, modelOperations),
       options.manager.getTtsState(),
-      options.services.memoryStatus?.getSnapshot() ?? Promise.resolve(createUnavailableMemoryStatusSnapshot()),
-      options.services.affinity?.getAdminState() ?? Promise.resolve(null),
       options.events.summary(),
     ]);
     const mainBinding = modelAggregate.liveBindings.find((binding) => binding.workload === 'main.chat');
@@ -871,9 +782,7 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
         authStatus: activeAuth?.status ?? 'error',
       } : null,
       globalDefaultPresetId: options.ctx.chatluna.preset.getGlobalDefaultContextPresetId().value,
-      memory: { status: memoryStatus },
       tts: tts.health,
-      affinity: affinity ? { available: true, enabled: affinity.settings.enabled } : { available: false, enabled: false },
       events: eventSummary,
       apply: applyState.snapshot(),
     };
@@ -1272,86 +1181,6 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
     return groupSummaryClearResponseSchema.parse(
       await requireService(options.services.groupSummary, 'group summary').clearGroup(groupId),
     );
-  }), { mutation: true });
-
-  register('get', '/affinity', async () => redactAffinityState(await requireService(options.services.affinity, 'affinity').getAdminState()));
-  register('patch', '/affinity/settings', async (koaCtx) => {
-    const input = parseInput(affinitySettingsRequestSchema, koaCtx.request.body);
-    return redactAffinityState(await requireService(options.services.affinity, 'affinity').saveSettings(input.settings));
-  }, { mutation: true });
-  register('patch', '/affinity/whitelist', async (koaCtx) => {
-    const input = parseInput(affinityWhitelistRequestSchema, koaCtx.request.body);
-    return redactAffinityState(await requireService(options.services.affinity, 'affinity').saveWhitelist(input.scopes as any));
-  }, { mutation: true });
-  register('post', '/affinity/adjust', async (koaCtx) => {
-    const input = parseInput(affinityAdjustRequestSchema, koaCtx.request.body);
-    return redactAffinityState(await requireService(options.services.affinity, 'affinity').adjustUserState(input));
-  }, { mutation: true });
-
-  register('get', '/memory', async () => memoryDomain(async () => {
-    const aggregate = options.modelConfig.getAggregate();
-    const extraction = aggregate.liveBindings.find(
-      (binding) => binding.workload === 'memory.extract',
-    );
-    if (!extraction) {
-      throw new AdminHttpError(
-        503,
-        'service_unavailable',
-        'Memory V3 提炼模型绑定缺失，请先在模型配置页完成设置。',
-      );
-    }
-    return memoryOverviewResponseSchema.parse({
-      status: options.services.memoryStatus
-        ? await options.services.memoryStatus.getSnapshot()
-        : createUnavailableMemoryStatusSnapshot(),
-      bindings: { extraction },
-    });
-  }));
-  register('get', '/memory/assertions', async (koaCtx) => memoryDomain(async () => (
-    memoryAssertionsResponseSchema.parse(
-      await requireService(options.services.memoryAdmin, 'memory admin')
-        .getAssertionsPage(parseInput(memoryPageQuerySchema, koaCtx.query)),
-    )
-  )));
-  register('get', '/memory/reviews', async (koaCtx) => memoryDomain(async () => (
-    memoryReviewsResponseSchema.parse(
-      await requireService(options.services.memoryAdmin, 'memory admin')
-        .getReviewsPage(parseInput(memoryReviewsQuerySchema, koaCtx.query)),
-    )
-  )));
-  register('post', '/memory/reviews/:streamId', async (koaCtx) => memoryDomain(async () => {
-    const streamId = parseInput(
-      z.string().trim().min(1).max(256),
-      koaCtx.params.streamId,
-    );
-    const input = parseInput(memoryReviewRequestSchema, koaCtx.request.body);
-    await requireService(options.services.memoryAdmin, 'memory admin').review({
-      streamId,
-      decision: input.decision,
-    });
-    return memoryReviewResponseSchema.parse({ ok: true });
-  }), { mutation: true });
-  register('post', '/memory/archive', async (koaCtx) => memoryDomain(async () => {
-    const input = parseInput(memoryArchiveRequestSchema, koaCtx.request.body);
-    await requireService(options.services.memoryAdmin, 'memory admin').archive(input);
-    return memoryArchiveResponseSchema.parse({ ok: true });
-  }), { mutation: true });
-  register('post', '/memory/forget', async (koaCtx) => memoryDomain(async () => {
-    const input = parseInput(memoryForgetRequestSchema, koaCtx.request.body);
-    const forgotten = await requireService(
-      options.services.memoryAdmin,
-      'memory admin',
-    ).forget(input);
-    return memoryForgetResponseSchema.parse({ forgotten });
-  }), { mutation: true });
-  register('post', '/memory/probe/:workload', async (koaCtx) => memoryDomain(async () => {
-    parseInput(emptyRequestSchema, koaCtx.request.body ?? {});
-    const workload = parseInput(
-      memoryProbeWorkloadSchema,
-      koaCtx.params.workload,
-    );
-    const service = requireService(options.services.memoryStatus, 'memory status');
-    return memoryProbeResponseSchema.parse(await service.probeExtraction());
   }), { mutation: true });
 
   register('get', '/tts', async () => {

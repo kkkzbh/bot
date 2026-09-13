@@ -49,7 +49,6 @@ describe('prompt fragment policy service', () => {
       source: 'default',
       updatedAt: null,
       config: {
-        relationshipState: true,
         attachmentReferences: true,
         nativeCapabilities: true,
       },
@@ -58,7 +57,6 @@ describe('prompt fragment policy service', () => {
     await expect(service.put('sakiko', {
       expectedRevision: 0,
       config: {
-        relationshipState: false,
         attachmentReferences: true,
         nativeCapabilities: false,
       },
@@ -68,7 +66,6 @@ describe('prompt fragment policy service', () => {
       source: 'override',
       updatedAt: '2026-07-29T01:02:03.000Z',
       config: {
-        relationshipState: false,
         attachmentReferences: true,
         nativeCapabilities: false,
       },
@@ -80,7 +77,6 @@ describe('prompt fragment policy service', () => {
     await service.put('sakiko', {
       expectedRevision: 0,
       config: {
-        relationshipState: false,
         attachmentReferences: false,
         nativeCapabilities: true,
       },
@@ -88,7 +84,6 @@ describe('prompt fragment policy service', () => {
     await service.put('empty', {
       expectedRevision: 0,
       config: {
-        relationshipState: true,
         attachmentReferences: false,
         nativeCapabilities: false,
       },
@@ -97,7 +92,6 @@ describe('prompt fragment policy service', () => {
     await expect(service.put('sakiko', {
       expectedRevision: 0,
       config: {
-        relationshipState: true,
         attachmentReferences: true,
         nativeCapabilities: true,
       },

@@ -39,9 +39,3 @@ Plugin enabled
 ```
 
 The Admin API updates a single native Tool through `PATCH /api/admin/v1/agent/tools/:name`. It reconstructs and persists the full ChatLuna Tool item so unrelated permission fields remain explicit and intact. MCP Tools continue through the MCP-owned endpoint.
-
-## Memory boundary
-
-`memory_search` remains one standalone Tool. The memory service already owns extraction, review, retention, provenance, and Admin workflows; these service capabilities are not additional model-callable components.
-
-Promote Memory to a Plugin only when it gains at least two jointly managed Agent components, such as `memory_search` plus a memory Skill or MCP server, with a shared enablement and policy lifecycle. Until that condition exists, a Plugin would add UI hierarchy without creating a real runtime boundary.

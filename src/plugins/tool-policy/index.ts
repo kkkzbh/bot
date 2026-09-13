@@ -15,7 +15,6 @@ import type {
 } from '../../types/tool-policy.js';
 import {
   GLOBAL_DEFAULT_SCOPE_ID,
-  LEGACY_TOOL_NAME_ALIASES,
   PRIVATE_DEFAULT_SCOPE_ID,
   TOOL_CATALOG,
   TOOL_CATALOG_MAP,
@@ -538,9 +537,6 @@ export class ToolPolicyService implements ToolPolicyServiceLike {
 
   private normalizePersistedOverride(row: ToolOverrideRecord): { normalized: ToolOverrideRecord; shouldUpdate: boolean } | null {
     const originalToolName = normalizeText(row.toolName);
-    const aliasedToolName = Object.prototype.hasOwnProperty.call(LEGACY_TOOL_NAME_ALIASES, originalToolName)
-      ? LEGACY_TOOL_NAME_ALIASES[originalToolName]
-      : originalToolName;
     const routeProfile = normalizeText(row.routeProfile);
     const scopeKind = normalizeText(row.scopeKind);
     const scopeId = normalizeText(row.scopeId);
@@ -548,8 +544,7 @@ export class ToolPolicyService implements ToolPolicyServiceLike {
     const updatedAt = Number(row.updatedAt ?? 0);
 
     if (
-      aliasedToolName == null ||
-      !aliasedToolName ||
+      !originalToolName ||
       !isToolRouteProfile(routeProfile) ||
       !isToolScopeKind(scopeKind) ||
       !scopeId
@@ -561,7 +556,7 @@ export class ToolPolicyService implements ToolPolicyServiceLike {
       normalized: {
         ...row,
         id: Number(row.id),
-        toolName: aliasedToolName,
+        toolName: originalToolName,
         routeProfile,
         scopeKind,
         scopeId,
@@ -569,7 +564,6 @@ export class ToolPolicyService implements ToolPolicyServiceLike {
         updatedAt,
       },
       shouldUpdate:
-        aliasedToolName !== originalToolName ||
         routeProfile !== row.routeProfile ||
         scopeKind !== row.scopeKind ||
         scopeId !== row.scopeId ||

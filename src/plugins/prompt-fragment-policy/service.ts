@@ -12,7 +12,6 @@ const PRESET_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 type PromptFragmentPolicyRecord = {
   contextPresetId: string;
   revision: number;
-  relationshipState: number;
   attachmentReferences: number;
   nativeCapabilities: number;
   updatedAt: number;
@@ -100,7 +99,6 @@ export class PromptFragmentPolicyService implements PromptFragmentPolicyServiceL
       const nextRevision = actualRevision + 1;
       const values = {
         revision: nextRevision,
-        relationshipState: Number(config.relationshipState),
         attachmentReferences: Number(config.attachmentReferences),
         nativeCapabilities: Number(config.nativeCapabilities),
         updatedAt,
@@ -257,7 +255,6 @@ async function readRecord(
   return {
     contextPresetId,
     revision: Number(row.revision),
-    relationshipState: Number(row.relationshipState),
     attachmentReferences: Number(row.attachmentReferences),
     nativeCapabilities: Number(row.nativeCapabilities),
     updatedAt: Number(row.updatedAt),
@@ -270,7 +267,6 @@ function stateFromRecord(
 ): PromptFragmentPolicyState {
   if (!record) return defaultState(contextPresetId);
   const config: PromptFragmentPolicyConfig = promptFragmentPolicyConfigSchema.parse({
-    relationshipState: record.relationshipState === 1,
     attachmentReferences: record.attachmentReferences === 1,
     nativeCapabilities: record.nativeCapabilities === 1,
   });

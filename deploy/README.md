@@ -77,50 +77,11 @@ The `qqbot` package is always built and bundled from the current `HEAD` commit. 
 
 When a full deploy is required, the script runs typecheck, tests, build, packages `qqbot` with the sibling `../chatluna` checkout, uploads one tarball, and asks the server installer to replace the single active instance. LLBot release zips are cached locally under `.tmp/deploy-cache`.
 
-For the one-time Context/Role preset cutover, follow
-[`docs/context-preset-cutover.md`](../docs/context-preset-cutover.md). The
-runbook uploads the verified release while leaving the active application and
-services unchanged:
+Deployment accepts Model Config V4 and the current Context/Role and natural-trigger configuration. Initialize and validate these documents before installation.
 
-```bash
-QQBOT_DEPLOY_MODE=upload-only deploy/deploy.sh km6
-```
+The installer disables `qqbot.target` and persists a deployment transaction before offline changes. It snapshots the application and runtime data together. Failures before startup restore that snapshot; failures after startup retain the new data and require roll-forward repair. Successful verification re-enables the target and clears the transaction.
 
-The uploaded bundle remains at `/opt/qqbot/incoming/qqbot.tar.gz`. The
-installer owns the stopped migration transaction after the read-only
-preflight. Ordinary deployment can retain the stopped state with
-`QQBOT_DEPLOY_ACTIVATION_MODE=keep-stopped`; that mode deliberately keeps the
-legacy runtime catalog until an explicit start and successful verification.
-
-Snapshot rollback is limited to the interval where `qqbot.target` remains
-stopped. The installer transfers ownership to the new application/database
-pair immediately before the first target start. Any later verification or
-cutover-gate failure stops the target and requires roll-forward repair; it
-does not restore the database snapshot because Koishi or another plugin may
-already have committed new writes.
-
-Before the first offline mutation, the installer disables `qqbot.target` and
-atomically persists `/opt/qqbot/shared/deployment-transaction.state`. The
-target remains disabled across reboots while the application/database swap and
-runtime verification are incomplete. A later installer invocation resumes the
-recorded phase even when the database already reports schema V3. Offline
-interruptions restore the paired snapshot; runtime-owned interruptions keep the
-V3 application and database paired and continue roll-forward. Only the final
-successful verifier re-enables `qqbot.target` and clears the transaction record.
-
-`qqbot-koishi.service` publishes a private process-bound Memory V3 readiness
-marker under `/run/qqbot` after strict schema and live model-binding startup
-validation. Host verification requires the marker PID to match systemd's
-current `MainPID`; an HTTP listener without the Memory plugin is not considered
-ready.
-
-The same coordinated installer owns the one-time canonical model configuration
-cutover. Follow
-[`docs/model-config-cutover.md`](../docs/model-config-cutover.md) to prepare the
-explicit ambiguity mapping, review the zero-write preflight contract, and
-verify the cross-migration rollback material. A clean installation must import
-or initialize an explicit canonical model-config document and KEK before
-startup; the installer never guesses model credentials or endpoints.
+Use `QQBOT_DEPLOY_MODE=upload-only` to upload a bundle, or `QQBOT_DEPLOY_ACTIVATION_MODE=keep-stopped` to install with the target stopped.
 
 ## Services
 
@@ -146,7 +107,7 @@ Quadlet is the only PMHQ lifecycle owner. Its healthcheck delays systemd readine
 
 Do not restart or recreate PMHQ during ordinary deploys, code updates, or bot restarts. PMHQ contains the QQ desktop device profile; touching it can make QQ treat the server as a new device. Restart LLBot and Koishi for normal runtime recovery.
 
-The first deployment that migrates an existing Compose-managed PMHQ container to Quadlet replaces that container once while preserving `/opt/qqbot/data/pmhq/QQ`. Perform that migration in a maintenance window and verify QQ login immediately afterward. Later ordinary deploys leave the running PMHQ unit untouched.
+Deployments use the PMHQ Quadlet service and preserve `/opt/qqbot/data/pmhq/QQ`. Application deployments leave the running PMHQ unit untouched.
 
 ## Operations
 
@@ -162,3 +123,9 @@ ssh km6 'bash /opt/qqbot/app/qqbot/deploy/verify.sh full'
 ```
 
 Use `systemctl restart qqbot-pmhq.service` only for explicit QQ login recovery. `scripts/server-recover-qq-login.sh` temporarily changes the dedicated PMHQ environment, restarts PMHQ, and restores the original quick-login value after manual recovery.
+
+## Cleanup release prerequisites
+
+Before installing this release, stop Koishi, back up `/opt/qqbot/data/model-config.json`, and remove its top-level `migration` field and the `affinity.analysis` and `memory.extract` bindings. Keep all active bindings, connections, model profiles, and encrypted secrets. The installer validates the document against the shipped schema before activation.
+
+Finish any active deployment transaction with its original installer before updating. New transactions use schema version 2 and retain application/database snapshot recovery and runtime ownership checks.

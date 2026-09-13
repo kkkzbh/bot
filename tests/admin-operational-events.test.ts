@@ -88,7 +88,7 @@ describe('operational event service', () => {
         .mockResolvedValueOnce([serviceStatus('healthy')]),
       readServiceInvocationJournal: vi.fn(async () => ['journal line']),
     };
-    const service = new OperationalEventService(database as any, manager as any, () => undefined, createLogger());
+    const service = new OperationalEventService(database as any, manager as any, createLogger());
 
     await service.sync();
     const pending = await service.list({ view: 'pending', page: 1, pageSize: 20 });
@@ -105,38 +105,6 @@ describe('operational event service', () => {
     expect(history.items[0]).toMatchObject({ status: 'resolved', resolution: 'recovered' });
   });
 
-  it('surfaces V2 dead-letter work without exposing legacy replay actions', async () => {
-    const database = createDatabase();
-    const manager = {
-      readServiceFailureJournal: vi.fn(async () => ({ entries: [], cursor: 'cursor-1' })),
-      readRuntimeIssueJournal: vi.fn(async () => ({ entries: [], cursor: 'runtime-cursor-1' })),
-      getServiceStatuses: vi.fn(async () => []),
-    };
-    const memoryAdmin = {
-      getOperationalAttentionItems: vi.fn(async () => [{
-        key: 'memory-work:7',
-        type: 'memory_work_dead_letter',
-        title: 'extract 记忆任务进入 dead letter',
-        detail: 'provider/request',
-        memoryWorkId: 7,
-        occurredAt: 1_800_000_000_000,
-      }]),
-    };
-    const service = new OperationalEventService(database as any, manager as any, () => memoryAdmin as any, createLogger());
-
-    await service.sync();
-    const [event] = (await service.list({ view: 'pending', page: 1, pageSize: 20 })).items;
-
-    expect(event).toMatchObject({
-      sourceKey: 'memory:memory-work:7',
-      type: 'memory_job_dead_letter',
-      availableActions: ['acknowledge'],
-    });
-    await expect(service.runAction(event.id, 'retry')).rejects.toThrow(
-      '不支持操作 retry',
-    );
-  });
-
   it('moves acknowledged events from pending into history', async () => {
     const database = createDatabase();
     const manager = {
@@ -145,7 +113,7 @@ describe('operational event service', () => {
       getServiceStatuses: vi.fn(async () => [serviceStatus('degraded')]),
       readServiceInvocationJournal: vi.fn(async () => []),
     };
-    const service = new OperationalEventService(database as any, manager as any, () => undefined, createLogger());
+    const service = new OperationalEventService(database as any, manager as any, createLogger());
 
     await service.sync();
     const [event] = (await service.list({ view: 'pending', page: 1, pageSize: 20 })).items;
@@ -166,7 +134,7 @@ describe('operational event service', () => {
       readRuntimeIssueJournal: vi.fn(async () => ({ entries: [], cursor: 'runtime-cursor-1' })),
       getServiceStatuses: vi.fn(async () => []),
     };
-    const service = new OperationalEventService(database as any, manager as any, () => undefined, createLogger());
+    const service = new OperationalEventService(database as any, manager as any, createLogger());
     const now = Date.now();
     for (let index = 0; index < 25; index += 1) {
       await database.create('admin_operational_event', {
@@ -200,7 +168,7 @@ describe('operational event service', () => {
       readRuntimeIssueJournal: vi.fn(async () => ({ entries: [], cursor: 'runtime-cursor-1' })),
       getServiceStatuses: vi.fn(async () => []),
     };
-    const service = new OperationalEventService(database as any, manager as any, () => undefined, createLogger());
+    const service = new OperationalEventService(database as any, manager as any, createLogger());
     service.captureRuntimeLog({
       id: 101,
       cursor: 'logger-101',
@@ -240,7 +208,7 @@ describe('operational event service', () => {
       readRuntimeIssueJournal: vi.fn(async () => ({ entries: [], cursor: 'runtime-cursor-1' })),
       getServiceStatuses: vi.fn(async () => []),
     };
-    const service = new OperationalEventService(database as any, manager as any, () => undefined, createLogger());
+    const service = new OperationalEventService(database as any, manager as any, createLogger());
     service.captureRuntimeLog({
       id: 111,
       cursor: 'logger-111',
@@ -271,59 +239,6 @@ describe('operational event service', () => {
       expect.stringContaining('code=30001'),
       expect.stringContaining('code 103'),
     ]));
-  });
-
-  it('migrates existing same-title runtime records into one auditable event cluster', async () => {
-    const database = createDatabase();
-    const now = 1_800_000_000_000;
-    for (const [index, details, occurrenceCount] of [
-      [1, 'tunnel connection failed: context canceled', 12],
-      [2, 'tunnel connection failed: application error 0x0 (remote)', 7],
-    ] as const) {
-      await database.create('admin_operational_event', {
-        sourceKey: `runtime:legacy:${index}`,
-        source: 'runtime',
-        type: 'runtime_warning',
-        severity: 'warning',
-        status: 'open',
-        resolution: null,
-        title: 'cloudflared 运行警告',
-        summary: details,
-        component: 'cloudflared',
-        fingerprint: `legacy-${index}`,
-        details,
-        occurrenceCount,
-        unit: 'cloudflared-qqbot-hbu-jw.service',
-        invocationId: `invocation-${index}`,
-        occurredAt: now + index,
-        lastOccurredAt: now + index,
-        acknowledgedAt: null,
-        resolvedAt: null,
-        updatedAt: now,
-      });
-    }
-    const manager = {
-      readServiceFailureJournal: vi.fn(async () => ({ entries: [], cursor: 'cursor-1' })),
-      readRuntimeIssueJournal: vi.fn(async () => ({ entries: [], cursor: 'runtime-cursor-1' })),
-      getServiceStatuses: vi.fn(async () => []),
-      readServiceInvocationJournal: vi.fn(async () => []),
-    };
-    const service = new OperationalEventService(database as any, manager as any, () => undefined, createLogger());
-
-    await service.sync();
-    const pending = await service.list({ view: 'pending', page: 1, pageSize: 20 });
-    const history = await service.list({ view: 'history', page: 1, pageSize: 20 });
-    const detail = await service.detail(pending.items[0].id);
-
-    expect(pending.items).toMatchObject([{
-      title: 'cloudflared 运行警告',
-      occurrenceCount: 19,
-    }]);
-    expect(history.items).toEqual(expect.arrayContaining([
-      expect.objectContaining({ resolution: 'deduplicated' }),
-    ]));
-    expect(detail.occurrences).toHaveLength(2);
-    expect(detail.occurrences.reduce((total, item) => total + item.occurrenceCount, 0)).toBe(19);
   });
 
   it('normalizes volatile journal metadata inside an occurrence variant', async () => {
@@ -358,7 +273,7 @@ describe('operational event service', () => {
       getServiceStatuses: vi.fn(async () => []),
       readServiceInvocationJournal: vi.fn(async () => []),
     };
-    const service = new OperationalEventService(database as any, manager as any, () => undefined, createLogger());
+    const service = new OperationalEventService(database as any, manager as any, createLogger());
 
     await service.sync();
     const [event] = (await service.list({ view: 'pending', page: 1, pageSize: 20 })).items;
@@ -375,7 +290,7 @@ describe('operational event service', () => {
       readRuntimeIssueJournal: vi.fn(async () => ({ entries: [], cursor: 'runtime-cursor-1' })),
       getServiceStatuses: vi.fn(async () => []),
     };
-    const service = new OperationalEventService(database as any, manager as any, () => undefined, createLogger());
+    const service = new OperationalEventService(database as any, manager as any, createLogger());
     service.captureRuntimeLog({
       id: 201,
       cursor: 'logger-201',
@@ -426,7 +341,7 @@ describe('operational event service', () => {
       getServiceStatuses: vi.fn(async () => []),
       readServiceInvocationJournal: vi.fn(async () => ['stack line']),
     };
-    const service = new OperationalEventService(database as any, manager as any, () => undefined, createLogger());
+    const service = new OperationalEventService(database as any, manager as any, createLogger());
 
     await service.sync();
     const [event] = (await service.list({ view: 'pending', page: 1, pageSize: 20 })).items;
@@ -461,7 +376,7 @@ describe('operational event service', () => {
       })),
       getServiceStatuses: vi.fn(async () => []),
     };
-    const service = new OperationalEventService(database as any, manager as any, () => undefined, createLogger());
+    const service = new OperationalEventService(database as any, manager as any, createLogger());
     service.captureRuntimeLog({
       id: 301,
       cursor: 'logger-301',
@@ -501,7 +416,7 @@ describe('operational event service', () => {
       })),
       getServiceStatuses: vi.fn(async () => []),
     };
-    const service = new OperationalEventService(database as any, manager as any, () => undefined, createLogger());
+    const service = new OperationalEventService(database as any, manager as any, createLogger());
 
     await service.sync();
     const [event] = (await service.list({ view: 'pending', page: 1, pageSize: 20 })).items;
@@ -524,23 +439,20 @@ describe('operational event service', () => {
       }),
       getServiceStatuses: vi.fn(async () => []),
     };
-    const memoryAdmin = {
-      getOperationalAttentionItems: vi.fn(async () => [{
-        key: 'memory-work:8',
-        type: 'memory_work_dead_letter',
-        title: 'extract 记忆任务进入 dead letter',
-        detail: 'provider/request',
-        memoryWorkId: 8,
-        occurredAt: 1_800_000_000_000,
-      }]),
-    };
     const service = new OperationalEventService(
       database as any,
       manager as any,
-      () => memoryAdmin as any,
       createLogger(),
     );
 
+    service.captureRuntimeLog({
+      id: 1,
+      cursor: 'logger-1',
+      timestamp: Date.now(),
+      level: 'error',
+      namespace: 'provider',
+      content: 'request failed',
+    });
     await service.sync();
     const pending = await service.list({ view: 'pending', page: 1, pageSize: 20 });
 
@@ -550,10 +462,7 @@ describe('operational event service', () => {
         component: 'operational-events',
         summary: expect.stringContaining('runtime journal collection failed'),
       }),
-      expect.objectContaining({
-        source: 'memory',
-        type: 'memory_job_dead_letter',
-      }),
+      expect.objectContaining({ source: 'runtime', component: 'provider' }),
     ]));
   });
 });

@@ -135,3 +135,14 @@ These scripts are direct runtime helpers for this workspace.
 ## Testing Policy
 
 Test maintenance follows [`docs/testing-policy.md`](docs/testing-policy.md). Keep tests focused on stable user behavior, runtime contracts, artifact shape, and ownership boundaries.
+
+## Codeforces
+
+```text
+cf.profile tourist
+cf.rating tourist
+cf.submissions tourist 10
+cf.contests upcoming 10
+```
+
+Commands return profile cards, rating charts, submissions, and contests directly. Limits range from 1 to 20 (default 10). Contest modes: `upcoming`, `running`, `recent_finished`. Times use Asia/Shanghai.

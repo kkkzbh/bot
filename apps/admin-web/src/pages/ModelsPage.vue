@@ -82,17 +82,8 @@ const WORKLOAD_DETAILS: Record<string, {
   'main.chat': {
     label: '主对话',
   },
-  'memory.extract': {
-    label: '记忆提炼',
-  },
-  'affinity.analysis': {
-    label: '关系分析',
-  },
   'naturalTrigger.decision': {
     label: '自然触发判断',
-  },
-  'agent.subagent.default': {
-    label: 'Sub-Agent 默认模型',
   },
   'sticker.index': {
     label: '表情索引',
@@ -185,7 +176,7 @@ const canOperateSelectedConnection = computed(() => Boolean(
 const selectedAuthState = computed(() => connectionAuthState(selectedConnectionId.value));
 const orderedBindings = computed(() => orderModelSettingBindings(
   draft.value?.bindings ?? [],
-));
+).filter(({ binding }) => Object.hasOwn(WORKLOAD_DETAILS, binding.workload)));
 
 function connectionConfigured(connectionId: string): boolean {
   const status = connectionAuthState(connectionId)?.status;
@@ -656,7 +647,7 @@ function bindingMeta(workload: string): {
   label: string;
 } {
   return WORKLOAD_DETAILS[workload] ?? {
-    label: workload.replace(/^agent\.subagent\./, 'Agent · '),
+    label: workload,
   };
 }
 
@@ -767,48 +758,6 @@ function setBindingModel(binding: BindingDraft, value: unknown): void {
 function handleModelSelectVisibility(binding: BindingDraft, visible: boolean): void {
   if (!visible || binding.mode !== 'dedicated') return;
   void ensureCatalog(binding.connectionId, false);
-}
-
-async function addAgentOverride(): Promise<void> {
-  if (!draft.value) return;
-  try {
-    const result = await ElMessageBox.prompt(
-      '输入运行时使用的完整 Agent canonical ID（例如 builtin:plan、preset:researcher）。ID 会原样保存，不会改名或归一化；模型仅在此统一配置页维护。',
-      '新增 Agent 模型 override',
-      {
-        confirmButtonText: '新增',
-        cancelButtonText: '取消',
-        inputPlaceholder: 'builtin:plan',
-        inputPattern: /^[a-z0-9](?:[a-z0-9._:-]*[a-z0-9])?$/,
-        inputErrorMessage: '请输入完整 canonical Agent ID；可使用小写字母、数字、点、下划线、冒号和短横线。',
-      },
-    );
-    const workload = `agent.subagent.${result.value.trim()}`;
-    if (workload === 'agent.subagent.default'
-      || draft.value.bindings.some((binding) => binding.workload === workload)) {
-      ElMessage.error(`${workload} 已存在。`);
-      return;
-    }
-    draft.value.bindings.push({ workload, mode: 'inheritInvocation' });
-  } catch {
-    // Dialog cancelled.
-  }
-}
-
-async function removeAgentOverride(index: number): Promise<void> {
-  const binding = draft.value?.bindings[index];
-  if (!binding || WORKLOAD_DETAILS[binding.workload]) return;
-  try {
-    await ElMessageBox.confirm(`删除 ${binding.workload} 的模型 override？`, '删除 Agent override', {
-      type: 'warning',
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-    });
-  } catch {
-    return;
-  }
-  draft.value?.bindings.splice(index, 1);
-  pruneUnusedCatalogModels();
 }
 
 async function probeConnection(connectionId: string): Promise<void> {
@@ -1369,7 +1318,6 @@ onBeforeUnmount(() => {
         <div>
           <h2>模型设置</h2>
         </div>
-        <el-button size="small" @click="addAgentOverride">新增 Agent 设置</el-button>
       </div>
       <div class="binding-list">
         <article
@@ -1437,15 +1385,6 @@ onBeforeUnmount(() => {
               </div>
             </template>
           </div>
-          <el-button
-            v-if="!WORKLOAD_DETAILS[binding.workload]"
-            class="remove-binding"
-            text
-            type="danger"
-            @click="removeAgentOverride(sourceIndex)"
-          >
-            删除
-          </el-button>
         </article>
       </div>
     </section>
@@ -1487,7 +1426,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.load-error{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px 20px;color:#923b3b;background:#fff5f5}.load-error strong{font-size:13px}.load-error p{margin:4px 0 0;font-size:10px}.binding-panel,.connections-panel{margin-bottom:16px;overflow:hidden}.binding-list{display:grid}.binding-row{position:relative;display:grid;grid-template-columns:minmax(220px,.75fr) minmax(0,2fr);gap:24px;align-items:center;padding:15px 18px;border-top:1px solid var(--line)}.binding-row.binding-target{background:#f2f6ff;box-shadow:inset 3px 0 #416de0}.binding-row:first-child{border-top:0}.binding-purpose{min-width:0}.binding-purpose strong{display:block;color:#344056;font-size:12px}.binding-controls{display:grid;grid-template-columns:minmax(130px,.75fr) minmax(160px,1fr) minmax(180px,1.3fr);gap:8px}.binding-control{min-width:0}.binding-control>span{display:block;margin:0 0 5px;color:#8a94a3;font-size:9px}.binding-control>.el-select{width:100%}.binding-control:first-child:last-child{grid-column:1/-1}.remove-binding{position:absolute;right:8px;top:4px}.connections-layout{height:500px;display:grid;grid-template-columns:260px minmax(0,1fr)}.connection-list{min-height:0;overflow-y:auto;padding:12px;border-right:1px solid var(--line);background:#fbfcfe}.connection-list>.el-input{margin-bottom:10px}.connection-list>button{width:100%;display:flex;align-items:center;justify-content:flex-start;gap:10px;margin:3px 0;padding:9px 10px;border:1px solid transparent;border-radius:9px;text-align:left;transition:background .16s ease,border-color .16s ease,box-shadow .16s ease}.connection-list>button.is-configured{background:#f0faf4}.connection-list>button.needs-configuration{background:#fff2f1}.connection-list>button.is-configured:hover{background:#e7f7ed}.connection-list>button.needs-configuration:hover{background:#ffe9e7}.connection-list>button.active{border-color:#9fb7f0;box-shadow:inset 3px 0 #416de0}.provider-mark{width:30px;height:30px;display:grid;flex:none;place-items:center;border-radius:9px}.provider-mark img{width:19px;height:19px;object-fit:contain}.provider-openai{color:#087f6f;background:#dff6ef}.provider-copilot{color:#533c9d;background:#eee9ff}.provider-deepseek{background:#e9f0ff}.provider-siliconflow{background:#eee8ff}.provider-volcengine{background:#e8fbfb}.provider-xiaomi{color:#f56600;background:#fff0e5}.connection-name{min-width:0}.connection-list strong{display:block;overflow:hidden;color:#3b4659;font-size:11px;text-overflow:ellipsis;white-space:nowrap}.connection-editor{min-width:0;min-height:0;overflow-y:auto;scrollbar-gutter:stable;padding:20px 22px}.editor-title,.subsection-title{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:nowrap}.editor-title h3{margin:3px 0;color:#2f3c51;font-size:18px}.editor-title>div:last-child{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}.probe-result{margin-top:14px;padding:8px 10px;border-radius:7px;color:#2e6b4c;background:#effaf4;font-size:10px}.connection-form,.model-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px;margin-top:20px}.connection-form .span-2,.model-form .span-2{grid-column:1/-1}.secret-card,.oauth-card{margin-top:14px;padding:14px 16px;border:1px solid #dfe6f2;border-radius:10px;background:#f8faff}.secret-card{display:grid;grid-template-columns:minmax(220px,1fr) auto;align-items:center;gap:12px 20px}.secret-card strong,.oauth-card strong{color:#344056;font-size:11px}.secret-title,.oauth-title{display:flex;align-items:center;gap:8px;min-width:0}.secret-card>.el-input{grid-column:1/-1}.oauth-card{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px 20px}.oauth-actions{display:flex;justify-content:flex-end}.oauth-attempt{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding-top:12px;border-top:1px solid #dfe6f2}.oauth-attempt code{padding:7px 10px;border:1px solid #d7dfed;border-radius:7px;background:#fff;font-size:14px;font-weight:700;letter-spacing:.08em}.catalog-section,.models-section{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}.catalog-heading{display:flex;align-items:baseline}.catalog-heading h4,.subsection-title h4{min-width:0;margin:0;color:#354156;font-size:13px;white-space:nowrap}.catalog-heading h4{display:flex;align-items:baseline;gap:6px}.catalog-count{color:#354156;font-variant-numeric:tabular-nums}.catalog-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px;margin-top:10px;border-top:1px solid var(--line)}.catalog-model{display:flex;min-width:0;min-height:36px;align-items:center;padding:6px 4px;border-bottom:1px solid var(--line);transition:background-color .16s ease}.catalog-model:hover{background:#f8faff}.catalog-model strong{overflow:hidden;color:#344056;font-size:11px;text-overflow:ellipsis;white-space:nowrap}.catalog-loading,.catalog-empty{min-height:96px;display:grid;align-items:center;margin-top:10px;color:#8a94a3;font-size:10px}.catalog-loading{padding:6px 4px}.catalog-empty{place-items:center;border-top:1px solid var(--line);text-align:center}.catalog-error{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-top:12px;padding:10px 12px;border:1px solid #f0caca;border-radius:8px;color:#963d49;background:#fff7f7}.catalog-error strong{display:block;font-size:10px}.catalog-error p{margin:3px 0 0;font-size:9px;line-height:1.5}.models-section :deep(.el-collapse){margin-top:12px;border-top:1px solid var(--line)}.models-section :deep(.el-collapse-item__header){display:flex;align-items:center;min-height:40px;height:auto;line-height:1.2}.models-section :deep(.el-collapse-item__title){min-width:0;display:block;flex:1}.models-section :deep(.el-collapse-item__arrow){flex:none;margin-left:8px;transition:transform .18s ease}.models-section :deep(.el-collapse-item__arrow.is-active){transform:rotate(90deg)}.models-section :deep(.el-collapse-item__content){padding:0 4px 18px}.model-title{min-width:0;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;overflow:hidden}.model-title strong{min-width:0;overflow:hidden;color:#374357;font-size:11px;text-overflow:ellipsis;white-space:nowrap}.model-title .el-tag{flex:none}.remove-model{align-items:flex-end}.remove-model :deep(.el-form-item__content){justify-content:flex-end}
+.load-error{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px 20px;color:#923b3b;background:#fff5f5}.load-error strong{font-size:13px}.load-error p{margin:4px 0 0;font-size:10px}.binding-panel,.connections-panel{margin-bottom:16px;overflow:hidden}.binding-list{display:grid}.binding-row{position:relative;display:grid;grid-template-columns:minmax(220px,.75fr) minmax(0,2fr);gap:24px;align-items:center;padding:15px 18px;border-top:1px solid var(--line)}.binding-row.binding-target{background:#f2f6ff;box-shadow:inset 3px 0 #416de0}.binding-row:first-child{border-top:0}.binding-purpose{min-width:0}.binding-purpose strong{display:block;color:#344056;font-size:12px}.binding-controls{display:grid;grid-template-columns:minmax(130px,.75fr) minmax(160px,1fr) minmax(180px,1.3fr);gap:8px}.binding-control{min-width:0}.binding-control>span{display:block;margin:0 0 5px;color:#8a94a3;font-size:9px}.binding-control>.el-select{width:100%}.binding-control:first-child:last-child{grid-column:1/-1}.connections-layout{height:500px;display:grid;grid-template-columns:260px minmax(0,1fr)}.connection-list{min-height:0;overflow-y:auto;padding:12px;border-right:1px solid var(--line);background:#fbfcfe}.connection-list>.el-input{margin-bottom:10px}.connection-list>button{width:100%;display:flex;align-items:center;justify-content:flex-start;gap:10px;margin:3px 0;padding:9px 10px;border:1px solid transparent;border-radius:9px;text-align:left;transition:background .16s ease,border-color .16s ease,box-shadow .16s ease}.connection-list>button.is-configured{background:#f0faf4}.connection-list>button.needs-configuration{background:#fff2f1}.connection-list>button.is-configured:hover{background:#e7f7ed}.connection-list>button.needs-configuration:hover{background:#ffe9e7}.connection-list>button.active{border-color:#9fb7f0;box-shadow:inset 3px 0 #416de0}.provider-mark{width:30px;height:30px;display:grid;flex:none;place-items:center;border-radius:9px}.provider-mark img{width:19px;height:19px;object-fit:contain}.provider-openai{color:#087f6f;background:#dff6ef}.provider-copilot{color:#533c9d;background:#eee9ff}.provider-deepseek{background:#e9f0ff}.provider-siliconflow{background:#eee8ff}.provider-volcengine{background:#e8fbfb}.provider-xiaomi{color:#f56600;background:#fff0e5}.connection-name{min-width:0}.connection-list strong{display:block;overflow:hidden;color:#3b4659;font-size:11px;text-overflow:ellipsis;white-space:nowrap}.connection-editor{min-width:0;min-height:0;overflow-y:auto;scrollbar-gutter:stable;padding:20px 22px}.editor-title,.subsection-title{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:nowrap}.editor-title h3{margin:3px 0;color:#2f3c51;font-size:18px}.editor-title>div:last-child{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}.probe-result{margin-top:14px;padding:8px 10px;border-radius:7px;color:#2e6b4c;background:#effaf4;font-size:10px}.connection-form,.model-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px;margin-top:20px}.connection-form .span-2,.model-form .span-2{grid-column:1/-1}.secret-card,.oauth-card{margin-top:14px;padding:14px 16px;border:1px solid #dfe6f2;border-radius:10px;background:#f8faff}.secret-card{display:grid;grid-template-columns:minmax(220px,1fr) auto;align-items:center;gap:12px 20px}.secret-card strong,.oauth-card strong{color:#344056;font-size:11px}.secret-title,.oauth-title{display:flex;align-items:center;gap:8px;min-width:0}.secret-card>.el-input{grid-column:1/-1}.oauth-card{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px 20px}.oauth-actions{display:flex;justify-content:flex-end}.oauth-attempt{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding-top:12px;border-top:1px solid #dfe6f2}.oauth-attempt code{padding:7px 10px;border:1px solid #d7dfed;border-radius:7px;background:#fff;font-size:14px;font-weight:700;letter-spacing:.08em}.catalog-section,.models-section{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}.catalog-heading{display:flex;align-items:baseline}.catalog-heading h4,.subsection-title h4{min-width:0;margin:0;color:#354156;font-size:13px;white-space:nowrap}.catalog-heading h4{display:flex;align-items:baseline;gap:6px}.catalog-count{color:#354156;font-variant-numeric:tabular-nums}.catalog-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px;margin-top:10px;border-top:1px solid var(--line)}.catalog-model{display:flex;min-width:0;min-height:36px;align-items:center;padding:6px 4px;border-bottom:1px solid var(--line);transition:background-color .16s ease}.catalog-model:hover{background:#f8faff}.catalog-model strong{overflow:hidden;color:#344056;font-size:11px;text-overflow:ellipsis;white-space:nowrap}.catalog-loading,.catalog-empty{min-height:96px;display:grid;align-items:center;margin-top:10px;color:#8a94a3;font-size:10px}.catalog-loading{padding:6px 4px}.catalog-empty{place-items:center;border-top:1px solid var(--line);text-align:center}.catalog-error{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-top:12px;padding:10px 12px;border:1px solid #f0caca;border-radius:8px;color:#963d49;background:#fff7f7}.catalog-error strong{display:block;font-size:10px}.catalog-error p{margin:3px 0 0;font-size:9px;line-height:1.5}.models-section :deep(.el-collapse){margin-top:12px;border-top:1px solid var(--line)}.models-section :deep(.el-collapse-item__header){display:flex;align-items:center;min-height:40px;height:auto;line-height:1.2}.models-section :deep(.el-collapse-item__title){min-width:0;display:block;flex:1}.models-section :deep(.el-collapse-item__arrow){flex:none;margin-left:8px;transition:transform .18s ease}.models-section :deep(.el-collapse-item__arrow.is-active){transform:rotate(90deg)}.models-section :deep(.el-collapse-item__content){padding:0 4px 18px}.model-title{min-width:0;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;overflow:hidden}.model-title strong{min-width:0;overflow:hidden;color:#374357;font-size:11px;text-overflow:ellipsis;white-space:nowrap}.model-title .el-tag{flex:none}.remove-model{align-items:flex-end}.remove-model :deep(.el-form-item__content){justify-content:flex-end}
 @media(prefers-reduced-motion:reduce){.catalog-model,.models-section :deep(.el-collapse-item__arrow){transition:none}}
 @media(max-width:1100px){.binding-row{grid-template-columns:minmax(180px,.7fr) minmax(0,2fr)}}@media(max-width:760px){.load-error{align-items:flex-start;flex-direction:column}.binding-row{grid-template-columns:1fr;padding:14px}.binding-controls{grid-template-columns:1fr}.connections-layout{height:auto;grid-template-columns:1fr}.connection-list{max-height:280px;overflow:auto;border-right:0;border-bottom:1px solid var(--line)}.connection-editor{overflow:visible;scrollbar-gutter:auto;padding:18px 14px}.editor-title,.subsection-title{flex-direction:column}.editor-title>div:last-child{justify-content:flex-start}.connection-form,.model-form{grid-template-columns:1fr}.connection-form .span-2,.model-form .span-2{grid-column:auto}.secret-card,.oauth-card{grid-template-columns:1fr}.secret-card>.el-input,.oauth-attempt{grid-column:auto}.oauth-actions{justify-content:flex-start}.oauth-attempt{align-items:flex-start;flex-wrap:wrap}.catalog-list{grid-template-columns:1fr}.catalog-error{align-items:flex-start;flex-direction:column}}
 </style>

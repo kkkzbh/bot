@@ -74,36 +74,6 @@ export class CanonicalModelBindingResolver {
     return this.resolveBinding(workload, binding, context);
   }
 
-  resolveAgent(
-    agentId: string,
-    context: ResolveModelBindingContext,
-  ): ResolvedModelBinding {
-    const workload = `agent.subagent.${agentId}` as ModelWorkload;
-    const override = this.bindings.get(workload);
-    if (override) return this.resolveBinding(workload, override, context);
-
-    const defaultBinding = this.bindings.get('agent.subagent.default');
-    if (!defaultBinding) {
-      throw new ModelConfigError({
-        code: 'binding_invalid',
-        operation: 'resolve',
-        stage: 'lookup',
-        workload: 'agent.subagent.default',
-        message: 'default sub-agent model binding does not exist',
-      });
-    }
-    const resolved = this.resolveBinding(
-      'agent.subagent.default',
-      defaultBinding,
-      context,
-    );
-    return {
-      ...resolved,
-      workload,
-      sourceWorkload: resolved.sourceWorkload,
-    };
-  }
-
   resolveTarget(target: InvocationModelTarget): ResolvedModelTarget {
     const connection = this.connections.get(target.connectionId);
     if (!connection) {

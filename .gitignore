@@ -39,7 +39,6 @@ data/chathub/presets/*.yml
 !data/chathub/presets/sakiko-cold.yml
 !data/chathub/presets/sydney.yml
 config/voice-tts.local.env
-docs/affinity-random-events-live-results.json
 web/.vitepress/dist
 web/.vitepress/cache
 .codex/*

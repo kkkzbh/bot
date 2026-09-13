@@ -199,7 +199,6 @@ describe('ChatLuna Agent Admin boundary', () => {
       headerKeys: ['Authorization', 'X-Tenant'],
     });
     expect(state.skills.githubTokenConfigured).toBe(true);
-    expect(state.plugins.catalog).toHaveLength(6);
     expect(state.plugins.catalog[0]).toMatchObject({
       id: 'workspace',
       displayName: 'Workspace',

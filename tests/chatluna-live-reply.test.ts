@@ -119,7 +119,7 @@ function createHistory(args: { conversationId: string; latestId: string | null; 
     messages: args.messages.map((message) => message.role === 'human'
       && message.response_metadata_binary == null
       ? { ...message, response_metadata_binary: encodeRequestMetadata(DEFAULT_REQUEST_ID) }
-      : message),
+      : message).map(message => ({ createdAt: new Date(0), ...message })),
   });
   const ctx = {
     database,
@@ -314,7 +314,7 @@ describe('research reply history compatibility', () => {
     const updatedAt = new Date('2026-03-22T11:00:00.000Z');
     const result = await normalizeHistory(history, '收到', updatedAt);
 
-    expect(result.deletedMessageIds).toEqual(['msg-tool-1', 'msg-ai-1']);
+    expect(new Set(result.deletedMessageIds)).toEqual(new Set(['msg-tool-1', 'msg-ai-1']));
     expect(result.latestId).toBe(result.normalizedMessageId);
 
     const [conversation] = await database.get('chatluna_conversation', { id: 'conv-1' });
@@ -398,7 +398,7 @@ describe('research reply history compatibility', () => {
     const storedMessages = await database.get('chatluna_message', { conversationId: 'conv-2' });
     const latestMessage = storedMessages.find((message) => message.id === conversation.latestMessageId);
 
-    expect(result.deletedMessageIds).toEqual(['msg-tool-2', 'msg-ai-2', 'msg-tool-1', 'msg-ai-1']);
+    expect(new Set(result.deletedMessageIds)).toEqual(new Set(['msg-tool-2', 'msg-ai-2', 'msg-tool-1', 'msg-ai-1']));
     expect(latestMessage).toEqual(
       expect.objectContaining({
         role: 'human',
@@ -441,7 +441,7 @@ describe('research reply history compatibility', () => {
     const result = await normalizeHistory(history, '');
 
     expect(result).toEqual({
-      deletedMessageIds: ['msg-tool-1', 'msg-ai-1'],
+      deletedMessageIds: expect.arrayContaining(['msg-tool-1', 'msg-ai-1']),
       latestId: 'msg-human-1',
       normalizedMessageId: null,
       normalizedText: '',

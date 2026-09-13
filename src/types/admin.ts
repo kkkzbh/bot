@@ -8,11 +8,6 @@ import type {
   ToolOverrideInput,
   ToolOverrideRecord,
 } from './tool-policy.js';
-import type {
-  AffinityMutationResponse,
-  AffinitySettings,
-  AffinityWhitelistInput,
-} from './affinity.js';
 
 export type ServiceAction = 'start' | 'stop' | 'restart' | 'enable';
 
@@ -55,12 +50,10 @@ export interface AdminApplyRestartTarget {
   previousInvocationId: string | null;
 }
 
-export type OperationalEventSource = 'systemd' | 'memory' | 'runtime';
+export type OperationalEventSource = 'systemd' | 'runtime';
 export type OperationalEventType =
   | 'service_start_failed'
   | 'service_controller_mismatch'
-  | 'memory_job_dead_letter'
-  | 'memory_review_required'
   | 'runtime_exception'
   | 'runtime_warning';
 export type OperationalEventSeverity = 'warning' | 'error';
@@ -250,27 +243,6 @@ export interface SynthesizeTtsSampleRequest {
   text: string;
   style: AdminTtsStyleId;
 }
-
-export interface SaveAffinitySettingsRequest {
-  settings: Partial<AffinitySettings>;
-}
-
-export interface SaveAffinityWhitelistRequest {
-  scopes: AffinityWhitelistInput[];
-}
-
-export interface AdjustAffinityUserRequest {
-  userKey: string;
-  reason: string;
-  trust?: number;
-  familiarity?: number;
-  comfort?: number;
-  tension?: number;
-}
-
-export interface SaveAffinitySettingsResponse extends AffinityMutationResponse {}
-export interface SaveAffinityWhitelistResponse extends AffinityMutationResponse {}
-export interface AdjustAffinityUserResponse extends AffinityMutationResponse {}
 
 export interface CopilotAuthState {
   authKind: 'oauth_device';

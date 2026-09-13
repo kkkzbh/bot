@@ -37,7 +37,6 @@ export function apply(ctx: Context): void {
     {
       contextPresetId: 'string',
       revision: 'unsigned',
-      relationshipState: 'unsigned',
       attachmentReferences: 'unsigned',
       nativeCapabilities: 'unsigned',
       updatedAt: 'double',

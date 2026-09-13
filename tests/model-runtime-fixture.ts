@@ -19,7 +19,6 @@ export interface TestModelRuntimeOptions {
     | null;
   mainStructuredOutput?: boolean;
   mainRequestDefaults?: ModelDefinition['requestDefaults'];
-  affinityMode?: 'inheritMain' | 'dedicated';
   naturalTriggerMode?: 'dedicated' | 'disabled';
   executor?: ModelConnectionExecutor;
 }
@@ -48,21 +47,6 @@ export function createTestModelRuntime(
       if (request.target.model.id === 'natural-trigger') {
         return { text: JSON.stringify({ trigger: false, confidence: 0 }) };
       }
-      if (request.target.model.id === 'affinity-analysis') {
-        return {
-          text: JSON.stringify({
-            route: 'ignore',
-            eventType: 'none',
-            effectTier: 'ignore',
-            category: 'none',
-            confidence: 0,
-            risk: 'none',
-            evidence: null,
-            replyHint: null,
-            reasonCode: 'test_ignore',
-          }),
-        };
-      }
       return { text: '{}' };
     },
   };
@@ -73,17 +57,6 @@ export function createTestModelRuntime(
       connectionId: 'primary',
       modelId: 'main-chat',
     },
-    options.affinityMode === 'dedicated'
-      ? {
-          workload: 'affinity.analysis',
-          mode: 'dedicated',
-          connectionId: 'primary',
-          modelId: 'affinity-analysis',
-        }
-      : {
-          workload: 'affinity.analysis',
-          mode: 'inheritMain',
-        },
     options.naturalTriggerMode === 'disabled'
       ? {
           workload: 'naturalTrigger.decision',
@@ -123,22 +96,6 @@ export function createTestModelRuntime(
         },
         timeoutMs: 90_000,
         requestDefaults: options.mainRequestDefaults ?? {},
-      },
-      {
-        id: 'affinity-analysis',
-        connectionId: 'primary',
-        displayName: 'Affinity Analysis',
-        transportModel: 'provider-affinity-analysis',
-        contextSize: 32_768,
-        requestMode: 'chat_completions',
-        structuredOutputProtocol: 'native_chat_json_schema',
-        capabilities: {
-          vision: false,
-          tools: false,
-          structuredOutput: mainStructuredOutput,
-        },
-        timeoutMs: 30_000,
-        requestDefaults: {},
       },
       {
         id: 'alternate-chat',

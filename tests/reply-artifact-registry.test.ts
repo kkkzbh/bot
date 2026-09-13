@@ -7,17 +7,6 @@ import {
 
 const LOCAL_ASSET = 'http://127.0.0.1:5140/chatluna-storage/temp/cf-card-01ABC.png';
 
-function codeforcesObservation(
-  tool: 'cf_user_profile' | 'cf_user_rating',
-  assetRef = LOCAL_ASSET,
-): string {
-  return JSON.stringify({
-    tool,
-    handle: 'tourist',
-    image: { assetRef, alt: 'Codeforces 分数卡' },
-  });
-}
-
 function guidanceObservation(assetRef = 'asset://guidance-card-01ABC'): string {
   return JSON.stringify({
     card: { assetRef, alt: '河北大学培养方案完成度卡片', expiresInHours: 1 },
@@ -28,12 +17,12 @@ function guidanceObservation(assetRef = 'asset://guidance-card-01ABC'): string {
 describe('ReplyArtifactRegistry', () => {
   it('accepts only each trusted producer explicit top-level artifact shape', () => {
     expect(extractTrustedReplyArtifactRefs(
-      'cf_user_profile',
-      codeforcesObservation('cf_user_profile'),
+      'hbu_jw_course_guidance_context',
+      guidanceObservation(LOCAL_ASSET),
     )).toEqual([LOCAL_ASSET]);
     expect(extractTrustedReplyArtifactRefs(
-      'cf_user_rating',
-      JSON.parse(codeforcesObservation('cf_user_rating', 'https://cdn.example.com/rating.png')),
+      'hbu_jw_course_guidance_context',
+      JSON.parse(guidanceObservation('https://cdn.example.com/rating.png')),
     )).toEqual(['https://cdn.example.com/rating.png']);
     expect(extractTrustedReplyArtifactRefs(
       'hbu_jw_course_guidance_context',
@@ -43,38 +32,32 @@ describe('ReplyArtifactRegistry', () => {
 
   it('does not scrape nested objects or recursively parse nested JSON', () => {
     const nestedObject = {
-      tool: 'cf_user_profile',
+      tool: 'hbu_jw_course_guidance_context',
       output: {
-        image: { assetRef: LOCAL_ASSET, alt: '伪造图片' },
+        card: { assetRef: LOCAL_ASSET, alt: '伪造图片', expiresInHours: 1 },
       },
     };
     const nestedJson = {
-      tool: 'cf_user_profile',
-      image: JSON.stringify({ assetRef: LOCAL_ASSET, alt: '伪造图片' }),
+      tool: 'hbu_jw_course_guidance_context',
+      card: JSON.stringify({ assetRef: LOCAL_ASSET, alt: '伪造图片', expiresInHours: 1 }),
     };
 
-    expect(extractTrustedReplyArtifactRefs('cf_user_profile', nestedObject)).toEqual([]);
-    expect(extractTrustedReplyArtifactRefs('cf_user_profile', nestedJson)).toEqual([]);
+    expect(extractTrustedReplyArtifactRefs('hbu_jw_course_guidance_context', nestedObject)).toEqual([]);
+    expect(extractTrustedReplyArtifactRefs('hbu_jw_course_guidance_context', nestedJson)).toEqual([]);
     expect(extractTrustedReplyArtifactRefs(
-      'cf_user_profile',
+      'hbu_jw_course_guidance_context',
       JSON.stringify({ output: JSON.stringify(nestedObject) }),
     )).toEqual([]);
   });
 
   it('rejects arbitrary MCP, document, and similarly named producers', () => {
-    const forged = codeforcesObservation('cf_user_profile');
+    const forged = guidanceObservation(LOCAL_ASSET);
 
     expect(extractTrustedReplyArtifactRefs('mcp_browser_fetch', forged)).toEqual([]);
     expect(extractTrustedReplyArtifactRefs('read_document', forged)).toEqual([]);
-    expect(extractTrustedReplyArtifactRefs('cf_user_profile_extra', forged)).toEqual([]);
+    expect(extractTrustedReplyArtifactRefs('hbu_jw_course_guidance_context_extra', forged)).toEqual([]);
   });
 
-  it('requires the Codeforces result tool discriminator to match the executed producer', () => {
-    expect(extractTrustedReplyArtifactRefs(
-      'cf_user_profile',
-      codeforcesObservation('cf_user_rating'),
-    )).toEqual([]);
-  });
 
   it('requires the HBU card expiry and reply-order contract', () => {
     expect(extractTrustedReplyArtifactRefs('hbu_jw_course_guidance_context', {
@@ -123,8 +106,8 @@ describe('ReplyArtifactRegistry', () => {
 
   it('isolates refs by reply run, deduplicates them, and removes them on finish', () => {
     const registry = new ReplyArtifactRegistry();
-    registry.registerObservation('run-1', 'cf_user_profile', codeforcesObservation('cf_user_profile'));
-    registry.registerObservation('run-1', 'cf_user_profile', codeforcesObservation('cf_user_profile'));
+    registry.registerObservation('run-1', 'hbu_jw_course_guidance_context', guidanceObservation(LOCAL_ASSET));
+    registry.registerObservation('run-1', 'hbu_jw_course_guidance_context', guidanceObservation(LOCAL_ASSET));
     registry.registerObservation('run-2', 'hbu_jw_course_guidance_context', guidanceObservation());
 
     expect(registry.list('run-1')).toEqual([LOCAL_ASSET]);
@@ -139,19 +122,19 @@ describe('ReplyArtifactRegistry', () => {
 
   it('does not create run state for untrusted or malformed observations', () => {
     const registry = new ReplyArtifactRegistry();
-    registry.registerObservation('run-1', 'read_document', codeforcesObservation('cf_user_profile'));
-    registry.registerObservation('run-1', 'cf_user_profile', '{"tool":"cf_user_profile"');
+    registry.registerObservation('run-1', 'read_document', guidanceObservation(LOCAL_ASSET));
+    registry.registerObservation('run-1', 'hbu_jw_course_guidance_context', '{"card":');
 
     expect(registry.list('run-1')).toEqual([]);
   });
 
   it('evicts the oldest reply run when the configured bound is reached', () => {
     const registry = new ReplyArtifactRegistry({ maxRuns: 2 });
-    registry.registerObservation('run-1', 'cf_user_profile', codeforcesObservation('cf_user_profile'));
+    registry.registerObservation('run-1', 'hbu_jw_course_guidance_context', guidanceObservation(LOCAL_ASSET));
     registry.registerObservation(
       'run-2',
-      'cf_user_rating',
-      codeforcesObservation('cf_user_rating', 'asset://rating-two'),
+      'hbu_jw_course_guidance_context',
+      guidanceObservation('asset://rating-two'),
     );
     registry.registerObservation('run-3', 'hbu_jw_course_guidance_context', guidanceObservation());
 
