@@ -368,6 +368,29 @@ export class CodeforcesProvider {
     };
   }
 
+  async getUserAvatars(handles: string[]): Promise<Map<string, string | null>> {
+    if (!handles.length) return new Map();
+    const users = await this.fetchApi<CodeforcesUser[]>('user.info', {
+      handles: handles.map(normalizeHandle).join(';'),
+    }, { cacheTtlMs: PROFILE_CACHE_TTL_MS });
+    const avatars = new Map(users.map(user => [user.handle.toLowerCase(), normalizeCodeforcesAssetUrl(user.titlePhoto ?? user.avatar)]));
+    for (const handle of handles) {
+      if (!avatars.has(handle.toLowerCase())) throw new Error(`Codeforces 头像资料缺失：${handle}`);
+    }
+    return avatars;
+  }
+
+  async getRankingDetails(handles: string[]): Promise<Map<string, { avatarUrl: string | null; lastSubmittedAt: number | null }>> {
+    const [avatars, submissions] = await Promise.all([
+      this.getUserAvatars(handles),
+      Promise.all(handles.map(handle => this.getUserRecentSubmissions(handle, 1))),
+    ]);
+    return new Map(handles.map((handle, index) => [handle.toLowerCase(), {
+      avatarUrl: avatars.get(handle.toLowerCase())!,
+      lastSubmittedAt: submissions[index][0]?.submittedAt ?? null,
+    }]));
+  }
+
   async getUserRatingHistory(handle: string): Promise<CodeforcesRatingHistory> {
     const normalizedHandle = normalizeHandle(handle);
     const [[user], changes] = await Promise.all([

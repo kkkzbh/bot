@@ -440,7 +440,7 @@ function bucketBarWidth(percent: number): number {
   return 96;
 }
 
-async function loadAvatar(avatarUrl: string | null): Promise<Awaited<ReturnType<typeof loadImage>> | null> {
+export async function loadAvatar(avatarUrl: string | null): Promise<Awaited<ReturnType<typeof loadImage>> | null> {
   if (!avatarUrl) return null;
   let response: Response;
   try {

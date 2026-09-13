@@ -155,3 +155,30 @@ describe('CodeforcesProvider', () => {
     await expect(provider.getUserProfile('nobody')).rejects.toThrow('未找到 Codeforces 用户 nobody。');
   });
 });
+
+it('fetches ranking avatars in one cached batch, matching canonical handles and the official CDN', async () => {
+  const fetchImpl = vi.fn(async () => ({ ok: true, json: async () => ({ status: 'OK', result: [
+    { handle: 'Alice', titlePhoto: '//userpic.codeforces.org/alice.jpg' }, { handle: 'Bob' },
+  ] }) }));
+  const provider = new CodeforcesProvider({ fetchImpl: fetchImpl as never, requestIntervalMs: 1 });
+  expect(await provider.getUserAvatars([])).toEqual(new Map());
+  expect(fetchImpl).not.toHaveBeenCalled();
+  const expected = new Map([['alice', 'https://cdn-userpic.codeforces.com/alice.jpg'], ['bob', null]]);
+  expect(await provider.getUserAvatars(['alice', 'Bob'])).toEqual(expected);
+  expect(await provider.getUserAvatars(['alice', 'Bob'])).toEqual(expected);
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+});
+
+it('pairs each ranking user with their latest submission time and treats an empty history as no submissions', async () => {
+  const fetchImpl = vi.fn(async (url: string) => ({ ok: true, json: async () => ({ status: 'OK', result:
+    url.includes('/user.info') ? [{ handle: 'Alice' }, { handle: 'Bob' }]
+      : new URL(url).searchParams.get('handle') === 'Alice' ? [{ creationTimeSeconds: 1789296000 }] : [],
+  }) }));
+  const provider = new CodeforcesProvider({ fetchImpl: fetchImpl as never, requestIntervalMs: 1 });
+  expect(await provider.getRankingDetails(['Alice', 'Bob'])).toEqual(new Map([
+    ['alice', { avatarUrl: null, lastSubmittedAt: 1789296000 }],
+    ['bob', { avatarUrl: null, lastSubmittedAt: null }],
+  ]));
+  const requests = fetchImpl.mock.calls.map(([url]) => new URL(url));
+  expect(requests.filter(url => url.pathname.endsWith('/user.status')).map(url => url.searchParams.get('count'))).toEqual(['1', '1']);
+});

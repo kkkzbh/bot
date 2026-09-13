@@ -99,7 +99,11 @@ export function apply(ctx: Context, config: Config = {}): void {
   async function execute(command: CodeforcesCommand) {
     if (command.kind === 'invalid') return command.message;
     if (command.kind === 'menu') return query('Codeforces 菜单生成', async () => [await renderCodeforcesMenu(puppeteer)]);
-    if (command.kind === 'rank') return query('Codeforces 排行榜生成', async () => [await renderCodeforcesRank(puppeteer, await store.ranking(command.page))]);
+    if (command.kind === 'rank') return query('Codeforces 排行榜生成', async () => {
+      const ranking = await store.ranking(command.page);
+      const details = await provider.getRankingDetails(ranking.entries.map(entry => entry.handle));
+      return [await renderCodeforcesRank(puppeteer, ranking, details)];
+    });
     if (command.kind === 'profile') {
       return query('Codeforces 用户资料查询', async () => {
         const profile = await provider.getUserProfile(command.handle);

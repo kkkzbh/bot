@@ -6,7 +6,7 @@ vi.mock('koishi', async () => {
 import { Context, h } from 'koishi';
 
 const provider = vi.hoisted(() => ({
-  getUserProfile: vi.fn(), getUserRatingHistory: vi.fn(),
+  getRankingDetails: vi.fn(), getUserProfile: vi.fn(), getUserRatingHistory: vi.fn(),
   getUserRecentSubmissions: vi.fn(), listContests: vi.fn(),
 }));
 const database = { create: vi.fn(), get: vi.fn() };
@@ -38,6 +38,7 @@ function harness() {
 beforeEach(() => {
   vi.resetAllMocks();
   database.get.mockResolvedValue([]);
+  provider.getRankingDetails.mockResolvedValue(new Map());
   renders.rank.mockResolvedValue(h.image(Buffer.from('rank'), 'image/png'));
   renders.profile.mockResolvedValue({ buffer: Buffer.from('profile'), alt: '资料卡' });
   renders.rating.mockResolvedValue({ buffer: Buffer.from('rating'), alt: '曲线' });
@@ -107,16 +108,17 @@ it('stores successful queries including empty results and keeps failures out of 
   expect(database.create).toHaveBeenCalledTimes(2);
 });
 
-it('renders rank pages without querying Codeforces or recording another query', async () => {
+it('renders rank pages with avatar lookup without recording another query', async () => {
   const run = harness();
   expect(await run('rank')).toEqual([h.image(Buffer.from('rank'), 'image/png')]);
-  expect(renders.rank).toHaveBeenCalledWith({}, { entries: [], total: 0, page: 1, pages: 1 });
+  expect(renders.rank).toHaveBeenCalledWith({}, { entries: [], total: 0, page: 1, pages: 1 }, new Map());
   for (const input of ['rank 0', 'rank -1', 'rank 1.5', 'rank foo', 'rank 9007199254740992']) {
     expect(String(await run(input))).toContain('试试：rank');
   }
   expect(String(await run('rank 2'))).toContain('只有 1 页');
   expect(database.create).not.toHaveBeenCalled();
-  for (const method of Object.values(provider)) expect(method).not.toHaveBeenCalled();
+  expect(provider.getRankingDetails).toHaveBeenCalledWith([]);
+  expect(provider.getUserProfile).not.toHaveBeenCalled();
 });
 
 it('reports storage failures and preserves stored profiles when rendering fails', async () => {
