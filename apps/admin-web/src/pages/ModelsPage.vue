@@ -35,6 +35,7 @@ import {
 import { ApiError, api, jsonBody } from '@/api/client';
 import PendingChangesBar from '@/components/PendingChangesBar.vue';
 import { useRuntimeStore } from '@/stores/runtime';
+import { ModelCatalogState, type CatalogEntry } from './model-catalog-state';
 import { refreshRuntimeOverview } from '@/stores/runtime-refresh';
 import {
   allowedBindingModes,
@@ -105,6 +106,12 @@ const MODE_LABELS: Record<BindingMode, string> = {
   inheritInvocation: '继承调用会话',
 };
 
+const catalogEntries = reactive<Record<string, CatalogEntry>>({});
+const catalogs = new ModelCatalogState(catalogEntries, (id, signal) => api(
+  `/models/connections/${encodeURIComponent(id)}/catalog`, modelCatalogResponseSchema,
+  { method: 'POST', body: jsonBody(emptyRequestSchema, {}), signal },
+), catalogFailureMessage);
+
 const saved = ref<ModelConfigAdminAggregate | null>(null);
 const draft = ref<ModelConfigDraft | null>(null);
 const secretDrafts = reactive<SecretDrafts>({});
@@ -114,8 +121,6 @@ const modelLoadError = ref<string | null>(null);
 const loading = ref(false);
 const saving = ref(false);
 const operationBusy = ref<string | null>(null);
-const catalogByConnection = reactive<Record<string, ModelCatalogResponse | undefined>>({});
-const catalogErrorByConnection = reactive<Record<string, string | undefined>>({});
 const probeByConnection = reactive<Record<string, {
   checkedAt: string;
   latencyMs: number;
@@ -140,10 +145,10 @@ const selectedConnectionModels = computed(() => draft.value?.models.filter(
   (model) => model.connectionId === selectedConnectionId.value,
 ) ?? []);
 const selectedCatalog = computed(() => (
-  catalogByConnection[selectedConnectionId.value] ?? null
+  catalogEntries[selectedConnectionId.value]?.catalog ?? null
 ));
 const selectedCatalogError = computed(() => (
-  catalogErrorByConnection[selectedConnectionId.value] ?? null
+  catalogEntries[selectedConnectionId.value]?.error ?? null
 ));
 const filteredConnections = computed(() => {
   const query = connectionQuery.value.trim().toLocaleLowerCase();
@@ -213,6 +218,7 @@ function connectionBrand(connection: ConnectionDraft): ConnectionBrand {
 
 function hydrate(aggregate: ModelConfigAdminAggregate): void {
   const previousSelection = selectedConnectionId.value;
+  reconcileCatalogs(aggregate);
   saved.value = aggregate;
   draft.value = createModelConfigDraft(aggregate);
   for (const key of Object.keys(secretDrafts)) delete secretDrafts[key];
@@ -221,9 +227,8 @@ function hydrate(aggregate: ModelConfigAdminAggregate): void {
   selectedConnectionId.value = connections.some((item) => item.id === previousSelection)
     ? previousSelection
     : connections[0]?.id ?? '';
-  for (const key of Object.keys(catalogByConnection)) delete catalogByConnection[key];
-  for (const key of Object.keys(catalogErrorByConnection)) delete catalogErrorByConnection[key];
   for (const key of Object.keys(probeByConnection)) delete probeByConnection[key];
+  void nextTick(() => ensureCatalog(selectedConnectionId.value));
   if (requestedWorkload.value) {
     void nextTick(() => {
       const target = [...document.querySelectorAll<HTMLElement>('[data-workload]')]
@@ -276,6 +281,9 @@ async function save(): Promise<void> {
       method: 'PUT',
       body: jsonBody(modelConfigPutSchema, input),
     });
+    for (const operation of input.secretOperations) {
+      if (operation.operation !== 'retain') catalogs.invalidate(operation.connectionId);
+    }
     hydrate(aggregate);
     await refreshRuntimeOverview();
     ElMessage.success('模型配置已保存，可从右上角重启使其生效。');
@@ -474,8 +482,7 @@ async function removeSelectedConnection(): Promise<void> {
   draft.value.connections = draft.value.connections.filter((item) => item.id !== connection.id);
   draft.value.models = draft.value.models.filter((model) => model.connectionId !== connection.id);
   delete secretDrafts[connection.id];
-  delete catalogByConnection[connection.id];
-  delete catalogErrorByConnection[connection.id];
+  catalogs.remove(connection.id);
   selectedConnectionId.value = draft.value.connections[0]?.id ?? '';
 }
 
@@ -668,7 +675,7 @@ function setBindingConnection(binding: BindingDraft, value: unknown): void {
   binding.connectionId = String(value);
   binding.modelId = '';
   pruneUnusedCatalogModels();
-  void ensureCatalog(binding.connectionId, false);
+  void ensureCatalog(binding.connectionId);
 }
 
 function compatibleConnections(binding: BindingDraft): ConnectionDraft[] {
@@ -702,7 +709,7 @@ function compatibleModelChoices(binding: BindingDraft): ModelChoice[] {
     });
   }
   if (connection.catalogDriver === 'static') return [...choices.values()];
-  for (const entry of catalogByConnection[connection.id]?.models ?? []) {
+  for (const entry of catalogEntries[connection.id]?.catalog?.models ?? []) {
     const profile = catalogProfile(connection, entry);
     if (!isModelCompatible(binding.workload, profile)) continue;
     const savedProfile = existing.find(
@@ -729,7 +736,7 @@ function setBindingModel(binding: BindingDraft, value: unknown): void {
     (item) => item.id === binding.connectionId,
   );
   const transportModel = selection.slice(CATALOG_CHOICE_PREFIX.length);
-  const entry = catalogByConnection[binding.connectionId]?.models.find(
+  const entry = catalogEntries[binding.connectionId]?.catalog?.models.find(
     (item) => item.transportModel === transportModel,
   );
   if (!connection || !entry) {
@@ -757,7 +764,7 @@ function setBindingModel(binding: BindingDraft, value: unknown): void {
 
 function handleModelSelectVisibility(binding: BindingDraft, visible: boolean): void {
   if (!visible || binding.mode !== 'dedicated') return;
-  void ensureCatalog(binding.connectionId, false);
+  void ensureCatalog(binding.connectionId);
 }
 
 async function probeConnection(connectionId: string): Promise<void> {
@@ -781,49 +788,42 @@ async function probeConnection(connectionId: string): Promise<void> {
   }
 }
 
-async function refreshCatalog(
-  connectionId: string,
-  notify = true,
-): Promise<ModelCatalogResponse | null> {
-  if (operationBusy.value) return null;
-  operationBusy.value = `catalog:${connectionId}`;
-  delete catalogErrorByConnection[connectionId];
-  try {
-    const result = await api(
-      `/models/connections/${encodeURIComponent(connectionId)}/catalog`,
-      modelCatalogResponseSchema,
-      { method: 'POST', body: jsonBody(emptyRequestSchema, {}) },
-    );
-    catalogByConnection[connectionId] = result;
-    if (notify) ElMessage.success('模型目录已刷新');
-    return result;
-  } catch (error) {
-    const message = catalogFailureMessage(error);
-    catalogErrorByConnection[connectionId] = message;
-    if (notify) ElMessage.error(message);
-    return null;
-  } finally {
-    operationBusy.value = null;
-  }
+function setReasoningEffort(model: ModelProfileDraft, value: ModelProfileDraft['requestDefaults']['reasoningEffort'] | ''): void {
+  if (value) model.requestDefaults.reasoningEffort = value;
+  else delete model.requestDefaults.reasoningEffort;
 }
 
-async function ensureCatalog(connectionId: string, notify: boolean): Promise<void> {
-  if (!draft.value || catalogByConnection[connectionId]) return;
-  const connection = draft.value.connections.find((item) => item.id === connectionId);
-  if (
-    !connection
-    || !saved.value
-    || connection.catalogDriver === 'static'
-    || !isSavedConnectionOperationTarget(
-      saved.value,
-      draft.value,
-      secretDrafts,
-      connectionId,
-    )
-  ) {
-    return;
+function reconcileCatalogs(aggregate: ModelConfigAdminAggregate): void {
+  catalogs.reconcile(Object.fromEntries(aggregate.connections
+    .filter((connection) => connection.catalogDriver !== 'static')
+    .map((connection) => {
+      const auth = aggregate.connectionStates.find((state) => state.connectionId === connection.id);
+      return [connection.id, JSON.stringify({
+        adapter: connection.adapter, baseUrl: connection.baseUrl, catalogDriver: connection.catalogDriver,
+        auth: connection.auth, hasSecret: connection.hasSecret,
+        credentialState: connection.credentialState, account: auth?.accountLabel,
+        authStatus: auth?.status,
+      })];
+    })));
+}
+
+async function refreshCatalog(connectionId: string, notify = true): Promise<ModelCatalogResponse | null> {
+  const result = await catalogs.load(connectionId, true);
+  if (notify) {
+    if (result) ElMessage.success('模型目录已刷新');
+    else if (catalogEntries[connectionId]?.error) ElMessage.error(catalogEntries[connectionId].error);
   }
-  await refreshCatalog(connectionId, notify);
+  return result;
+}
+
+async function ensureCatalog(connectionId: string): Promise<void> {
+  if (!draft.value || !saved.value) return;
+  const connection = draft.value.connections.find((item) => item.id === connectionId);
+  if (!connection || connection.catalogDriver === 'static'
+    || !isSavedConnectionOperationTarget(saved.value, draft.value, secretDrafts, connectionId)) return;
+  const auth = connectionAuthState(connectionId);
+  if (auth && auth.status !== 'ready' && auth.status !== 'not_required') return;
+  await catalogs.load(connectionId);
 }
 
 async function oauth(connectionId: string, action: 'start' | 'poll' | 'logout'): Promise<void> {
@@ -845,8 +845,8 @@ async function oauth(connectionId: string, action: 'start' | 'poll' | 'logout'):
       if (index >= 0) saved.value.connectionStates[index] = result;
       else saved.value.connectionStates.push(result);
     }
-    delete catalogByConnection[connectionId];
-    delete catalogErrorByConnection[connectionId];
+    if (saved.value) reconcileCatalogs(saved.value);
+    catalogs.invalidate(connectionId);
     reloadCatalog = result.status === 'ready';
     ElMessage.success(action === 'start' ? 'OAuth 登录已启动。' : action === 'logout' ? 'OAuth 已退出。' : 'OAuth 状态已更新。');
   } catch (error) {
@@ -854,7 +854,7 @@ async function oauth(connectionId: string, action: 'start' | 'poll' | 'logout'):
   } finally {
     operationBusy.value = null;
   }
-  if (reloadCatalog) await ensureCatalog(connectionId, false);
+  if (reloadCatalog) await ensureCatalog(connectionId);
 }
 
 function copyOAuthCode(): void {
@@ -906,9 +906,9 @@ function refreshPageWhenVisible(): void {
 }
 
 watch(
-  [selectedConnectionId, canOperateSelectedConnection],
+  [selectedConnectionId, canOperateSelectedConnection, () => catalogEntries[selectedConnectionId.value]?.source],
   ([connectionId, canOperate]) => {
-    if (connectionId && canOperate) void ensureCatalog(connectionId, false);
+    if (connectionId && canOperate) void ensureCatalog(connectionId);
   },
   { flush: 'post' },
 );
@@ -927,6 +927,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', refreshPageWhenVisible);
 });
 onBeforeUnmount(() => {
+  catalogs.dispose();
   window.removeEventListener('admin-save', handleSave);
   window.removeEventListener('beforeunload', beforeUnload);
   window.removeEventListener('focus', refreshPageWhenVisible);
@@ -1001,7 +1002,7 @@ onBeforeUnmount(() => {
               </el-button>
               <el-button
                 v-if="selectedConnection.catalogDriver !== 'static'"
-                :loading="operationBusy === `catalog:${selectedConnection.id}`"
+                :loading="catalogEntries[selectedConnection.id]?.status === 'loading'"
                 :disabled="!canOperateSelectedConnection"
                 @click="refreshCatalog(selectedConnection.id)"
               >
@@ -1154,7 +1155,7 @@ onBeforeUnmount(() => {
               </div>
               <el-button
                 size="small"
-                :loading="operationBusy === `catalog:${selectedConnection.id}`"
+                :loading="catalogEntries[selectedConnection.id]?.status === 'loading'"
                 :disabled="!canOperateSelectedConnection"
                 @click="refreshCatalog(selectedConnection.id)"
               >
@@ -1163,7 +1164,7 @@ onBeforeUnmount(() => {
             </div>
 
             <div
-              v-if="operationBusy === `catalog:${selectedConnection.id}` && !selectedCatalog"
+              v-if="catalogEntries[selectedConnection.id]?.status === 'loading' && !selectedCatalog"
               class="catalog-loading"
               role="status"
               aria-label="正在读取可用模型"
@@ -1189,9 +1190,20 @@ onBeforeUnmount(() => {
             </div>
             <div v-else-if="!selectedCatalogError" class="catalog-empty">
               {{ canOperateSelectedConnection
-                ? '正在等待模型目录。'
+                ? '点击刷新目录读取可用模型。'
                 : '保存认证配置并完成认证后，即可读取可用模型。' }}
             </div>
+          </section>
+
+          <section v-if="selectedConnection.adapter === 'codexBridge' && selectedConnectionModels.length" class="models-section">
+            <h4>模型参数</h4>
+            <el-form label-position="top" class="model-form">
+              <el-form-item v-for="model in selectedConnectionModels" :key="model.id" :label="`${model.displayName} · 思考程度`">
+                <el-select :model-value="model.requestDefaults.reasoningEffort" @change="setReasoningEffort(model, $event)" clearable placeholder="模型默认" style="width:100%" :aria-label="`${model.displayName} 思考程度`">
+                  <el-option v-for="effort in ['none','minimal','low','medium','high','xhigh']" :key="effort" :value="effort" :label="effort" />
+                </el-select>
+              </el-form-item>
+            </el-form>
           </section>
 
           <section
@@ -1292,7 +1304,7 @@ onBeforeUnmount(() => {
                     <el-input-number v-model="model.requestDefaults.maxOutputTokens" :min="1" :controls="false" style="width:100%" />
                   </el-form-item>
                   <el-form-item label="Reasoning effort">
-                    <el-select v-model="model.requestDefaults.reasoningEffort" clearable style="width:100%">
+                    <el-select :model-value="model.requestDefaults.reasoningEffort" @change="setReasoningEffort(model, $event)" clearable style="width:100%">
                       <el-option v-for="effort in ['none','minimal','low','medium','high','xhigh']" :key="effort" :value="effort" :label="effort" />
                     </el-select>
                   </el-form-item>
@@ -1371,7 +1383,7 @@ onBeforeUnmount(() => {
                   filterable
                   placeholder="选择兼容模型"
                   aria-label="模型"
-                  :loading="operationBusy === `catalog:${binding.connectionId}`"
+                  :loading="catalogEntries[binding.connectionId]?.status === 'loading'"
                   @change="setBindingModel(binding, $event)"
                   @visible-change="handleModelSelectVisibility(binding, $event)"
                 >
