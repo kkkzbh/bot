@@ -1,8 +1,11 @@
 import { Context, Schema, h } from 'koishi';
 import { CodeforcesProvider, type ContestQueryMode } from './provider.js';
+import type { FeatureMenuPuppeteerLike } from '../shared/feature-menu.js';
+import { renderCodeforcesMenu } from './menu.js';
 import { renderCodeforcesProfileCard, renderCodeforcesRatingChart } from './render.js';
 
 export const name = 'oj-tools';
+export const inject = ['puppeteer'] as const;
 
 export interface Config {
   cacheTtlMs?: number;
@@ -43,17 +46,27 @@ function toRuntimeConfig(config: Config): RuntimeConfig {
   };
 }
 
-const HELP = [
-  'Codeforces 查询命令：',
-  'cf.profile <用户名> — 用户资料卡',
-  'cf.rating <用户名> — Rating 历史图',
-  'cf.submissions <用户名> [数量] — 最近提交（默认 10，最多 20）',
-  'cf.contests [状态] [数量] — 比赛列表（默认 upcoming、10 条）',
-  '比赛状态：upcoming（即将开始）、running（进行中）、recent_finished（已结束）',
-].join('\n');
+export type CodeforcesCommand =
+  | { kind: 'menu' }
+  | { kind: 'profile' | 'rating' | 'submissions'; handle: string }
+  | { kind: 'contests'; mode: ContestQueryMode }
+  | { kind: 'invalid'; message: string };
 
-function validLimit(value: number): boolean {
-  return Number.isInteger(value) && value >= 1 && value <= 20;
+export function parseCodeforcesCommand(input = ''): CodeforcesCommand {
+  const parts = input.trim().split(/\s+/u).filter(Boolean);
+  if (!parts.length) return { kind: 'menu' };
+  const [action, target] = parts;
+  if (action === '比赛') {
+    const modes: Record<string, ContestQueryMode> = { '即将开始': 'upcoming', '进行中': 'running', '已结束': 'recent_finished' };
+    if (parts.length > 2 || (target && !modes[target])) return { kind: 'invalid', message: '试试：cf 比赛、cf 比赛 进行中、cf 比赛 已结束' };
+    return { kind: 'contests', mode: target ? modes[target] : 'upcoming' };
+  }
+  if (action === '趋势' || action === '提交') {
+    if (parts.length !== 2) return { kind: 'invalid', message: `试试：cf ${action} tourist` };
+    return { kind: action === '趋势' ? 'rating' : 'submissions', handle: target };
+  }
+  if (parts.length !== 1) return { kind: 'invalid', message: '查资料请发送 cf 用户名，例如 cf tourist；发送 cf 查看菜单。' };
+  return { kind: 'profile', handle: action };
 }
 
 function timestamp(seconds: number | null): string {
@@ -65,6 +78,7 @@ function timestamp(seconds: number | null): string {
 
 export function apply(ctx: Context, config: Config = {}): void {
   const runtime = toRuntimeConfig(config);
+  const { puppeteer } = ctx as unknown as { puppeteer: FeatureMenuPuppeteerLike };
   const provider = new CodeforcesProvider(runtime);
   const logger = ctx.logger('codeforces');
   async function query(operation: string, run: () => Promise<string | h[]>): Promise<string | h[]> {
@@ -77,51 +91,42 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
   }
 
-  ctx.command('cf', 'Codeforces 查询').action(() => HELP);
-  ctx.command('cf.profile <handle:string>', 'Codeforces 用户资料卡')
-    .action(async (_, handle) => {
-      if (!handle?.trim()) return '用法：cf.profile <用户名>';
-      return query('Codeforces 用户资料查询', async () => {
-        const profile = await provider.getUserProfile(handle.trim());
-        const card = await renderCodeforcesProfileCard(profile);
-        return [h.image(card.buffer, 'image/png'), h.text(`\n${profile.handle}：Rating ${profile.rating ?? 'Unrated'}，${profile.rank}，最高 ${profile.maxRating ?? 'Unrated'}，已通过 ${profile.solvedTotal} 题。`)];
-      });
-    });
-  ctx.command('cf.rating <handle:string>', 'Codeforces Rating 历史图')
-    .action(async (_, handle) => {
-      if (!handle?.trim()) return '用法：cf.rating <用户名>';
-      return query('Codeforces Rating 查询', async () => {
-        const history = await provider.getUserRatingHistory(handle.trim());
-        const chart = await renderCodeforcesRatingChart(history, {
-          width: runtime.ratingChartWidth, height: runtime.ratingChartHeight,
+  ctx.command('cf [query:text]', 'Codeforces 查询')
+    .action(async (_, input = '') => {
+      const command = parseCodeforcesCommand(input);
+      if (command.kind === 'invalid') return command.message;
+      if (command.kind === 'menu') return query('Codeforces 菜单生成', async () => [await renderCodeforcesMenu(puppeteer)]);
+      if (command.kind === 'profile') {
+        return query('Codeforces 用户资料查询', async () => {
+          const profile = await provider.getUserProfile(command.handle);
+          const card = await renderCodeforcesProfileCard(profile);
+          return [h.image(card.buffer, 'image/png')];
         });
-        return [h.image(chart.buffer, 'image/png'), h.text(`\n${history.handle}：当前 ${history.currentRating ?? 'Unrated'}，最高 ${history.maxRating ?? 'Unrated'}，共 ${history.points.length} 场评分比赛。`)];
-      });
-    });
-  ctx.command('cf.submissions <handle:string> [limit:number]', 'Codeforces 最近提交')
-    .action(async (_, handle, limit = 10) => {
-      if (!handle?.trim()) return '用法：cf.submissions <用户名> [数量]';
-      if (!validLimit(limit)) return '数量必须是 1–20 的整数。';
-      return query('Codeforces 最近提交查询', async () => {
-        const items = await provider.getUserRecentSubmissions(handle.trim(), limit);
-        if (!items.length) return `${handle.trim()} 暂无提交记录。`;
-        return [h.text(`${handle.trim()} 最近提交（北京时间）：\n` + items.map(item =>
-          `${timestamp(item.submittedAt)} · ${item.contestId ?? ''}${item.problemIndex} ${item.problemName} · ${item.verdict} · ${item.language}`,
-        ).join('\n'))];
-      });
-    });
-  ctx.command('cf.contests [mode:string] [limit:number]', 'Codeforces 比赛列表')
-    .action(async (_, mode = 'upcoming', limit = 10) => {
-      if (!['upcoming', 'running', 'recent_finished'].includes(mode)) {
-        return '比赛状态须为 upcoming、running 或 recent_finished。';
       }
-      if (!validLimit(limit)) return '数量必须是 1–20 的整数。';
-      return query('Codeforces 比赛查询', async () => {
-        const items = await provider.listContests(mode as ContestQueryMode, limit);
-        if (!items.length) return '暂无符合条件的比赛。';
-        return [h.text('Codeforces 比赛（北京时间）：\n' + items.map(item =>
-          `${item.name}\n${timestamp(item.startTimeSeconds)} · 时长 ${item.durationSeconds == null ? '未公布' : `${Math.round(item.durationSeconds / 60)} 分钟`}\nhttps://codeforces.com/contest/${item.id}`,
-        ).join('\n\n'))];
-      });
+      if (command.kind === 'rating') {
+        return query('Codeforces Rating 查询', async () => {
+          const history = await provider.getUserRatingHistory(command.handle);
+          const chart = await renderCodeforcesRatingChart(history, { width: runtime.ratingChartWidth, height: runtime.ratingChartHeight });
+          return [h.image(chart.buffer, 'image/png')];
+        });
+      }
+      if (command.kind === 'submissions') {
+        return query('Codeforces 最近提交查询', async () => {
+          const items = await provider.getUserRecentSubmissions(command.handle, 5);
+          if (!items.length) return `${command.handle} 暂无提交记录。`;
+          return `${command.handle} 最近提交：\n` + items.map(item =>
+            `${item.contestId ?? ''}${item.problemIndex} ${item.problemName} · ${item.verdict}`,
+          ).join('\n');
+        });
+      }
+      if (command.kind === 'contests') {
+        return query('Codeforces 比赛查询', async () => {
+          const items = await provider.listContests(command.mode, 5);
+          if (!items.length) return '暂无符合条件的比赛。';
+          return 'Codeforces 比赛（北京时间）：\n' + items.map(item =>
+            `${item.name}\n${timestamp(item.startTimeSeconds)}\nhttps://codeforces.com/contest/${item.id}`,
+          ).join('\n\n');
+        });
+      }
     });
 }

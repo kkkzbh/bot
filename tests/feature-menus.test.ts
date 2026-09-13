@@ -1,3 +1,4 @@
+import { buildCodeforcesMenuView } from '../src/plugins/oj-tools/menu.js';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
@@ -60,6 +61,10 @@ describe('campus feature HTML menus', () => {
       '二课',
       '原神',
     ]);
+  });
+
+  it('shows the four simple Codeforces entry points', () => {
+    expect(keywords(buildCodeforcesMenuView())).toEqual(['cf 用户名', 'cf 趋势 用户名', 'cf 提交 用户名', 'cf 比赛']);
   });
 
   it('lists every public entry point in the corresponding menu', () => {

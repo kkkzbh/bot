@@ -139,10 +139,11 @@ Test maintenance follows [`docs/testing-policy.md`](docs/testing-policy.md). Kee
 ## Codeforces
 
 ```text
-cf.profile tourist
-cf.rating tourist
-cf.submissions tourist 10
-cf.contests upcoming 10
+cf
+cf tourist
+cf 趋势 tourist
+cf 提交 tourist
+cf 比赛
 ```
 
-Commands return profile cards, rating charts, submissions, and contests directly. Limits range from 1 to 20 (default 10). Contest modes: `upcoming`, `running`, `recent_finished`. Times use Asia/Shanghai.
+发送 `cf` 查看图片菜单。比赛默认查询即将开始的赛程；也可发送 `cf 比赛 进行中` 或 `cf 比赛 已结束`。提交和比赛每次展示最近 5 条，比赛时间使用北京时间。
