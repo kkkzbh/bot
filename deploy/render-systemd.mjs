@@ -122,7 +122,7 @@ writeUnit(systemdDir, 'qqbot-koishi.service', `
 Description=QQBot Koishi Service
 After=network-online.target qqbot-llbot.service hbu-webvpn-agent.service
 Wants=network-online.target qqbot-llbot.service hbu-webvpn-agent.service
-PartOf=qqbot.target qqbot-llbot.service
+PartOf=qqbot.target
 
 [Service]
 Type=simple
@@ -136,6 +136,8 @@ EnvironmentFile=${server}
 EnvironmentFile=-${runtime}
 Environment=QQBOT_ENV_BASE_FILE=${server}
 Environment=QQBOT_ENV_OVERRIDE_FILE=${runtime}
+Environment=KOISHI_HOST=127.0.0.1
+Environment=KOISHI_PORT=5141
 Environment=HOME=${data}/qqbot-home
 Environment=XDG_RUNTIME_DIR=/run/qqbot
 Environment=CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR=${app}/data/chathub/context-presets
@@ -192,6 +194,30 @@ RestartSec=5
 
 [Install]
 WantedBy=qqbot.target
+`);
+
+writeUnit(systemdDir, 'qqbot-control.service', `
+[Unit]
+Description=QQBot Management
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=qqbot
+Group=qqbot
+SupplementaryGroups=systemd-journal
+WorkingDirectory=${app}
+EnvironmentFile=${server}
+EnvironmentFile=-${runtime}
+Environment=QQBOT_ENV_BASE_FILE=${server}
+Environment=QQBOT_ENV_OVERRIDE_FILE=${runtime}
+ExecStart=/usr/bin/env node ${app}/dist/control/main.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
 `);
 
 writeUnit(systemdDir, 'qqbot.target', `

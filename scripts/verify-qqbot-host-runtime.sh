@@ -21,7 +21,7 @@ LLBOT_UNIT="${QQBOT_LLBOT_UNIT:-qqbot-llbot.service}"
 KOISHI_UNIT="${QQBOT_KOISHI_UNIT:-qqbot-koishi.service}"
 CLOUDFLARED_HBU_JW_UNIT="${QQBOT_CLOUDFLARED_HBU_JW_UNIT:-cloudflared-qqbot-hbu-jw.service}"
 CLOUDFLARED_GENSHIN_UNIT="${QQBOT_CLOUDFLARED_GENSHIN_UNIT:-cloudflared-qqbot-genshin.service}"
-KOISHI_PORT="${KOISHI_PORT:-5140}"
+KOISHI_PORT="${KOISHI_PORT:-5141}"
 VERIFY_SCRIPT_DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 QQBOT_APP_DIR="${QQBOT_APP_DIR:-$(dirname "${VERIFY_SCRIPT_DIR}")}"
 QQBOT_DATA_DIR="${QQBOT_DATA_DIR:-$(dirname "$(dirname "${QQBOT_APP_DIR}")")/data}"
@@ -61,6 +61,23 @@ node_http_probe() {
       process.exit(1);
     });
   " "$url" "$label"
+}
+
+control_http_probe() {
+  node -e '
+    const http = require("node:http");
+    const host = new URL(process.env.QQBOT_ADMIN_SSH_ORIGIN).host;
+    const req = http.get({ hostname: "127.0.0.1", port: 5140, path: "/api/admin/v1/application", headers: { host } }, (res) => {
+      let body = "";
+      res.on("data", chunk => { body += chunk; });
+      res.on("end", () => {
+        try { process.exit(res.statusCode === 200 && JSON.parse(body).name === "QQBot" ? 0 : 1); }
+        catch { process.exit(1); }
+      });
+    });
+    req.setTimeout(10000, () => req.destroy(new Error("management probe timeout")));
+    req.on("error", () => process.exit(1));
+  '
 }
 
 node_ws_probe() {
@@ -195,6 +212,8 @@ print_full_diagnostics() {
 
 trap 'code=$?; if [ "$code" -ne 0 ]; then if [ "${SCOPE}" = full ]; then print_full_diagnostics; else print_koishi_diagnostics; fi; fi; exit "$code"' EXIT
 
+wait_until "qqbot-control.service is active" systemd_unit_active qqbot-control.service
+wait_until "management application API is reachable" control_http_probe
 wait_until "${KOISHI_UNIT} is active" systemd_unit_active "${KOISHI_UNIT}"
 wait_until "${KOISHI_UNIT} runs as qqbot" koishi_runs_as_qqbot
 wait_until "rootless Agent Workspace image is available" agent_workspace_image_available

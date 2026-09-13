@@ -502,6 +502,19 @@ describe('server runtime artifact rendering', () => {
     const llbot = readFileSync(join(systemdDir, 'qqbot-llbot.service'), 'utf8');
     const koishi = readFileSync(join(systemdDir, 'qqbot-koishi.service'), 'utf8');
     const journald = readFileSync(join(journaldDir, 'qqbot-retention.conf'), 'utf8');
+    const control = readFileSync(join(systemdDir, 'qqbot-control.service'), 'utf8');
+    const target = readFileSync(join(systemdDir, 'qqbot.target'), 'utf8');
+    const properties = (unit: string, name: string) => unit.split('\n')
+      .filter((line) => line.startsWith(`${name}=`)).map((line) => line.slice(name.length + 1));
+    expect(properties(control, 'PartOf')).toEqual([]);
+    expect(properties(control, 'WantedBy')).toEqual(['multi-user.target']);
+    expect(properties(target, 'Wants')[0].split(' ')).toEqual([
+      'qqbot-llbot.service', 'qqbot-koishi.service',
+      'cloudflared-qqbot-hbu-jw.service', 'cloudflared-qqbot-genshin.service',
+    ]);
+    expect(properties(koishi, 'PartOf')).toEqual(['qqbot.target']);
+    expect(properties(koishi, 'Environment')).toContain('KOISHI_PORT=5141');
+
     expect(quadlet).toContain('ContainerName=pmhq');
     expect(quadlet).toContain(`EnvironmentFile=${sharedDir}/.env.pmhq`);
     expect(quadlet).toContain(`Volume=${dataDir}/pmhq/QQ:/root/.config/QQ:Z`);

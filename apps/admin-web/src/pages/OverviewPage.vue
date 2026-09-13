@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { BotApplicationStatus } from '@contracts';
 import { onMounted, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import RuntimeServicesPanel, {
@@ -26,7 +27,15 @@ const runtime = useRuntimeStore();
 async function loadOverview(silent = false): Promise<void> {
   if (!silent) loading.value = true;
   try {
+    const application = await rawApi<BotApplicationStatus>('/application');
+    if (application.components.find((item) => item.unit === 'qqbot-koishi.service')?.runtimeState === 'stopped') {
+      state.value = null;
+      loadError.value = '';
+      return;
+    }
     const next = await rawApi<Overview>('/overview');
+    next.serviceSummary = { total: 1, running: Number(application.runtimeState !== 'stopped'),
+      healthy: Number(application.runtimeState === 'healthy'), degraded: Number(application.runtimeState === 'degraded'), stopped: Number(application.runtimeState === 'stopped') };
     loadError.value = '';
     state.value = next;
     runtime.updateOverview(next);
@@ -49,7 +58,9 @@ async function refreshAll(): Promise<void> {
 }
 
 function updateServiceSummary(summary: ServiceSummary): void {
-  if (state.value) state.value.serviceSummary = summary;
+  if (summary.stopped) { state.value = null; loadError.value = ''; }
+  else if (state.value) state.value.serviceSummary = summary;
+  else if (summary.healthy) void loadOverview(true);
   runtime.running = summary.running;
   runtime.total = summary.total;
 }
@@ -63,15 +74,14 @@ onMounted(() => void loadOverview());
 </script>
 
 <template>
-  <el-skeleton v-if="loading && !state" :rows="8" animated />
-  <div v-else class="overview-page">
+  <div class="overview-page">
     <article v-if="loadError" class="panel overview-error" role="alert">
       <div><strong>运行总览加载失败</strong><p>{{ loadError }}</p></div>
       <el-button size="small" :loading="loading" @click="refreshAll">重试</el-button>
     </article>
-    <section v-if="state" class="overview-operations">
+    <section class="overview-operations">
       <RuntimeServicesPanel ref="servicesPanel" @summary="updateServiceSummary" />
-      <OperationalEventsPanel ref="eventsPanel" @summary="updateEventSummary" />
+      <OperationalEventsPanel v-if="state" ref="eventsPanel" @summary="updateEventSummary" />
     </section>
   </div>
 </template>

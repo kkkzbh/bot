@@ -138,6 +138,7 @@ function main() {
   if (specs.some((spec) => spec.split(':')[0] === './dist/plugins/admin-api')) {
     for (const assetPath of [
       join(distDir, 'admin-web/index.html'),
+      join(distDir, 'control/main.js'),
     ]) {
       if (!fileExists(assetPath)) {
         missing.push(assetPath);

@@ -620,7 +620,7 @@ function createKoaCtx(options: {
 }
 
 describe('independent admin API plugin', () => {
-  it('registers domain HTTP routes, explicit SPA routes and no console IPC', () => {
+  it('registers domain HTTP routes and no console IPC', () => {
     const { server } = createRuntime(createTempDir());
     const getPaths = server.get.mock.calls.map((call) => call[0]);
     const postPaths = server.post.mock.calls.map((call) => call[0]);
@@ -630,7 +630,6 @@ describe('independent admin API plugin', () => {
     expect(getPaths).toContain('/api/admin/v1/events');
     expect(getPaths).toContain('/api/admin/v1/events/summary');
     expect(getPaths).toContain('/api/admin/v1/events/:id');
-    expect(getPaths).toContain('/api/admin/v1/logs');
     expect(getPaths).toContain('/api/admin/v1/models');
     expect(getPaths).toContain('/api/admin/v1/natural-trigger');
     expect(getPaths).toContain('/api/admin/v1/agent');
@@ -644,13 +643,6 @@ describe('independent admin API plugin', () => {
     expect(getPaths).toContain('/api/admin/v1/role-presets/:id');
     expect(getPaths).toContain('/api/admin/v1/model-context/targets');
     expect(getPaths).toContain('/api/admin/v1/model-context/snapshots/:conversationId');
-    expect(getPaths).toContain('/');
-    expect(getPaths).toContain('/assets/(.*)');
-    expect(getPaths).toContain('/manifest.webmanifest');
-    expect(getPaths).toContain('/icon-180.png');
-    expect(getPaths).toContain('/icon-512.png');
-    expect(getPaths).toContain('/icon.svg');
-    expect(getPaths).toContain('/extensions/(.*)');
     expect(getPaths).not.toContain('/policies');
     expect(getPaths).not.toContain('/api/admin/v1/session');
     expect(postPaths).not.toContain('/api/admin/v1/session');
@@ -1096,68 +1088,6 @@ describe('independent admin API plugin', () => {
       },
     });
     expect(JSON.stringify(request.body)).not.toContain('must-not-surface');
-  });
-
-  it('serves root and nested SPA routes from explicit router handlers', async () => {
-    const dir = createTempDir();
-    mkdirSync(join(dir, 'dist/admin-web'), { recursive: true });
-    writeFileSync(join(dir, 'dist/admin-web/index.html'), '<div id="app"></div>\n', 'utf8');
-    const { server } = createRuntime(dir);
-    const routes = new Map(server.get.mock.calls.map((call) => [call[0], call[1]]));
-
-    for (const [route, path] of [['/', '/'], ['/extensions/(.*)', '/extensions/campus/auth']]) {
-      const request = createKoaCtx({ path });
-      await routes.get(route)?.(request);
-      expect(request.status).toBe(200);
-      expect(request.type).toBe('text/html; charset=utf-8');
-      (request.body as { destroy: () => void }).destroy();
-    }
-
-    for (const path of ['/login', '/admin', '/api/(.*)', '/campus/(.*)', '/chatluna-storage/(.*)']) {
-      expect(routes.has(path)).toBe(false);
-    }
-  });
-
-  it('serves installable PWA resources with their public cache contracts', async () => {
-    const dir = createTempDir();
-    const assetDir = join(dir, 'dist/admin-web');
-    mkdirSync(join(assetDir, 'assets'), { recursive: true });
-    writeFileSync(join(assetDir, 'index.html'), '<div id="app"></div>\n', 'utf8');
-    writeFileSync(join(assetDir, 'manifest.webmanifest'), '{"display":"standalone"}\n', 'utf8');
-    writeFileSync(join(assetDir, 'icon-180.png'), 'png', 'utf8');
-    writeFileSync(join(assetDir, 'assets/app.js'), 'export {}\n', 'utf8');
-    const { server } = createRuntime(dir);
-    const routes = new Map(server.get.mock.calls.map((call) => [call[0], call[1]]));
-
-    const unauthenticatedManifest = createKoaCtx({
-      path: '/manifest.webmanifest',
-      tailscaleLogin: null,
-    });
-    await routes.get('/manifest.webmanifest')?.(unauthenticatedManifest);
-    expect(unauthenticatedManifest.status).toBe(401);
-    expect(unauthenticatedManifest.body).toMatchObject({
-      error: { code: 'unauthorized' },
-    });
-
-    const manifest = createKoaCtx({ path: '/manifest.webmanifest' });
-    await routes.get('/manifest.webmanifest')?.(manifest);
-    expect(manifest.status).toBe(200);
-    expect(manifest.type).toBe('application/manifest+json; charset=utf-8');
-    expect(manifest.set).toHaveBeenCalledWith('cache-control', 'no-cache');
-    (manifest.body as { destroy: () => void }).destroy();
-
-    const icon = createKoaCtx({ path: '/icon-180.png' });
-    await routes.get('/icon-180.png')?.(icon);
-    expect(icon.status).toBe(200);
-    expect(icon.type).toBe('image/png');
-    expect(icon.set).toHaveBeenCalledWith('cache-control', 'no-cache');
-    (icon.body as { destroy: () => void }).destroy();
-
-    const hashedAsset = createKoaCtx({ path: '/assets/app.js' });
-    await routes.get('/assets/(.*)')?.(hashedAsset);
-    expect(hashedAsset.status).toBe(200);
-    expect(hashedAsset.set).toHaveBeenCalledWith('cache-control', 'public, max-age=31536000, immutable');
-    (hashedAsset.body as { destroy: () => void }).destroy();
   });
 
   it('requires an authenticated transport, an allowed Host, and mutation Origin', async () => {

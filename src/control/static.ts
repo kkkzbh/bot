@@ -1,12 +1,10 @@
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
-import type { Context, Logger } from 'koishi';
-import type {} from '@koishijs/plugin-server';
 import {
   AdminAccessPolicy,
   AdminHttpError,
   createRequestId,
-} from '../shared/internal-access-policy.js';
+} from '../plugins/shared/internal-access-policy.js';
 
 const MIME_TYPES: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
@@ -21,24 +19,6 @@ const MIME_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
-const ADMIN_ROUTES = [
-  '/',
-  '/index.html',
-  '/manifest.webmanifest',
-  '/icon-180.png',
-  '/icon-512.png',
-  '/icon.svg',
-  '/assets/(.*)',
-  '/runtime',
-  '/runtime/(.*)',
-  '/intelligence',
-  '/intelligence/(.*)',
-  '/extensions',
-  '/extensions/(.*)',
-  '/system',
-  '/system/(.*)',
-] as const;
-
 function fileExists(filePath: string): boolean {
   try {
     return existsSync(filePath) && statSync(filePath).isFile();
@@ -47,12 +27,11 @@ function fileExists(filePath: string): boolean {
   }
 }
 
-export function registerAdminStatic(options: {
-  ctx: Context;
+export function createAdminStaticHandler(options: {
   assetDir: string;
   accessPolicy: AdminAccessPolicy;
-  logger: Logger;
-}): void {
+  logger: { warn: (message: string, ...args: unknown[]) => void };
+}) {
   const assetDir = resolve(options.assetDir);
   const indexPath = join(assetDir, 'index.html');
 
@@ -112,8 +91,5 @@ export function registerAdminStatic(options: {
     }
   };
 
-  const router = options.ctx.server as any;
-  for (const route of ADMIN_ROUTES) {
-    router.get(route, serveAdminAsset);
-  }
+  return serveAdminAsset;
 }

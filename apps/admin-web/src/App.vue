@@ -151,8 +151,6 @@ async function waitForRestartTargets(targets: ApplyRestartTarget[]): Promise<voi
   for (let attempt = 0; attempt < 45; attempt += 1) {
     try {
       const services = await rawApi<BotServiceStatus[]>('/services');
-      runtime.running = services.filter((service) => service.runtimeState === 'healthy' || service.runtimeState === 'degraded').length;
-      runtime.total = services.length;
       const current = new Map(services.map((service) => [service.unit, service]));
       const ready = targets.every((target) => {
         const status = current.get(target.unit);
@@ -278,7 +276,7 @@ watch(() => route.path, activateRouteBranch, { immediate: true });
           <span>搜索页面和操作</span><kbd>⌘ K</kbd>
         </button>
         <div class="topbar-state">
-          <span class="model-chip" :title="runtime.shellError || undefined">
+          <span v-if="runtime.applicationState !== 'stopped'" class="model-chip" :title="runtime.shellError || undefined">
             {{ runtime.shellState === 'loading' ? '加载中' : runtime.shellState === 'error' ? '状态不可用' : currentModelLabel }}
           </span>
           <button
@@ -292,7 +290,7 @@ watch(() => route.path, activateRouteBranch, { immediate: true });
             <RotateCw :size="13" :stroke-width="2" />
             <span>{{ runtime.restartInProgress ? '重启中' : '重启' }}</span>
           </button>
-          <span class="topbar-health"><i class="status-dot ok" />运行中</span>
+          <span class="topbar-health"><i class="status-dot" :class="runtime.applicationState === 'healthy' ? 'ok' : runtime.applicationState === 'stopped' ? 'error' : 'warn'" />{{ runtime.applicationState === 'healthy' ? '运行中' : runtime.applicationState === 'stopped' ? '已停止' : runtime.applicationState === 'degraded' ? '部分异常' : '状态未知' }}</span>
         </div>
       </header>
       <main

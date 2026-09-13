@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { Context, Logger, Schema } from 'koishi';
 import type { PresetService } from 'koishi-plugin-chatluna/preset';
 import type { PlatformService } from 'koishi-plugin-chatluna/llm-core/platform/service';
@@ -16,7 +15,6 @@ import { AdminRuntimeManager } from './server.js';
 import { AdminAccessPolicy } from '../shared/internal-access-policy.js';
 import { AdminLogService } from './logs.js';
 import { registerAdminApi, type AdminRuntimeServices } from './http-api.js';
-import { registerAdminStatic } from './static.js';
 import { registerInternalBridges } from './internal-bridges.js';
 import { ensureOperationalEventTables, OperationalEventService } from './operational-events.js';
 import {
@@ -131,12 +129,6 @@ export function apply(ctx: Context, config: Config): void {
     naturalTriggerConfig: runtimeCtx.naturalTriggerConfig,
     promptFragmentPolicy: runtimeCtx.promptFragmentPolicy,
   });
-  registerAdminStatic({
-    ctx,
-    assetDir: join(ctx.baseDir, 'dist/admin-web'),
-    accessPolicy,
-    logger,
-  });
   registerInternalBridges({
     ctx,
     copilotBridge,
@@ -145,5 +137,5 @@ export function apply(ctx: Context, config: Config): void {
   });
   events.start(ctx);
 
-  logger.info('independent admin workspace registered at /');
+  logger.info('runtime admin API registered at %s', config.apiPath);
 }

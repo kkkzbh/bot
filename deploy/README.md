@@ -34,7 +34,7 @@ QQBOT_ADMIN_ORIGIN=https://admin.example.com
 QQBOT_ADMIN_SSH_ORIGIN=http://127.0.0.1:5140
 ```
 
-`QQBOT_ADMIN_ORIGIN` must exactly match the Tailnet browser origin. `QQBOT_ADMIN_SSH_ORIGIN` must match the browser origin created by the SSH local forward. Neither value may include a path. The installer validates both values before replacing the active application. Production binds Koishi to loopback; Tailscale Serve and SSH local forwarding own the two admin access paths.
+`QQBOT_ADMIN_ORIGIN` must exactly match the Tailnet browser origin. `QQBOT_ADMIN_SSH_ORIGIN` must match the browser origin created by the SSH local forward. Neither value may include a path. The installer validates both values before replacing the active application. The management process listens on `127.0.0.1:5140`; Koishi listens on `127.0.0.1:5141`. Tailscale Serve and SSH local forwarding continue to use port 5140.
 
 The Admin server authenticates the transport before serving either the SPA or
 the API. The SSH origin is accepted only over a loopback socket. Every
@@ -87,21 +87,44 @@ Use `QQBOT_DEPLOY_MODE=upload-only` to upload a bundle, or `QQBOT_DEPLOY_ACTIVAT
 
 The installer grants `qqbot` passwordless root execution of `/usr/bin/systemctl` and `/usr/bin/systemd-run` through `/etc/sudoers.d/qqbot-service-control`. The admin backend uses `sudo -n` for system service changes and delayed restart jobs.
 
-Systemd owns the application stack. PMHQ is rendered from `/etc/containers/systemd/qqbot-pmhq.container`; Quadlet generates the long-running `qqbot-pmhq.service`:
+The management page exposes one **QQBot** application with Start, Stop and Restart.
+Campus, Genshin and other capabilities are configured in the existing feature pages.
+Internal components appear in a collapsed status section.
+
+`qqbot-control.service` owns the management SPA, application lifecycle API and
+redacted journal access. It starts independently at boot and remains available
+when QQBot is stopped. Runtime-specific management APIs and public feature pages
+are forwarded to Koishi on port 5141; they become unavailable when Koishi stops.
+The existing public Tunnel hostnames and token-file credentials remain in use.
+
+Application operations have explicit scope:
+
+| Operation | Components |
+| --- | --- |
+| Start | PMHQ, LLBot, Koishi, both public Tunnels |
+| Stop | PMHQ, LLBot, Koishi, both public Tunnels |
+| Restart | LLBot, Koishi and both Tunnels; preserve the QQ login process in PMHQ |
+
+The application controller aggregates all component states; an active target with
+a stopped or failed component is degraded. Concurrent lifecycle operations and
+operations during an unfinished deployment transaction are rejected.
+
+Systemd retains the process boundaries for maintenance:
 
 ```text
-qqbot-pmhq.service
-  owns the long-lived QQ desktop container and login profile
-
+qqbot-control.service       management (outside qqbot.target)
+qqbot-pmhq.service          QQ client, owned by Quadlet
 qqbot.target
-  qqbot-llbot.service
-  qqbot-koishi.service
+  qqbot-llbot.service       OneBot interface
+  qqbot-koishi.service      bot, AI and feature runtime
   cloudflared-qqbot-hbu-jw.service
   cloudflared-qqbot-genshin.service
 ```
 
-PMHQ starts the QQ client container. LLBot connects to PMHQ and exposes OneBot WebSocket on `127.0.0.1:3001`. Koishi connects to LLBot and serves the bot, the independent admin workspace at `/`, its authenticated HTTP API, and the guarded internal ChatLuna Agent Console at `/koishi-console`. The Cloudflare Tunnel unit uses `/etc/cloudflared/qqbot-hbu-jw.token` and exposes the HBU JW bind page through `jw.kkkzbh.cn`.
-The Genshin Cloudflare Tunnel unit uses `/etc/cloudflared/qqbot-genshin.token` and exposes the bind page through `genshin.kkkzbh.cn`.
+`qqbot.target` is the internal application-worker group. Stopping that target
+alone preserves PMHQ; the management page's Stop operation includes PMHQ.
+LLBot maintenance restarts do not restart Koishi. `hbu-webvpn-agent` remains an
+externally managed shared dependency.
 
 Quadlet is the only PMHQ lifecycle owner. Its healthcheck delays systemd readiness until `/health` succeeds, kills an unhealthy container, and lets systemd restart it. The dedicated `/opt/qqbot/shared/.env.pmhq` contains only PMHQ container environment values and is regenerated with mode `0600` during deploy. Podman's global restart-policy helper does not start PMHQ.
 
@@ -112,13 +135,13 @@ Deployments use the PMHQ Quadlet service and preserve `/opt/qqbot/data/pmhq/QQ`.
 ## Operations
 
 ```bash
-ssh km6 'systemctl status qqbot.target qqbot-pmhq.service qqbot-llbot.service qqbot-koishi.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service --no-pager'
+ssh km6 'systemctl status qqbot-control.service qqbot.target qqbot-pmhq.service qqbot-llbot.service qqbot-koishi.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service --no-pager'
 ssh km6 'journalctl -u qqbot-koishi.service -f'
 ssh km6 'journalctl -u cloudflared-qqbot-hbu-jw.service -f'
 ssh km6 'journalctl -u cloudflared-qqbot-genshin.service -f'
 ssh km6 'systemctl restart qqbot-llbot.service qqbot-koishi.service'
 ssh km6 'systemctl restart qqbot.target'
-ssh km6 'systemctl stop qqbot.target'
+ssh km6 'systemctl stop qqbot.target qqbot-pmhq.service'
 ssh km6 'bash /opt/qqbot/app/qqbot/deploy/verify.sh full'
 ```
 

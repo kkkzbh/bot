@@ -48,7 +48,7 @@ NEW_TRANSACTION_BACKUP_DIR="${TRANSACTION_BACKUP_DIR}"
 inhibit_deployment_boot() {
   local inhibit_failed=0
   local unit
-  for unit in qqbot.target qqbot-koishi.service qqbot-llbot.service; do
+  for unit in qqbot.target qqbot-koishi.service qqbot-llbot.service qqbot-control.service; do
     if systemctl cat "${unit}" >/dev/null 2>&1; then
       systemctl disable "${unit}" >/dev/null || inhibit_failed=1
     fi
@@ -61,6 +61,10 @@ inhibit_deployment_boot() {
 }
 
 verify_deployment_boot_inhibited() {
+  if systemctl is-enabled --quiet qqbot-control.service 2>/dev/null; then
+    echo "[installer] qqbot-control.service is still enabled during deployment transaction" >&2
+    return 1
+  fi
   if systemctl is-enabled --quiet qqbot.target 2>/dev/null; then
     echo "[installer] qqbot.target is still enabled during deployment transaction" >&2
     return 1
@@ -77,6 +81,9 @@ verify_deployment_boot_inhibited() {
 
 enable_deployment_boot() {
   systemctl enable qqbot.target >/dev/null || return 1
+  if systemctl cat qqbot-control.service >/dev/null 2>&1; then
+    systemctl enable qqbot-control.service >/dev/null || return 1
+  fi
   sync -f "${SYSTEMD_DIR}" || return 1
   sync -f "${SYSTEMD_DIR}/multi-user.target.wants" || return 1
   if ! systemctl is-enabled --quiet qqbot.target; then
@@ -95,6 +102,9 @@ restore_early_environment() {
 
 stop_deployment_stack() {
   local stop_failed=0
+  if systemctl cat qqbot-control.service >/dev/null 2>&1; then
+    systemctl stop qqbot-control.service || stop_failed=1
+  fi
   systemctl stop qqbot.target qqbot-koishi.service qqbot-llbot.service || stop_failed=1
   inhibit_deployment_boot || stop_failed=1
   if systemctl is-active --quiet qqbot.target; then
@@ -135,6 +145,7 @@ restore_offline_transaction() {
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-kek" "${SHARED_DIR}/model-config.kek" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-pmhq-container" "${QUADLET_DIR}/qqbot-pmhq.container" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-llbot" "${SYSTEMD_DIR}/qqbot-llbot.service" || restore_failed=1
+      deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-control" "${SYSTEMD_DIR}/qqbot-control.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-koishi" "${SYSTEMD_DIR}/qqbot-koishi.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-hbu-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-hbu-jw.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-genshin-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-genshin.service" || restore_failed=1
@@ -178,6 +189,9 @@ restore_offline_transaction() {
   fi
   if [[ "${restore_failed}" == "0" ]]; then
     systemctl start qqbot.target || restore_failed=1
+    if systemctl cat qqbot-control.service >/dev/null 2>&1; then
+      systemctl start qqbot-control.service || restore_failed=1
+    fi
   fi
   if [[ "${restore_failed}" == "0" ]]; then
     QQBOT_BASE_DIR="${BASE_DIR}" bash "${APP_DIR}/deploy/verify.sh" "${VERIFY_SCOPE}" \
@@ -518,6 +532,7 @@ run_runtime_gates() {
   verify_deployment_boot_inhibited
   systemctl daemon-reload
   systemctl restart qqbot.target
+  systemctl restart qqbot-control.service
   QQBOT_BASE_DIR="${BASE_DIR}" bash "${APP_DIR}/deploy/verify.sh" "${DEPLOYMENT_TRANSACTION_VERIFY_SCOPE}"
   deployment_transaction_mark_runtime_phase runtime-final
 }
@@ -694,6 +709,7 @@ fi
 
 write_runtime_env() {
   local generated_keys=(
+    KOISHI_PORT
     SQLITE_PATH
     QQBOT_MODEL_CONFIG_PATH
     QQBOT_MODEL_CONFIG_KEK_PATH
@@ -745,6 +761,7 @@ write_runtime_env() {
     fi
   fi
 
+  printf '%s\n' "KOISHI_PORT=5141" >> "${tmp}"
   printf '%s\n' "SQLITE_PATH=${DATA_DIR}/koishi.db" >> "${tmp}"
   printf '%s\n' "QQBOT_MODEL_CONFIG_PATH=${DATA_DIR}/model-config.json" >> "${tmp}"
   printf '%s\n' "QQBOT_MODEL_CONFIG_KEK_PATH=${SHARED_DIR}/model-config.kek" >> "${tmp}"
@@ -944,6 +961,7 @@ deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "natural-trigger
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-kek" "${SHARED_DIR}/model-config.kek"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-pmhq-container" "${QUADLET_DIR}/qqbot-pmhq.container"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-llbot" "${SYSTEMD_DIR}/qqbot-llbot.service"
+deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-control" "${SYSTEMD_DIR}/qqbot-control.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-koishi" "${SYSTEMD_DIR}/qqbot-koishi.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-hbu-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-hbu-jw.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-genshin-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-genshin.service"

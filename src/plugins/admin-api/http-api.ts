@@ -8,7 +8,6 @@ import type {
 import { ContextPresetCompileError } from 'koishi-plugin-chatluna/preset-schema';
 import {
   agentToolPolicyPutSchema,
-  adminLogsQuerySchema,
   connectionIdSchema,
   groupSummaryAdminStateSchema,
   groupSummaryClearRequestSchema,
@@ -853,18 +852,6 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
     const input = parseInput(operationalEventActionRequestSchema, koaCtx.request.body);
     return domain(() => options.events.runAction(id, input.action));
   }, { mutation: true });
-
-  register('get', '/logs', async (koaCtx) => {
-    const input = parseInput(adminLogsQuerySchema, koaCtx.query);
-    const response = await options.manager.readRuntimeLogs(input);
-    return {
-      ...response,
-      entries: response.entries.map((entry) => ({
-        ...entry,
-        content: options.logs.redact(entry.content),
-      })),
-    };
-  });
 
   register('get', '/settings/:section', async (koaCtx) => {
     const section = parseInput(settingsSectionSchema, koaCtx.params.section);

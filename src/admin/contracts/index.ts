@@ -65,11 +65,7 @@ export const adminErrorSchema = z.object({
 
 export const adminLogLevelSchema = z.enum(['success', 'error', 'info', 'warn', 'debug']);
 
-export const adminLogsQuerySchema = z.object({
-  cursor: z.string().trim().min(1).max(2_048).optional(),
-  direction: z.enum(['older', 'newer']).default('newer'),
-  limit: z.coerce.number().int().min(1).max(500).default(200),
-});
+export { adminLogsQuerySchema } from './logs.js';
 
 export const adminLogEntrySchema = z.object({
   id: z.number().int().positive(),
@@ -581,6 +577,7 @@ export interface OperationalEventBulkAcknowledgeResult {
 
 export type {
   BotServiceStatus,
+  BotApplicationStatus,
   BotServiceRuntimeState,
   BotServiceUnit,
   OperationalEventAction,

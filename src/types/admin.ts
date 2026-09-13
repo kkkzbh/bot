@@ -45,6 +45,15 @@ export interface BotServiceStatus {
   canEnable: boolean;
 }
 
+export interface BotApplicationStatus {
+  name: 'QQBot';
+  runtimeState: BotServiceRuntimeState;
+  components: BotServiceStatus[];
+  canStart: boolean;
+  canStop: boolean;
+  canRestart: boolean;
+}
+
 export interface AdminApplyRestartTarget {
   unit: BotServiceUnit;
   previousInvocationId: string | null;

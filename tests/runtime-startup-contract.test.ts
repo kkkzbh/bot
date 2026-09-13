@@ -101,7 +101,6 @@ describe('runtime startup contract', () => {
   it('builds runtime artifacts in a staging directory before replacing dist', () => {
     const buildScript = readRepoFile('scripts/build-runtime.sh');
     const viteConfig = readRepoFile('apps/admin-web/vite.config.ts');
-    const adminPlugin = readRepoFile('src/plugins/admin-api/index.ts');
 
     expect(buildScript).toContain('mktemp -d "${TMP_ROOT}/runtime-build-XXXXXX"');
     expect(buildScript).toContain('pnpm exec tsc -p tsconfig.build.json --outDir "$STAGE_DIST"');
@@ -114,8 +113,6 @@ describe('runtime startup contract', () => {
 
     expect(viteConfig).toContain('process.env.QQBOT_ADMIN_OUT_DIR');
     expect(viteConfig).toContain("base: '/'");
-    expect(adminPlugin).toContain("assetDir: join(ctx.baseDir, 'dist/admin-web')");
-    expect(adminPlugin).not.toContain('ctx.console');
   });
 
   it('verifies local dist plugin artifacts and independent admin SPA assets', () => {
@@ -165,6 +162,8 @@ describe('runtime startup contract', () => {
     mkdirSync(join(distDir, 'admin-web/assets'), { recursive: true });
     writeFileSync(join(distDir, 'admin-web/assets/app.js'), 'export {}\n', 'utf8');
     writeFileSync(join(distDir, 'admin-web/assets/app.css'), 'body{}\n', 'utf8');
+    mkdirSync(join(distDir, 'control'), { recursive: true });
+    writeFileSync(join(distDir, 'control/main.js'), 'export {}\n', 'utf8');
     mkdirSync(join(distDir, 'tools'), { recursive: true });
 
     const ok = spawnSync(process.execPath, [scriptPath, '--config', configPath, '--dist', distDir], {

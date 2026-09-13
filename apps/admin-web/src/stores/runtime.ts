@@ -1,3 +1,4 @@
+import type { BotServiceRuntimeState } from '../../../../src/types/admin.js';
 import { defineStore } from 'pinia';
 
 export type ApplyState = {
@@ -19,6 +20,7 @@ export type RuntimeOverviewState = {
 
 export const useRuntimeStore = defineStore('runtime', {
   state: () => ({
+    applicationState: null as BotServiceRuntimeState | null,
     currentModel: '',
     running: 0,
     total: 0,
