@@ -909,7 +909,7 @@ describe('codex oauth bridge helpers', () => {
     globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ detail: 'System messages are not allowed' }), {
       status: 400, headers: { 'content-type': 'application/json' },
     })) as typeof fetch;
-    const result = await createService(dir).proxyResponses({ model: 'gpt-5.6-luna', input: [] }, stream);
+    const result = await createService(dir).proxyResponses({ model: 'gpt-5.6-luna', input: [], stream });
     expect(result.status).toBe(400);
     expect(JSON.parse(result.body as string)).toEqual({
       detail: 'System messages are not allowed',
