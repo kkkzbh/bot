@@ -221,7 +221,10 @@ export class DialogueStore {
   async appendGroupWindow(id: string, beforeId: string, items: RealtimeWindowItem[]): Promise<void> {
     for (const item of items) {
       if (item.original) await this.artifact(id, item.original);
-      await this.event(id, item.id, item);
+      await this.event(id, item.id, {
+        type: 'group_input',
+        content: item.original ? JSON.parse(item.original) : item.message.content,
+      });
     }
     await this.update(id, (live) => {
       const index = live.items.findIndex((item) => item.id === beforeId);
