@@ -1,3 +1,4 @@
+import { modelCatalogEntrySchema } from '../../admin/contracts/index.js';
 import type {
   ModelCatalogEntry,
   ModelConnectionAuthState,
@@ -119,6 +120,26 @@ export class ModelConnectionOperations {
     const secretOperationByConnection = new Map(
       input.secretOperations.map((operation) => [operation.connectionId, operation]),
     );
+    let codexCatalog: ModelCatalogEntry[] | undefined;
+    for (const model of input.draft.models) {
+      if (connectionById.get(model.connectionId)?.adapter !== 'codexBridge' || model.requestDefaults.reasoningEffort === undefined) continue;
+      if (!codexCatalog) {
+        const response = await this.requireBridgeModels(model.connectionId,
+          await this.runBridgeOperation(model.connectionId, 'catalog', 'transport', () => this.options.codexBridge.proxyModels()));
+        codexCatalog = parseCatalogPayload(parseJson(response.body, model.connectionId));
+      }
+      const supported = codexCatalog.find((entry) => entry.transportModel === model.transportModel.replace(/^openai\//, ''))?.reasoningEfforts;
+      if (!supported?.includes(model.requestDefaults.reasoningEffort)) {
+        throw new ModelConfigError({
+          code: 'schema_invalid', operation: 'save', stage: 'validate',
+          connectionId: model.connectionId, modelId: model.id,
+          providerCode: 'unsupported_reasoning_effort',
+          message: supported?.length
+            ? `${model.displayName} 不支持思考程度 ${model.requestDefaults.reasoningEffort}。可选：${supported.join('、')}，或清空以使用模型默认。`
+            : `${model.displayName} 的目录未提供可用思考程度，请清空以使用模型默认。`,
+        });
+      }
+    }
     const runtimeConnectionById = new Map<string, RuntimeConnection>();
     const executorByConnectionId = new Map<string, OpenAiConnectionExecutor>();
 
@@ -598,6 +619,9 @@ function parseCatalogPayload(payload: unknown): ModelCatalogEntry[] {
       ? qqbot.structuredOutputProtocol as ModelCatalogEntry['structuredOutputProtocol']
       : null;
     entries.push({
+      ...(qqbot.reasoningEfforts === undefined ? {} : {
+        reasoningEfforts: modelCatalogEntrySchema.shape.reasoningEfforts.parse(qqbot.reasoningEfforts),
+      }),
       transportModel,
       displayName: typeof item.name === 'string' && item.name.trim()
         ? item.name.trim()

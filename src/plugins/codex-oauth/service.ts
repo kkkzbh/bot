@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { requestDefaultsSchema, type RequestDefaults } from '../model-config/index.js';
 import type {
   AdminAuthStatus,
   CodexCatalogState,
@@ -101,6 +102,7 @@ type CodexModelCatalogEntry = {
   name?: unknown;
   visibility?: unknown;
   supported_in_api?: unknown;
+  supported_reasoning_levels?: unknown;
 };
 
 type StoredCodexAuthAttempt = CodexAuthAttempt & {
@@ -136,6 +138,7 @@ class CodexModelCatalogError extends Error {
 export interface CodexModelOption {
   modelId: string;
   label: string;
+  reasoningEfforts?: NonNullable<RequestDefaults['reasoningEffort']>[];
 }
 
 export type CodexAdminStatus = Pick<
@@ -423,7 +426,14 @@ export function filterCodexModelCatalog(payload: unknown): CodexModelOption[] {
     const modelId = normalizeCodexModelId(rawModelId);
     if (!modelId || seen.has(modelId)) continue;
     seen.add(modelId);
+    const reasoningEfforts = Array.isArray(entry.supported_reasoning_levels)
+      ? entry.supported_reasoning_levels.map((level: unknown) => {
+        const effort = level && typeof level === 'object' ? (level as { effort?: unknown }).effort : undefined;
+        return requestDefaultsSchema.shape.reasoningEffort.unwrap().parse(effort);
+      })
+      : undefined;
     result.push({
+      ...(reasoningEfforts === undefined ? {} : { reasoningEfforts }),
       modelId,
       label: trimOptionalText(entry.display_name ?? entry.name) ?? modelId,
     });
@@ -444,6 +454,7 @@ function buildOpenAIModelsPayload(models: readonly CodexModelOption[], catalog: 
         structured_outputs: false,
       },
       qqbot: {
+        reasoningEfforts: model.reasoningEfforts,
         requestMode: 'responses',
         structuredOutputProtocol: 'chat_reply_v1',
       },

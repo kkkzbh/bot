@@ -11,6 +11,7 @@ import {
   modelConfigDraftSchema,
   modelConfigPutSchema,
   modelIdSchema,
+  requestDefaultsSchema,
   type ModelConfigAggregate,
   type ModelConfigDraft,
   type ModelConfigPutInput,
@@ -231,6 +232,7 @@ export const modelConnectionProbeResponseSchema = z.object({
 }).strict();
 
 export const modelCatalogEntrySchema = z.object({
+  reasoningEfforts: z.array(requestDefaultsSchema.shape.reasoningEffort.unwrap()).optional(),
   transportModel: z.string().trim().min(1),
   displayName: z.string().trim().min(1),
   requestMode: z.enum(['chat_completions', 'responses']).nullable(),

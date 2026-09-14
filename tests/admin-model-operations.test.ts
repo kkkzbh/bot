@@ -120,6 +120,24 @@ describe('admin model connection operations', () => {
     expect(JSON.stringify(result)).not.toContain('runtime-secret');
   });
 
+  it('rejects unsupported Codex reasoning before any paid capability probe', async () => {
+    const codex = bridge();
+    codex.proxyModels.mockResolvedValueOnce({ status: 200, headers: {}, body: JSON.stringify({ data: [{
+      id: 'gpt-5.6-luna', qqbot: { reasoningEfforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
+    }] }) });
+    const fetchFn = vi.fn();
+    const operations = new ModelConnectionOperations({ modelConfig: modelConfig(),
+      codexBridge: codex as unknown as CodexOAuthBridgeService,
+      copilotBridge: bridge() as unknown as CopilotOAuthBridgeService, fetchFn });
+    await expect(operations.verifyBindings({ expectedRevision: 1, secretOperations: [], draft: {
+      connections: [{ ...connection, adapter: 'codexBridge', catalogDriver: 'codexBridge' }],
+      models: [{ ...model, transportModel: 'openai/gpt-5.6-luna', requestDefaults: { reasoningEffort: 'minimal' } }],
+      bindings: [{ workload: 'main.chat', mode: 'dedicated', connectionId: 'openai', modelId: model.id }],
+    } })).rejects.toMatchObject({ operation: 'save', stage: 'validate',
+      providerCode: 'unsupported_reasoning_effort', message: expect.stringContaining('low、medium、high、xhigh、max') });
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
   it('preserves typed bridge status and provider code without leaking the cause', async () => {
     const codexBridge = bridge();
     codexBridge.proxyModels.mockRejectedValueOnce(Object.assign(

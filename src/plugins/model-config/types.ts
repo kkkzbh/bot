@@ -163,6 +163,8 @@ export const requestDefaultsSchema = z.object({
     'medium',
     'high',
     'xhigh',
+    'max',
+    'ultra',
   ]).optional(),
   thinkingMode: z.enum(['enabled', 'disabled']).optional(),
 }).strict();

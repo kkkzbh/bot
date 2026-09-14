@@ -291,6 +291,13 @@ describe('codex oauth bridge helpers', () => {
     ]);
   });
 
+  it('preserves the provider reasoning levels for each visible model', () => {
+    expect(filterCodexModelCatalog({ models: [{
+      slug: 'gpt-5.6-luna', visibility: 'list', supported_in_api: true,
+      supported_reasoning_levels: [{ effort: 'low' }, { effort: 'max' }],
+    }] })).toEqual([{ modelId: 'gpt-5.6-luna', label: 'gpt-5.6-luna', reasoningEfforts: ['low', 'max'] }]);
+  });
+
   it('reports missing Codex ChatGPT auth without token material', async () => {
     const dir = createTempDir();
     const status = await createService(dir).getAdminStatus({ probe: true });

@@ -788,6 +788,12 @@ async function probeConnection(connectionId: string): Promise<void> {
   }
 }
 
+function reasoningOptions(model: ModelProfileDraft) {
+  return catalogEntries[model.connectionId]?.catalog?.models.find(
+    (entry) => entry.transportModel === model.transportModel.replace(/^openai\//, ''),
+  )?.reasoningEfforts ?? [];
+}
+
 function setReasoningEffort(model: ModelProfileDraft, value: ModelProfileDraft['requestDefaults']['reasoningEffort'] | ''): void {
   if (value) model.requestDefaults.reasoningEffort = value;
   else delete model.requestDefaults.reasoningEffort;
@@ -1200,7 +1206,8 @@ onBeforeUnmount(() => {
             <el-form label-position="top" class="model-form">
               <el-form-item v-for="model in selectedConnectionModels" :key="model.id" :label="`${model.displayName} · 思考程度`">
                 <el-select :model-value="model.requestDefaults.reasoningEffort" @change="setReasoningEffort(model, $event)" clearable placeholder="模型默认" style="width:100%" :aria-label="`${model.displayName} 思考程度`">
-                  <el-option v-for="effort in ['none','minimal','low','medium','high','xhigh']" :key="effort" :value="effort" :label="effort" />
+                  <el-option label="模型默认" value="" />
+                  <el-option v-for="effort in reasoningOptions(model)" :key="effort" :value="effort" :label="effort" />
                 </el-select>
               </el-form-item>
             </el-form>
@@ -1305,7 +1312,7 @@ onBeforeUnmount(() => {
                   </el-form-item>
                   <el-form-item label="Reasoning effort">
                     <el-select :model-value="model.requestDefaults.reasoningEffort" @change="setReasoningEffort(model, $event)" clearable style="width:100%">
-                      <el-option v-for="effort in ['none','minimal','low','medium','high','xhigh']" :key="effort" :value="effort" :label="effort" />
+                      <el-option v-for="effort in ['none','minimal','low','medium','high','xhigh','max','ultra']" :key="effort" :value="effort" :label="effort" />
                     </el-select>
                   </el-form-item>
                   <el-form-item label="Thinking mode">
