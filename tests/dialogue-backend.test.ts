@@ -105,6 +105,35 @@ async function harness(responses: AIMessageChunk[]) {
   return { backend, say, requests, tools, arg, conversation, ctx };
 }
 describe('natural dialogue execution', () => {
+  it('resolves search references in speech and information blocks before delivery', async () => {
+    const h = await harness([
+      new AIMessageChunk({ content: '', tool_calls: [
+        { name: 'qqbot_say', id: 'speech', args: { text: '查到官方说明 [turn0search0]' } },
+      ] }),
+      new AIMessageChunk({ content: '', tool_calls: [
+        { name: 'qqbot_submit_reply', id: 'final', args: { result: {
+          ...final.result,
+          messages: [
+            { type: 'message', content: '适合单机读写并发 [turn0search0]' },
+            { type: 'structured_block', content: '适用场景\n- 本地服务 [turn0search0]\n- 桌面应用' },
+          ],
+        } } },
+      ] }),
+    ]);
+    const assembleCitations = vi.fn(async (_conversationId: string, text: string) => ({
+      text: text.replaceAll('[turn0search0]', 'https://sqlite.org/wal.html'),
+    }));
+    Object.assign(h.ctx, { chatluna_web: { assembleCitations } });
+    const result = await h.backend.chat(h.conversation as never, h.arg as never);
+    expect(h.say).toHaveBeenCalledWith(h.arg, '查到官方说明 https://sqlite.org/wal.html');
+    expect(assembleCitations.mock.calls.map(([id]) => id)).toEqual([
+      'conversation', 'conversation', 'conversation',
+    ]);
+    expect(result.content).toContain('https://sqlite.org/wal.html');
+    expect(result.content).not.toContain('[turn0search0]');
+    expect(result.content).toContain('structured_block');
+  });
+
   it('finishes ordinary chat in one model request without filler speech', async () => {
     const h = await harness([
       new AIMessageChunk({

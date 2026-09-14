@@ -143,6 +143,7 @@ const VOICE_WORD_SEGMENTER =
 export const name = 'qq-voice';
 export const inject = {
   required: ['chatluna', 'database', 'featurePolicy', 'modelConfig', 'naturalTriggerConfig', 'toolPolicy'],
+  optional: ['chatluna_web'],
 } as const;
 const sharedReplyTransportSendStrand = createKeyedStrandRunner();
 const sharedReplyTransportCanSendRecordCache = new Map<string, boolean>();

@@ -16,6 +16,7 @@ import {
 import { z } from 'zod';
 import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import type { Context } from 'koishi';
+import type { ChatLunaWebService } from 'koishi-plugin-chatluna-web-run-service';
 import type { ChatLunaLLMCallArg } from 'koishi-plugin-chatluna/llm-core/chain/base';
 import type {
   ConversationBackend,
@@ -54,7 +55,7 @@ export class DialogueBackend implements ConversationBackend {
   private readonly controller = new AbortController();
   private readonly pending = new Set<Promise<void>>();
   constructor(
-    private readonly ctx: Context & { chatluna: ChatLunaService },
+    private readonly ctx: Context & { chatluna: ChatLunaService; chatluna_web?: ChatLunaWebService },
     readonly say: (arg: ChatLunaLLMCallArg, text: string) => Promise<boolean>,
     readonly store: DialogueStore = createDialogueStore(ctx.baseDir),
   ) {
@@ -230,6 +231,11 @@ export class DialogueBackend implements ConversationBackend {
       requestBoundaryFound: found,
     };
   }
+  private async prepareVisibleText(conversationId: string, text: string): Promise<string> {
+    const web = this.ctx.chatluna_web;
+    return web ? (await web.assembleCitations(conversationId, text)).text : text;
+  }
+
   async chat(
     conversation: ConversationRecord,
     arg: ChatLunaLLMCallArg,
@@ -365,6 +371,7 @@ export class DialogueBackend implements ConversationBackend {
             'Deliver a useful interim utterance ONLY while you still have unfinished work to perform in this turn. This does not finish the turn. Ordinary chat and complete answers go directly to qqbot_submit_reply. No timer updates or generic waiting phrases. Combine adjacent sentences into one message.',
           schema: z.object({ text: z.string().trim().min(1).max(2000) }),
           func: async ({ text }) => {
+            text = await this.prepareVisibleText(id, text);
             if (spoken.includes(text))
               return 'This message has already been sent.';
             const sent = await this.say(arg, text);
@@ -631,6 +638,9 @@ export class DialogueBackend implements ConversationBackend {
               if (terminal.result.messages) {
                 const merged: NonNullable<typeof terminal.result.messages> = [];
                 for (const message of terminal.result.messages) {
+                  if (message.type === 'message' || message.type === 'structured_block') {
+                    message.content = await this.prepareVisibleText(id, message.content);
+                  }
                   const previous = merged.at(-1);
                   if (previous?.type === 'message' && message.type === 'message' && previous.content.length + message.content.length + 2 <= 2000) {
                     previous.content += `\n\n${message.content}`;
