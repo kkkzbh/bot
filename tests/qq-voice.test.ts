@@ -857,16 +857,6 @@ describe('qq voice plugin', () => {
   });
 
   it('declares required services so reply plan middleware can register on the live chat chain', () => {
-    if (Array.isArray(inject)) {
-      expect(inject).toEqual(expect.arrayContaining([
-        'chatluna',
-        'database',
-        'featurePolicy',
-        'modelConfig',
-      ]));
-      return;
-    }
-
     expect(inject).toEqual(
       expect.objectContaining({
         required: expect.arrayContaining([
@@ -876,6 +866,7 @@ describe('qq voice plugin', () => {
           'modelConfig',
           'naturalTriggerConfig',
           'toolPolicy',
+          'qqbotAttachment',
         ]),
       }),
     );
