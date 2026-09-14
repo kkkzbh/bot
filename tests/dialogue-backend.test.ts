@@ -92,6 +92,7 @@ async function harness(responses: AIMessageChunk[]) {
     message: new HumanMessage('聊聊吧'),
     session: { platform: 'onebot', userId: 'u', channelId: 'g' },
     requestId: 'turn',
+    presetResolution: { presetId: 'friend', source: 'conversation', bindingKey: 'main.chat' },
     conversationId: 'conversation',
     events: {},
     stream: false,
@@ -128,6 +129,17 @@ describe('natural dialogue execution', () => {
         .messages((await h.backend.store.read('conversation'))!)
         .map((msg) => msg.content),
     ).toEqual(['聊聊吧', '当然可以。']);
+  });
+  it('associates context and usage with the same positive call identity and resolved preset', async () => {
+    const h = await harness([new AIMessageChunk({ content: '', tool_calls: [{ name: 'qqbot_submit_reply', id: 'final', args: final }], usage_metadata: { input_tokens: 100, output_tokens: 20, total_tokens: 120 } })]);
+    await h.backend.chat(h.conversation as never, h.arg as never);
+    await h.backend.dispose();
+    const context = h.ctx.parallel.mock.calls.find((call: any[]) => call[0] === 'chatluna/model-context') as any;
+    const usage = h.ctx.parallel.mock.calls.find((call: any[]) => call[0] === 'chatluna/model-usage') as any;
+    expect(context[1].presetResolution).toEqual(h.arg.presetResolution);
+    expect(context[1].presetId).toBe('friend');
+    expect(context[1].callOrdinal).toBeGreaterThan(0);
+    expect(usage[1].context).toMatchObject({ callId: context[1].callId, callOrdinal: context[1].callOrdinal });
   });
   it('says model-authored content and continues with the confirmed utterance in context', async () => {
     const h = await harness([

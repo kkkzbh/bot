@@ -169,7 +169,7 @@ describe('dialogue archive and current context', () => {
       async *streamPrepared() {
         entered();
         await wait;
-        yield { message: new AIMessageChunk('old topics') };
+        yield { message: new AIMessageChunk({ content: '', tool_calls: [{ id: 'summary', name: 'record_conversation_summary', args: { summary: 'old topics' } }] }) };
       },
     } as unknown as ChatLunaChatModel;
     const context = new DialogueContext(db);
@@ -193,11 +193,19 @@ describe('dialogue archive and current context', () => {
     const image = 'data:image/png;base64,' + 'A'.repeat(600000);
     await db.initialize('c', 'test', [new HumanMessage({ content: [{ type: 'image_url', image_url: image }] }), ...Array.from({ length: 20 }, (_, i) => new HumanMessage(`discussion ${i}`))], async () => 100);
     let source = '';
-    const model = { getModelMaxContextSize: () => 16000, async *streamPrepared(messages: any[]) { source = messages[1].content; yield { message: new AIMessageChunk('Earlier image discussion.') }; } } as unknown as ChatLunaChatModel;
+    const model = { getModelMaxContextSize: () => 16000, async *streamPrepared(messages: any[]) { source = messages[1].content; yield { message: new AIMessageChunk({ content: '', tool_calls: [{ id: 'summary', name: 'record_conversation_summary', args: { summary: 'Earlier image discussion.' } }] }) }; } } as unknown as ChatLunaChatModel;
     await new DialogueContext(db).compact('c', model, new TokenLedger('test', async text => Math.ceil(text.length / 4)), 1000);
     expect(source).toContain('attachment retained');
     expect(source).not.toContain(image);
-    expect(JSON.stringify(await db.readEvent('c', 'import:0'))).toContain(image);
+    expect(JSON.stringify(await db.readEvent('c', 'initial:0'))).toContain(image);
+  });
+  it('rejects an ordinary model reply without discarding the completed context', async () => {
+    const db = await store();
+    await db.initialize('c', 'test', Array.from({ length: 20 }, (_, i) => new HumanMessage(`fact ${i}`)), async () => 100);
+    const before = await db.read('c');
+    const model = { getModelMaxContextSize: () => 16000, async *streamPrepared() { yield { message: new AIMessageChunk('How was your day?') }; } } as unknown as ChatLunaChatModel;
+    await expect(new DialogueContext(db).compact('c', model, new TokenLedger('test', async () => 10), 1000)).rejects.toThrow('required summary action');
+    expect(await db.read('c')).toEqual(before);
   });
   it('does not compact an unfinished turn or silently discard context after provider failure', async () => {
     const db = await store();

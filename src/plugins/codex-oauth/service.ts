@@ -1409,9 +1409,50 @@ export class CodexOAuthBridgeService implements CodexBridgeStateProvider {
         await response.body?.cancel();
         return this.proxyUpstreamResponses(body, true, stream, signal);
       }
-      if (stream && response.ok && response.headers.get('content-type')?.includes('text/event-stream')) {
+      if (stream && response.ok) {
         if (!response.body) throw new CodexUpstreamTransportError('Codex Responses stream has no body.');
-        return { status: response.status, headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }, body: response.body };
+        if (response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')) {
+          return { status: response.status, headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }, body: response.body };
+        }
+        // Some upstream gateways omit Content-Type. Determine the wire format
+        // from a bounded prefix, then replay it without awaiting completion.
+        const reader = response.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let prefix = '';
+        let ended = false;
+        const decoder = new TextDecoder();
+        try {
+          while (prefix.trimStart().length < 6 && !/^[{[:]/.test(prefix.trimStart()) && prefix.length < 1024) {
+            const next = await reader.read();
+            if (next.done) { ended = true; break; }
+            chunks.push(next.value);
+            prefix += decoder.decode(next.value.subarray(0, 1024), { stream: true });
+          }
+          const start = prefix.trimStart();
+          const contentType = start.startsWith('{') || start.startsWith('[')
+            ? 'application/json; charset=utf-8'
+            : 'text/event-stream';
+          if (!start || (!/^[{[:]/.test(start) && !/^(?:data|event|id|retry):/.test(start))) {
+            throw new CodexUpstreamTransportError('Codex Responses returned an invalid streaming body.');
+          }
+          const body = new ReadableStream<Uint8Array>({
+            async pull(controller) {
+              if (chunks.length) { controller.enqueue(chunks.shift()!); return; }
+              if (ended) { reader.releaseLock(); controller.close(); return; }
+              try {
+                const next = await reader.read();
+                if (next.done) { reader.releaseLock(); controller.close(); }
+                else controller.enqueue(next.value);
+              } catch (error) { reader.releaseLock(); controller.error(error); }
+            },
+            async cancel(reason) { await reader.cancel(reason); reader.releaseLock(); },
+          });
+          return { status: response.status, headers: { 'content-type': contentType, 'cache-control': 'no-cache' }, body };
+        } catch (error) {
+          await reader.cancel(error).catch(() => undefined);
+          reader.releaseLock();
+          throw error;
+        }
       }
       const text = await readCodexExternalText(upstream, 'Codex Responses 响应体读取');
       const contentType = response.headers.get('content-type') ?? 'application/json; charset=utf-8';

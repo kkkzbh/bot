@@ -159,24 +159,24 @@ export class DialogueStore {
   async initialize(
     id: string,
     tokenizer: string,
-    history: BaseMessage[],
+    initialMessages: BaseMessage[],
     count: (msg: BaseMessage) => Promise<number>,
   ): Promise<void> {
     await this.strand.run(id, async () => {
       if (await this.read(id)) return;
       await mkdir(this.directory(id), { recursive: true, mode: 0o700 });
       const items: ContextItem[] = [];
-      let turnId = 'import';
-      for (const [index, msg] of history.entries()) {
-        if (msg.getType() === 'human') turnId = `import:${index}`;
+      let turnId = 'initial';
+      for (const [index, msg] of initialMessages.entries()) {
+        if (msg.getType() === 'human') turnId = `initial:${index}`;
         const item = {
-          id: msg.id ?? `import:${index}`,
+          id: msg.id ?? `initial:${index}`,
           turnId,
           message: mapChatMessagesToStoredMessages([msg])[0],
           tokens: await count(msg),
           settled: true,
         };
-        await this.event(id, `import:${index}`, item);
+        await this.event(id, `initial:${index}`, item);
         items.push(item);
       }
       await this.write(join(this.directory(id), 'context.json'), {

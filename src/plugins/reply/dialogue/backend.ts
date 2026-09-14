@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { createModelCallIdentity } from 'koishi-plugin-chatluna/context-trace';
 import { dirname, join, resolve } from 'node:path';
 import {
   AIMessage,
@@ -146,6 +147,25 @@ export class DialogueBackend implements ConversationBackend {
       });
     }
     this.models.set(conversation.id, model);
+  }
+  async compress(conversation: ConversationRecord, force: boolean) {
+    if (!(await this.store.read(conversation.id))) return undefined;
+    const model = (await this.ctx.chatluna.createChatModel(conversation.model)).value;
+    if (!model) throw new Error(`Dialogue model is unavailable: ${conversation.model}`);
+    await this.prepare(conversation, model);
+    const before = (await this.store.read(conversation.id))!;
+    const inputTokens = before.summaryTokens + before.items.reduce((n, item) => n + item.tokens, 0);
+    const budget = this.budgets.get(conversation.id) ?? Math.min(16000, model.getModelMaxContextSize() - 4096);
+    const shouldCompact = force || inputTokens > budget * 0.75;
+    if (shouldCompact) await this.context.compact(conversation.id, model, this.ledger(model), budget, undefined, this.controller.signal);
+    const after = (await this.store.read(conversation.id))!;
+    const outputTokens = after.summaryTokens + after.items.reduce((n, item) => n + item.tokens, 0);
+    return {
+      inputTokens, outputTokens, reducedTokens: inputTokens - outputTokens,
+      reducedPercent: inputTokens ? (inputTokens - outputTokens) / inputTokens * 100 : 0,
+      compressed: shouldCompact, originalMessageCount: before.items.length,
+      remainingMessageCount: after.items.length,
+    };
   }
   async reconcile(
     id: string,
@@ -418,11 +438,13 @@ export class DialogueBackend implements ConversationBackend {
           state = (await this.store.read(id))!;
         }
         const messages = [...prefix, ...this.store.messages(state), ...suffix];
+        const identity = createModelCallIdentity();
         const diagnostic = this.background(() =>
           reportDialogueContext(this.ctx, {
             requestId,
             conversationId: id,
-            round,
+            ...identity,
+            presetResolution: arg.presetResolution,
             model: conversation.model,
             messages,
             ledger,
@@ -513,7 +535,7 @@ export class DialogueBackend implements ConversationBackend {
             await reportDialogueUsage(this.ctx, {
               requestId,
               conversationId: id,
-              round,
+              ...identity,
               model: conversation.model,
               usage,
             });

@@ -19,7 +19,8 @@ export async function reportDialogueContext(
   input: {
     requestId: string;
     conversationId: string;
-    round: number;
+    callId: string;
+    callOrdinal: number;
     model: string;
     messages: BaseMessage[];
     tools: ModelContextTool[];
@@ -28,11 +29,12 @@ export async function reportDialogueContext(
     modelContextSize: number;
     toolTokens: number;
     prefixCount: number;
+    presetResolution: ModelContextPayload['presetResolution'];
   },
 ): Promise<void> {
   const messages: ModelContextMessage[] = await Promise.all(
     input.messages.map(async (message, index) => ({
-      id: message.id ?? `${input.requestId}:${input.round}:${index}`,
+      id: message.id ?? `${input.callId}:${index}`,
       role: message.getType(),
       content: redactContextContent(message.content),
       tokenEstimate: await input.ledger.message(message),
@@ -46,14 +48,16 @@ export async function reportDialogueContext(
   const hash = (value: unknown) =>
     createHash('sha256').update(JSON.stringify(value)).digest('hex');
   const payload: ModelContextPayload = {
-    callId: `${input.requestId}:model:${input.round}`,
-    callOrdinal: input.round,
+    callId: input.callId,
+    callOrdinal: input.callOrdinal,
     requestId: input.requestId,
     conversationId: input.conversationId,
     platform: input.model.split('/')[0],
     model: input.model,
     canonicalModel: input.model,
     stream: true,
+    presetId: input.presetResolution?.presetId,
+    presetResolution: input.presetResolution,
     semanticStage: 'before_provider_serialization',
     contextLimit: input.contextLimit,
     modelContextSize: input.modelContextSize,
@@ -85,7 +89,8 @@ export async function reportDialogueUsage(
   input: {
     requestId: string;
     conversationId: string;
-    round: number;
+    callId: string;
+    callOrdinal: number;
     model: string;
     usage: UsageMetadata;
   },
@@ -102,8 +107,8 @@ export async function reportDialogueUsage(
     context: {
       requestId: input.requestId,
       conversationId: input.conversationId,
-      callId: `${input.requestId}:model:${input.round}`,
-      callOrdinal: input.round,
+      callId: input.callId,
+      callOrdinal: input.callOrdinal,
     },
   });
 }
