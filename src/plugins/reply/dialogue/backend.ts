@@ -9,6 +9,8 @@ import {
   HumanMessage,
   SystemMessage,
   ToolMessage,
+  isBaseMessage,
+  isToolMessage,
   mapStoredMessagesToChatMessages,
   type BaseMessage,
 } from '@langchain/core/messages';
@@ -714,16 +716,17 @@ export class DialogueBackend implements ConversationBackend {
               call,
               result,
             });
+            const toolResult = isBaseMessage(result) && isToolMessage(result) ? result : undefined;
             await arg.onAgentEvent?.({
               type: 'tool-result',
-              steps: [{ action, observation: result instanceof ToolMessage ? result.content : result }],
+              steps: [{ action, observation: toolResult ? toolResult.content : result }],
             });
             const content = await toolObservationContent(result, (text) => this.store.artifact(id, text));
             const observation = new ToolMessage({
               content,
               tool_call_id: call.id,
               name: call.name,
-              status: result instanceof ToolMessage ? result.status : 'success',
+              status: toolResult ? toolResult.status : 'success',
             });
             await this.store.append(
               id,

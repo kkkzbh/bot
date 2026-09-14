@@ -1,6 +1,6 @@
 import { createAttachmentImportTool, createGroupFilesTool } from './workspace-tools.js';
 import {
-  BaseMessage,
+  type BaseMessage,
   HumanMessage,
   SystemMessage,
   type MessageContent,
@@ -919,10 +919,6 @@ export class AttachmentService implements QqbotAttachmentServiceLike {
   }
 
   private resolveMessageRole(message: BaseMessage | MessageWithAttachments): string {
-    if (message instanceof BaseMessage) {
-      return message.getType();
-    }
-
     if (typeof message.getType === 'function') {
       return normalizeText(message.getType()) || 'human';
     }
