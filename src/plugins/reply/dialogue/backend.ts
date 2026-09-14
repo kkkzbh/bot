@@ -44,10 +44,8 @@ export class DialogueBackend implements ConversationBackend {
   private readonly budgets = new Map<string, number>();
   private readonly models = new Map<string, ChatLunaChatModel>();
   private releaseReady!: () => void;
-  private failReady!: (error: unknown) => void;
-  private readonly ready = new Promise<void>((resolve, reject) => {
+  private readonly ready = new Promise<void>((resolve) => {
     this.releaseReady = resolve;
-    this.failReady = reject;
   });
   private readonly controller = new AbortController();
   private readonly pending = new Set<Promise<void>>();
@@ -99,52 +97,9 @@ export class DialogueBackend implements ConversationBackend {
       });
     }
   }
-  async migrate(): Promise<void> {
-    dialogueHealth.state = 'migrating';
-    try {
-      await this.migrateActive();
-      dialogueHealth.state = 'ready';
-      this.releaseReady();
-    } catch (error) {
-      dialogueHealth.state = 'failed';
-      this.failReady(error);
-      throw error;
-    }
-  }
-  private async migrateActive(): Promise<void> {
-    const conversations = await (
-      this.ctx.database as unknown as {
-        get(
-          table: 'chatluna_conversation',
-          query: Record<string, unknown>,
-        ): Promise<ConversationRecord[]>;
-      }
-    ).get('chatluna_conversation', {});
-    const ids = conversations
-      .filter((conversation) => !conversation.archivedAt)
-      .map((conversation) => conversation.id);
-    if (ids.length === 0) return;
-    const target = await this.ctx.chatluna.resolveModelBinding({ workload: 'main.chat' });
-    if (target.mode !== 'dedicated') throw new Error('Dialogue migration requires an enabled main model.');
-    const model = (await this.ctx.chatluna.createChatModel(target.model)).value;
-    if (!model) throw new Error('Dialogue migration model is unavailable.');
-    for (const id of ids) {
-      const conversation =
-        await this.ctx.chatluna.conversation.getConversation(id);
-      if (!conversation)
-        throw new Error(`Active dialogue conversation is missing: ${id}`);
-      await this.prepare(conversation, model);
-      let state = (await this.store.read(id))!;
-      while (
-        state.summaryTokens +
-          state.items.reduce((n, item) => n + item.tokens, 0) >
-        8000
-      ) {
-        await this.context.compact(id, model, this.ledger(model), 12000, undefined, this.controller.signal);
-        state = (await this.store.read(id))!;
-      }
-    }
-    this.ctx.logger.info('[Dialogue] migrated %d conversations', ids.length);
+  start(): void {
+    dialogueHealth.state = 'ready';
+    this.releaseReady();
   }
   accepts(
     session: ChatLunaLLMCallArg['session'],
@@ -171,21 +126,7 @@ export class DialogueBackend implements ConversationBackend {
     const ledger = this.ledger(model);
     let state = await this.store.read(conversation.id);
     if (!state) {
-      const { KoishiChatMessageHistory } =
-        await import('koishi-plugin-chatluna/dialogue');
-      const history = new KoishiChatMessageHistory(
-        this.ctx,
-        conversation.id,
-        Number.MAX_SAFE_INTEGER,
-        this.ctx.chatluna,
-      );
-      const messages = await history.getMessages();
-      await this.store.initialize(
-        conversation.id,
-        ledger.version,
-        messages,
-        (msg) => ledger.message(msg),
-      );
+      await this.store.initialize(conversation.id, ledger.version, [], (msg) => ledger.message(msg));
       state = (await this.store.read(conversation.id))!;
     }
     if (state.tokenizer !== ledger.version) {

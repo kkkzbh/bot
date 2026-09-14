@@ -66,7 +66,7 @@ export class DialogueContext {
     if (unfinished >= 0) cut = Math.min(cut, unfinished);
     if (cut === 0)
       throw new Error('Dialogue compaction has no completed prefix.');
-    // Bound each migration/compaction request as well as ordinary inference.
+    // Bound compaction requests as well as ordinary inference.
     const sourceLimit =
       Math.min(16000, model.getModelMaxContextSize() - 4096) -
       state.summaryTokens -

@@ -3705,7 +3705,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       );
     }
 
-    await dialogueBackend?.migrate();
+    dialogueBackend?.start();
 
     if (isVoiceOutputConfigured(runtime)) {
       const ttsState = getTtsCapabilityState(runtime, sharedReplyTransportTtsCapabilityStates);

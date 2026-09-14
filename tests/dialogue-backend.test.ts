@@ -74,7 +74,7 @@ async function harness(responses: AIMessageChunk[]) {
   };
   const say = vi.fn(async () => true);
   const backend = new DialogueBackend(ctx as never, say);
-  await backend.migrate();
+  backend.start();
   await backend.store.initialize(
     'conversation',
     'test:wire-v1',
@@ -102,19 +102,6 @@ async function harness(responses: AIMessageChunk[]) {
   return { backend, say, requests, tools, arg, conversation, ctx };
 }
 describe('natural dialogue execution', () => {
-  it('initializes migrated contexts using the registered main model resolver', async () => {
-    const h = await harness([new AIMessageChunk({ content: '', tool_calls: [{ name: 'qqbot_submit_reply', id: 'final', args: final }] })]);
-    const ctx = h.ctx as any;
-    ctx.database.get = async () => [h.conversation];
-    ctx.chatluna.resolveModelBinding = vi.fn(async () => ({ mode: 'dedicated', model: 'test' }));
-    ctx.chatluna.conversation = { getConversation: async () => h.conversation };
-    const restarted = new DialogueBackend(ctx, h.say);
-    await restarted.migrate();
-    await restarted.chat(h.conversation as never, h.arg as never);
-    expect(ctx.chatluna.resolveModelBinding).toHaveBeenCalledWith({ workload: 'main.chat' });
-    expect(h.requests).toHaveLength(1);
-    await restarted.dispose();
-  });
   it('finishes ordinary chat in one model request without filler speech', async () => {
     const h = await harness([
       new AIMessageChunk({

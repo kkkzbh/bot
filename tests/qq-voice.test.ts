@@ -382,8 +382,6 @@ function createHarness(overrides: {
 
   const database = {
     get: vi.fn(async (table: string, query: Record<string, unknown>) => {
-      // Delivery fixtures expose no startup migration inventory.
-      if (table === 'chatluna_conversation' && Object.keys(query).length === 0) return [];
       if (overrides.databaseGetImpl) {
         return overrides.databaseGetImpl(table, query);
       }

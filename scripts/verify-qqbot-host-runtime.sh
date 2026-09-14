@@ -227,12 +227,12 @@ dialogue_runtime_ready() {
 fetch(process.argv[2], { headers: { host: new URL(process.env.QQBOT_ADMIN_SSH_ORIGIN).host }, signal: AbortSignal.timeout(3000) }).then(async response => {
   const value = await response.json();
   if (value.state === 'ready') process.exit(0);
-  if (value.state === 'failed') { console.error('Dialogue migration failed; inspect service logs.'); process.exit(2); }
+  if (value.state === 'failed') { console.error('Dialogue startup failed; inspect service logs.'); process.exit(2); }
   process.exit(1);
 }).catch(() => process.exit(1));
 NODE
 }
-QQBOT_VERIFY_ATTEMPTS=600 wait_until "dialogue migration and runtime are ready" dialogue_runtime_ready
+wait_until "dialogue runtime is ready" dialogue_runtime_ready
 if [[ "${SCOPE}" == "koishi" ]]; then
   exit 0
 fi
