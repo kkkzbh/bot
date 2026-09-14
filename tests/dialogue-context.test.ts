@@ -188,6 +188,17 @@ describe('dialogue archive and current context', () => {
     expect(state.items.at(-1)?.id).toBe('new');
     expect(state.items.filter((item) => item.settled)).toHaveLength(5);
   });
+  it('summarizes image references without serializing image bytes as language input', async () => {
+    const db = await store();
+    const image = 'data:image/png;base64,' + 'A'.repeat(600000);
+    await db.initialize('c', 'test', [new HumanMessage({ content: [{ type: 'image_url', image_url: image }] }), ...Array.from({ length: 20 }, (_, i) => new HumanMessage(`discussion ${i}`))], async () => 100);
+    let source = '';
+    const model = { getModelMaxContextSize: () => 16000, async *streamPrepared(messages: any[]) { source = messages[1].content; yield { message: new AIMessageChunk('Earlier image discussion.') }; } } as unknown as ChatLunaChatModel;
+    await new DialogueContext(db).compact('c', model, new TokenLedger('test', async text => Math.ceil(text.length / 4)), 1000);
+    expect(source).toContain('attachment retained');
+    expect(source).not.toContain(image);
+    expect(JSON.stringify(await db.readEvent('c', 'import:0'))).toContain(image);
+  });
   it('does not compact an unfinished turn or silently discard context after provider failure', async () => {
     const db = await store();
     await db.initialize('c', 'test', [], async () => 1);

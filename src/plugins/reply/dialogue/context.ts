@@ -100,7 +100,10 @@ export class DialogueContext {
       ),
       new HumanMessage(
         source
-          .map((msg) => `${msg.getType()}: ${JSON.stringify(msg.content)}`)
+          .map((msg) => {
+            const content = Array.isArray(msg.content) ? msg.content.map((part) => part.type === 'text' ? part.text : `[${part.type} attachment retained in the conversation archive; do not infer its contents]`).join('\n') : msg.content;
+            return `${msg.getType()}: ${content}`;
+          })
           .join('\n'),
       ),
     ];

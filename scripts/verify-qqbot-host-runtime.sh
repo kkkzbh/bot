@@ -224,7 +224,7 @@ wait_until "koishi http endpoint is reachable" \
   node_http_probe "http://127.0.0.1:${KOISHI_PORT}/" "koishi http"
 dialogue_runtime_ready() {
   node - "http://127.0.0.1:${KOISHI_PORT}/api/admin/v1/dialogue/health" <<'NODE'
-fetch(process.argv[2], { signal: AbortSignal.timeout(3000) }).then(async response => {
+fetch(process.argv[2], { headers: { host: new URL(process.env.QQBOT_ADMIN_SSH_ORIGIN).host }, signal: AbortSignal.timeout(3000) }).then(async response => {
   const value = await response.json();
   if (value.state === 'ready') process.exit(0);
   if (value.state === 'failed') { console.error('Dialogue migration failed; inspect service logs.'); process.exit(2); }
