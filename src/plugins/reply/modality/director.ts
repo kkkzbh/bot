@@ -8,7 +8,7 @@ export type VoiceAdmissionReason =
 
 export type StickerAdmissionReason =
   | 'explicit_request'
-  | 'casual_reaction'
+  | 'model_choice'
   | 'not_admitted';
 
 export interface ModalityTransportCapabilities {
@@ -87,10 +87,8 @@ const STICKER_REQUEST_PATTERNS = [
   /(?:发|整)(?:一|几)?(?:张|个)?(?:表情包|贴图|meme|梗图)(?:给我|回我)/iu,
 ] as const;
 const STICKER_OPTOUT_PATTERN = /(?:(?:别|不要|不用|禁止).{0,8}(?:表情包|贴图|meme|梗图)|(?:表情包|贴图|meme|梗图).{0,8}(?:别|不要|不用))/iu;
-const SERIOUS_CONTEXT_PATTERN = /(?:自杀|轻生|不想活|死亡|去世|葬礼|重病|急诊|住院|流产|性侵|强奸|猥亵|家暴|虐待|事故|报警|诈骗|泄露|密码|账号被盗|被欺负|霸凌|抑郁|崩溃|伤害自己|违法|法律责任)/u;
 const INFORMATION_TASK_PATTERN = /(?:查一下|查查|搜索|搜一下|联网|资料|来源|链接|代码|报错|教程|步骤|总结|整理|比较|分析|解释|为什么|是什么|怎么做|如何|列出|计算|证明|作业|论文|文档|格式|功能|制作|支持)/u;
 const SOCIAL_VOICE_PATTERN = /(?:晚安|生日快乐|祝你|恭喜|想你|想听你说|安慰我|难过|委屈|想哭|撑不住|好累|累死|害怕|紧张|失眠)/u;
-const CASUAL_REACTION_PATTERN = /(?:哈哈|笑死|绷不住|离谱|无语|好耶|太好了|生日快乐|恭喜|可爱|笨蛋|哼|怎么这样|喜欢|想你|贴贴|厉害|绝了|真的假的|呜呜|嘿嘿|欸|诶)/u;
 const EXCLUSIVE_VOICE_REQUEST_PATTERN = /(?:(?:只|就)(?:给我|回我)?(?:用|发|来|录)?.{0,6}(?:语音|录音)|(?:语音|录音).{0,8}(?:就行|就好|即可)|(?:别|不要|不用)发?(?:文字|文本))/u;
 const VOICE_WITH_TEXT_REQUEST_PATTERN = /(?:(?:链接|网址|地址|代码|清单|步骤).{0,10}(?:发|用|写成)?(?:文字|文本)|(?:另外|同时|再|然后).{0,10}(?:发|用|写)?(?:文字|文本))/u;
 const QUOTED_SPAN_PATTERN = /“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"]*"|'[^']*'|`[^`]*`/gu;
@@ -183,15 +181,11 @@ function resolveStickerReason(input: TurnInput): StickerAdmissionReason {
     STICKER_REQUEST_PATTERNS,
     STICKER_OPTOUT_PATTERN,
   );
-  if (directIntent === 'opt_out' || SERIOUS_CONTEXT_PATTERN.test(input.text)) {
+  if (directIntent === 'opt_out') {
     return 'not_admitted';
   }
   if (directIntent === 'request') return 'explicit_request';
-  if (INFORMATION_TASK_PATTERN.test(input.text)) return 'not_admitted';
-  if (CASUAL_REACTION_PATTERN.test(input.text)) {
-    return 'casual_reaction';
-  }
-  return 'not_admitted';
+  return 'model_choice';
 }
 
 export function deriveModalityPolicy(

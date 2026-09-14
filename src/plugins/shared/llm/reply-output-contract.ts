@@ -57,15 +57,11 @@ export function buildReplySemanticContractLines(options: ReplyOutputLanguageOpti
     '- `result.decision=no_reply` 表示本轮不发送消息；`result.decision=reply` 必须至少给出一项实际内容。',
   ];
 
-  if (options.canMeme === true) {
-    const stickerHintLine = options.stickerIntentHints?.length
-      ? `- 可匹配的表情意图包括：${options.stickerIntentHints.join('、')}。从中选择最贴近当前语境的一种。`
-      : null;
-    lines.splice(-2, 0,
-      '- 当前回合允许使用一个 `meme` 作为非必要的情绪反应；只在接梗、调侃或轻松回应中使用，`content` 写具体自然的表情意图。',
-      '- `meme` 不承载事实或行动信息。严肃话题、道歉、故障说明和重要建议只用文字。',
-      ...(stickerHintLine ? [stickerHintLine] : []),
-    );
+  lines.splice(-2, 0, options.canMeme === true
+    ? '- 表情包：日常平缓、轻松或温暖的聊天中，可以顺着语气适当配一张，给回应增添表情；结合整段对话判断，不必每次发送，认真或严肃的回应优先用文字。需要时在 `meme_message.content` 写简短表情意图，不需要时填 null。'
+    : '- 当前不允许表情包，`meme_message` 必须填写 null。');
+  if (options.canMeme === true && options.stickerIntentHints?.length) {
+    lines.splice(-2, 0, `- 可用表情意图：${options.stickerIntentHints.join('、')}。选择贴切的即可。`);
   }
 
   if (options.canVoice === true) {
@@ -96,9 +92,6 @@ export function buildChatReplyV1OutputContractLines(options: ReplyOutputLanguage
     '- `result.decision=reply` 时，用 `result.messages` 按发送顺序提交文字、结构块和工具产生的图片。',
     '- 普通聊天用 `message`；需要保留列表、代码或引用结构时用 `structured_block`。',
     '- `result.decision=no_reply` 时，`messages`、`voice_message`、`meme_message` 都填写 null。',
-    ...(options.canMeme === true
-      ? ['- 当前允许 `meme_message`，每轮最多一个；填写具体自然的表情意图。']
-      : ['- 当前不允许表情包，`meme_message` 必须填写 null。']),
     ...(options.canVoice === true
       ? ['- 当前允许 `voice_message`，每轮最多一个；填写要朗读的简短话语。']
       : ['- 当前不允许语音，`voice_message` 必须填写 null。']),
@@ -109,9 +102,6 @@ export function buildChatReplyV1FinalInstruction(options: ReplyOutputLanguageOpt
   return [
     `完成本轮工作后，必须调用 \`${QQBOT_SUBMIT_REPLY_TOOL_NAME}\` 提交最终回复。`,
     '不要直接输出普通文本、Markdown、JSON 或内部协议。',
-    ...(options.canMeme === true
-      ? ['当前允许 meme_message。']
-      : ['当前不允许 meme_message，必须填 null。']),
     ...(options.canVoice === true
       ? ['当前允许 voice_message。']
       : ['当前不允许 voice_message，必须填 null。']),

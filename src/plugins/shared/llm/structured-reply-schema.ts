@@ -114,8 +114,8 @@ function buildMemeSchema(options: StructuredReplySchemaOptions): JsonSchema {
         minLength: 1,
         maxLength: 80,
         description: hints.length > 0
-          ? `A specific, nonessential sticker intent matching one of these available moods: ${hints.join(', ')}.`
-          : 'A specific, nonessential sticker intent for a light social moment.',
+          ? `A concise sticker intent matching one of these available moods: ${hints.join(', ')}.`
+          : 'A concise description of the intended sticker.',
       },
     }),
     title: 'MemeItem',

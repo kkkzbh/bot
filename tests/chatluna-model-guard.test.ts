@@ -75,14 +75,13 @@ describe('canonical main chat reply contract', () => {
       canMeme: false,
       canVoice: false,
     }).join('\n');
-    expect(textOnly).toContain('当前不允许表情包，`meme_message` 必须填写 null');
+    expect(buildReplySemanticContractLines({ canMeme: false }).join('\n')).toContain('当前不允许表情包，`meme_message` 必须填写 null');
     expect(textOnly).toContain('当前不允许语音，`voice_message` 必须填写 null');
     const finalInstruction = buildChatReplyV1FinalInstruction({
       canMeme: false,
       canVoice: false,
     });
     expect(finalInstruction).toContain('必须调用 `qqbot_submit_reply`');
-    expect(finalInstruction).toContain('当前不允许 meme_message，必须填 null');
     expect(finalInstruction).toContain('当前不允许 voice_message，必须填 null');
   });
 

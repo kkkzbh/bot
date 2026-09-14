@@ -108,20 +108,16 @@ describe('modality director', () => {
     }
   });
 
-  it('abstains from stickers for serious and informational requests', () => {
-    const serious = deriveModalityPolicy(input('朋友说不想活了，我该怎么办'), transport, {
-      stickerReady: true,
-      voiceReady: true,
-    }, defaultPreference);
-    const informational = deriveModalityPolicy(input('帮我分析这个报错是什么'), transport, {
-      stickerReady: true,
-      voiceReady: true,
-    }, defaultPreference);
-
-    expect(serious.canSticker).toBe(false);
-    expect(serious.stickerReason).toBe('not_admitted');
-    expect(informational.canSticker).toBe(false);
-    expect(informational.stickerReason).toBe('not_admitted');
+  it('leaves contextual sticker suitability to the model, including calm everyday conversation', () => {
+    for (const text of ['准备喝杯茶', '今天有点累', '好，我记下了', '帮我分析报错', '朋友住院了']) {
+      const policy = deriveModalityPolicy(input(text), transport,
+        { stickerReady: true, voiceReady: true }, defaultPreference);
+      expect(policy.canSticker).toBe(true);
+      expect(policy.stickerReason).toBe('model_choice');
+    }
+    const optedOut = deriveModalityPolicy(input('不要发表情包'), transport,
+      { stickerReady: true, voiceReady: true }, defaultPreference);
+    expect(optedOut.canSticker).toBe(false);
   });
 
   it('admits a voice reply after voice input in both private and group conversations', () => {
@@ -200,7 +196,7 @@ describe('modality director', () => {
         defaultPreference,
       );
       expect(policy.canVoice).toBe(false);
-      expect(policy.canSticker).toBe(false);
+      expect(policy.stickerReason).not.toBe('explicit_request');
     }
   });
 
@@ -253,18 +249,6 @@ describe('modality director', () => {
     );
     expect(reversed.voiceReason).toBe('not_admitted');
     expect(reversed.canVoice).toBe(false);
-  });
-
-  it('does not admit a sticker from the bare exclamation 救命', () => {
-    const policy = deriveModalityPolicy(
-      input('救命，我又忘带钥匙了'),
-      transport,
-      { stickerReady: true, voiceReady: true },
-      defaultPreference,
-    );
-
-    expect(policy.canSticker).toBe(false);
-    expect(policy.stickerReason).toBe('not_admitted');
   });
 
   it('suppresses automatic modalities after a stored preference', () => {
