@@ -6,6 +6,8 @@ import {
   SystemMessage,
 } from '@langchain/core/messages';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DynamicStructuredTool } from '@langchain/core/tools';
+import { z } from 'zod';
 import { DialogueBackend } from '../src/plugins/reply/dialogue/backend.js';
 import { replyFinalizerRequestRegistry } from '../src/plugins/reply/finalizer/tool.js';
 
@@ -130,6 +132,14 @@ describe('natural dialogue execution', () => {
         .map((msg) => msg.content),
     ).toEqual(['聊聊吧', '当然可以。']);
   });
+  it('merges adjacent final utterances from one response into one outgoing message', async () => {
+    const h = await harness([new AIMessageChunk({ content: '', tool_calls: [{ name: 'qqbot_submit_reply', id: 'final', args: { result: { ...final.result, messages: [{ type: 'message', content: '小蓝这个名字很合适。' }, { type: 'message', content: '希望你们能一起弹出喜欢的音乐。' }] } } }] })]);
+    const result = await h.backend.chat(h.conversation as never, h.arg as never);
+    expect(String(result.content).match(/BEGIN message/g)).toHaveLength(1);
+    expect(String(result.content)).toContain('小蓝这个名字很合适。');
+    expect(String(result.content)).toContain('希望你们能一起弹出喜欢的音乐。');
+    expect(h.requests).toHaveLength(1);
+  });
   it('associates context and usage with the same positive call identity and resolved preset', async () => {
     const h = await harness([new AIMessageChunk({ content: '', tool_calls: [{ name: 'qqbot_submit_reply', id: 'final', args: final }], usage_metadata: { input_tokens: 100, output_tokens: 20, total_tokens: 120 } })]);
     await h.backend.chat(h.conversation as never, h.arg as never);
@@ -194,6 +204,25 @@ describe('natural dialogue execution', () => {
     ).rejects.toThrow('delivery outcome unknown');
     expect(h.say).toHaveBeenCalledOnce();
     expect(h.requests).toHaveLength(1);
+  });
+  it('provides business tools with an execution identity, session and cancellation signal', async () => {
+    const h = await harness([
+      new AIMessageChunk({ content: '', tool_calls: [{ name: 'lookup', id: 'lookup-call', args: {} }] }),
+      new AIMessageChunk({ content: '', tool_calls: [{ name: 'qqbot_submit_reply', id: 'final', args: final }] }),
+    ]);
+    let identity: string | undefined;
+    const tool = new DynamicStructuredTool({ name: 'lookup', description: 'Read a fact', schema: z.object({}), func: async (_input, manager, config) => {
+      identity = manager?.runId;
+      expect(config?.configurable?.conversationId).toBe('conversation');
+      expect(config?.configurable?.session).toBe(h.arg.session);
+      expect(config?.signal?.aborted).toBe(false);
+      return 'verified fact';
+    } });
+    h.tools.set('lookup', { name: 'lookup', selector: () => true, meta: { execution: { readOnly: true } }, createTool: () => tool });
+    await h.backend.chat(h.conversation as never, h.arg as never);
+    expect(identity).toMatch(/^[a-f0-9-]{36}$/);
+    expect(await h.backend.store.readEvent('conversation', 'turn:tool-start:0:0')).toMatchObject({ executionId: identity, call: { id: 'lookup-call' } });
+    expect(h.requests[1].messages.some(message => message.tool_call_id === 'lookup-call' && message.content === 'verified fact')).toBe(true);
   });
   it('rejects a tool outside the allowed set before it can execute', async () => {
     const h = await harness([

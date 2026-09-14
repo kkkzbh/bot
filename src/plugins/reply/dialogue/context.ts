@@ -153,6 +153,7 @@ export class DialogueContext {
     });
     await this.store.update(id, (live) => {
       if (
+        live.tokenizer !== state.tokenizer ||
         live.summary !== state.summary ||
         prefix.some((item, index) => live.items[index]?.id !== item.id)
       )

@@ -30,6 +30,7 @@ import {
 import { createDialogueStore, DialogueStore, TokenLedger } from './store.js';
 import { executeToolBatch } from './tools.js';
 import { DialogueContext } from './context.js';
+import { dialogueFailure } from './failure.js';
 import { dialogueEvents, dialogueHealth } from '../../shared/dialogue-events.js';
 import { reportDialogueContext, reportDialogueUsage } from './diagnostics.js';
 
@@ -208,7 +209,7 @@ export class DialogueBackend implements ConversationBackend {
           .compact(id, model, ledger, budget, undefined, this.controller.signal)
           .catch(async (error) => {
             await this.store.event(id, `compaction-error:${randomUUID()}`, {
-              error: String(error),
+              error: dialogueFailure(error),
             });
             this.ctx.logger.warn(
               'Dialogue background compaction failed: %s',
@@ -593,6 +594,8 @@ export class DialogueBackend implements ConversationBackend {
             };
             await arg.onAgentEvent?.({ type: 'tool-call', actions: [action] });
             const config = {
+              runId: randomUUID(),
+              callbacks: arg.callbacks ?? [],
               signal: arg.signal,
               configurable: {
                 session: arg.session,
@@ -612,6 +615,7 @@ export class DialogueBackend implements ConversationBackend {
                 },
               },
             };
+            await this.store.event(id, `${requestId}:tool-start:${round}:${index}`, { call, executionId: config.runId });
             dialogueEvents.publish({
               requestId,
               conversationId: id,
@@ -619,10 +623,25 @@ export class DialogueBackend implements ConversationBackend {
               type: 'tool_start',
               name: call.name,
             });
+            let toolInput = speech.has(index) ? { text: speech.get(index) } : call.args;
+            if (tool === finalizer) {
+              const terminal = finalizer.schema.parse(call.args);
+              if (terminal.result.messages) {
+                const merged: NonNullable<typeof terminal.result.messages> = [];
+                for (const message of terminal.result.messages) {
+                  const previous = merged.at(-1);
+                  if (previous?.type === 'message' && message.type === 'message' && previous.content.length + message.content.length + 2 <= 2000) {
+                    previous.content += `\n\n${message.content}`;
+                  } else merged.push({ ...message });
+                }
+                terminal.result.messages = merged;
+              }
+              toolInput = terminal;
+            }
             const result = mergedSpeech.has(index)
               ? 'Included in the preceding confirmed utterance.'
               : await tool.invoke(
-                  speech.has(index) ? { text: speech.get(index) } : call.args,
+                  toolInput,
                   config,
                 );
             dialogueEvents.publish({
@@ -712,7 +731,7 @@ export class DialogueBackend implements ConversationBackend {
       });
       await this.store.event(id, `${requestId}:compute:failure`, {
         state: arg.signal?.aborted ? 'cancelled' : 'failed',
-        error: String(error),
+        error: dialogueFailure(error),
       });
       throw error;
     }

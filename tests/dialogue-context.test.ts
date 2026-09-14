@@ -188,6 +188,19 @@ describe('dialogue archive and current context', () => {
     expect(state.items.at(-1)?.id).toBe('new');
     expect(state.items.filter((item) => item.settled)).toHaveLength(5);
   });
+  it('rejects a compaction result if the model token index changed while it was running', async () => {
+    const db = await store();
+    await db.initialize('c', 'model-a', Array.from({ length: 20 }, (_, i) => new HumanMessage(`fact ${i}`)), async () => 100);
+    const model = { getModelMaxContextSize: () => 16000, async *streamPrepared() {
+      await db.update('c', state => { state.tokenizer = 'model-b'; });
+      yield { message: new AIMessageChunk({ content: '', tool_calls: [{ id: 'summary', name: 'record_conversation_summary', args: { summary: 'Old facts.' } }] }) };
+    } } as unknown as ChatLunaChatModel;
+    await expect(new DialogueContext(db).compact('c', model, new TokenLedger('model-a', async () => 10), 1000)).rejects.toThrow('prefix changed');
+    const state = (await db.read('c'))!;
+    expect(state.tokenizer).toBe('model-b');
+    expect(state.summary).toBe('');
+    expect(state.items).toHaveLength(20);
+  });
   it('summarizes image references without serializing image bytes as language input', async () => {
     const db = await store();
     const image = 'data:image/png;base64,' + 'A'.repeat(600000);
