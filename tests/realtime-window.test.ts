@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { RealtimeMessageEntry } from '../src/plugins/realtime-message/types.js';
 import type { RealtimeWindowItem } from '../src/types/realtime-window.js';
 import { createRealtimeWindow } from '../src/plugins/realtime-message/window.js';
 import { realtimeMessageCache } from '../src/plugins/realtime-message/cache.js';
@@ -6,7 +7,7 @@ vi.mock('koishi', () => ({ h: { parse: () => [] } }));
 const scope = 'onebot:bot:group:g';
 const session = { platform: 'onebot', bot: { selfId: 'bot' }, guildId: 'g', channelId: 'g', userId: 'user', messageId: 'trigger' } as any;
 function append(id: string, text = id) {
-  const entry = { groupScopeKey: scope, messageId: id, userId: 'user', speakerName: '甲',
+  const entry: RealtimeMessageEntry = { groupScopeKey: scope, messageId: id, userId: 'user', speakerName: '甲',
     capturedAt: 1000, modalities: ['text' as const], text, imageUrls: [], voiceTranscript: null, sessionSnapshot: session };
   realtimeMessageCache.append(scope, entry);
   return entry;
