@@ -10,6 +10,9 @@ import { DialogueBackend } from '../src/plugins/reply/dialogue/backend.js';
 import { replyFinalizerRequestRegistry } from '../src/plugins/reply/finalizer/tool.js';
 
 vi.mock('koishi-plugin-chatluna/dialogue', () => ({
+  ChatLunaChatPrompt: class {
+    async formatMessages(arg: any) { return [new SystemMessage('Be conversational.'), arg.input, arg.after_user_message]; }
+  },
   projectDialogueTurn: vi.fn(async () => {}),
   mergeBuiltVariables: (vars: Record<string, unknown>, built: unknown) => {
     vars.built = built;
@@ -17,17 +20,6 @@ vi.mock('koishi-plugin-chatluna/dialogue', () => ({
   applyToolMask: (name: string, mask?: { deny: string[] }) =>
     !mask?.deny.includes(name),
   permitInternalContractTools: (mask: unknown) => mask,
-}));
-vi.mock('koishi-plugin-chatluna/llm-core/chain/prompt', () => ({
-  ChatLunaChatPrompt: class {
-    async formatMessages(arg: any) {
-      return [
-        new SystemMessage('Be conversational.'),
-        arg.input,
-        arg.after_user_message,
-      ];
-    }
-  },
 }));
 vi.mock('koishi', () => ({ h: { parse: () => [] } }));
 const dirs: string[] = [];

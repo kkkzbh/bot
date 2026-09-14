@@ -30,7 +30,7 @@ import {
 import { DialogueStore, TokenLedger } from './store.js';
 import { executeToolBatch } from './tools.js';
 import { DialogueContext } from './context.js';
-import { dialogueEvents } from '../../shared/dialogue-events.js';
+import { dialogueEvents, dialogueHealth } from '../../shared/dialogue-events.js';
 import { reportDialogueContext, reportDialogueUsage } from './diagnostics.js';
 
 const INSTRUCTION = `你正在与人自然聊天。工具是需要时可使用的能力。普通聊天直接通过 qqbot_submit_reply 回应并结束。
@@ -77,6 +77,7 @@ export class DialogueBackend implements ConversationBackend {
     return job;
   }
   async dispose(): Promise<void> {
+    dialogueHealth.state = 'stopped';
     this.controller.abort(new Error('Dialogue application stopped.'));
     await Promise.allSettled([...this.pending]);
   }
@@ -99,10 +100,13 @@ export class DialogueBackend implements ConversationBackend {
     }
   }
   async migrate(): Promise<void> {
+    dialogueHealth.state = 'migrating';
     try {
       await this.migrateActive();
+      dialogueHealth.state = 'ready';
       this.releaseReady();
     } catch (error) {
+      dialogueHealth.state = 'failed';
       this.failReady(error);
       throw error;
     }
@@ -273,10 +277,8 @@ export class DialogueBackend implements ConversationBackend {
     conversation: ConversationRecord,
     arg: ChatLunaLLMCallArg,
   ): Promise<AIMessage> {
-    const { mergeBuiltVariables, applyToolMask, permitInternalContractTools } =
+    const { ChatLunaChatPrompt, mergeBuiltVariables, applyToolMask, permitInternalContractTools } =
       await import('koishi-plugin-chatluna/dialogue');
-    const { ChatLunaChatPrompt } =
-      await import('koishi-plugin-chatluna/llm-core/chain/prompt');
     await this.ready;
     const started = performance.now();
     arg.signal = arg.signal

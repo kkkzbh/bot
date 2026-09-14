@@ -104,7 +104,7 @@ function validatePresetCatalog(dirPath, schema, label) {
   }
 }
 
-function main() {
+async function main() {
   const rootDir = process.cwd();
   const options = parseArgs(process.argv.slice(2));
   const configPath = resolveFromRoot(rootDir, options.config);
@@ -158,11 +158,16 @@ function main() {
     process.exit(1);
   }
 
+  if (specs.some((spec) => spec.split(':')[0] === './dist/plugins/reply')) {
+    const dialogue = await import('koishi-plugin-chatluna/dialogue');
+    if (typeof dialogue.ChatLunaChatPrompt !== 'function' || typeof dialogue.projectDialogueTurn !== 'function') throw new Error('Dialogue runtime entrypoint is incomplete.');
+  }
+
   console.log(`[info] Runtime artifacts verified: ${specs.length} local plugins from ${configPath}`);
 }
 
 try {
-  main();
+  await main();
 } catch (error) {
   console.error(`[error] ${error instanceof Error ? error.message : String(error)}`);
   process.exit(2);

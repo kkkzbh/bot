@@ -163,10 +163,13 @@ wait_until() {
   shift
 
   local attempt
-  for attempt in $(seq 1 60); do
+  for attempt in $(seq 1 "${QQBOT_VERIFY_ATTEMPTS:-60}"); do
     if "$@"; then
       echo "${description}: OK"
       return 0
+    else
+      local status=$?
+      if [[ "$status" == "2" ]]; then return 2; fi
     fi
     sleep 1
   done
@@ -219,6 +222,17 @@ wait_until "${KOISHI_UNIT} runs as qqbot" koishi_runs_as_qqbot
 wait_until "rootless Agent Workspace image is available" agent_workspace_image_available
 wait_until "koishi http endpoint is reachable" \
   node_http_probe "http://127.0.0.1:${KOISHI_PORT}/" "koishi http"
+dialogue_runtime_ready() {
+  node - "http://127.0.0.1:${KOISHI_PORT}/api/admin/v1/dialogue/health" <<'NODE'
+fetch(process.argv[2], { signal: AbortSignal.timeout(3000) }).then(async response => {
+  const value = await response.json();
+  if (value.state === 'ready') process.exit(0);
+  if (value.state === 'failed') { console.error('Dialogue migration failed; inspect service logs.'); process.exit(2); }
+  process.exit(1);
+}).catch(() => process.exit(1));
+NODE
+}
+QQBOT_VERIFY_ATTEMPTS=600 wait_until "dialogue migration and runtime are ready" dialogue_runtime_ready
 if [[ "${SCOPE}" == "koishi" ]]; then
   exit 0
 fi

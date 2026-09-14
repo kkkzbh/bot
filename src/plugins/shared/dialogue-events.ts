@@ -38,3 +38,5 @@ export class DialogueEventFeed {
   }
 }
 export const dialogueEvents = new DialogueEventFeed();
+
+export const dialogueHealth: { state: 'starting' | 'migrating' | 'ready' | 'failed' | 'stopped' } = { state: 'starting' };

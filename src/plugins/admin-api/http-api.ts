@@ -1,4 +1,4 @@
-import { dialogueEvents } from '../shared/dialogue-events.js';
+import { dialogueEvents, dialogueHealth } from '../shared/dialogue-events.js';
 import type { Context, Logger } from 'koishi';
 import type {} from '@koishijs/plugin-server';
 import { z } from 'zod';
@@ -742,6 +742,8 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
       }
     });
   };
+
+  register('get', '/dialogue/health', async () => ({ state: dialogueHealth.state }));
 
   register('get', '/dialogue/events', async (koaCtx) => {
     const after = Number(koaCtx.query?.after ?? 0);
