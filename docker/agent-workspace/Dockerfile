@@ -6,6 +6,7 @@ RUN apt-get update \
         coreutils \
         curl \
         findutils \
+        file \
         git \
         python3 \
         python3-pil \
@@ -22,7 +23,7 @@ RUN apt-get update \
     && npm install --global pnpm@9.15.4 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY bridge.mjs /usr/local/lib/qqbot-workspace/bridge.mjs
+COPY bridge.mjs text.mjs /usr/local/lib/qqbot-workspace/
 
 RUN mkdir -p /workspace \
     && chmod 0755 /usr/local/lib/qqbot-workspace/bridge.mjs

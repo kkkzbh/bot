@@ -8,6 +8,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import path from 'node:path'
+import { decodeText } from './text.mjs'
 
 const input = JSON.parse(await new Promise((resolve, reject) => {
   const chunks = []
@@ -68,7 +69,7 @@ if (input.operation === 'health') {
         .join('\n'),
     }
   } else {
-    const lines = (await readFile(target, 'utf8')).split('\n')
+    const lines = decodeText(await readFile(target)).split('\n')
     const start = input.offset == null ? 0 : Math.max(0, input.offset - 1)
     const end = input.limit == null ? lines.length : Math.min(lines.length, start + input.limit)
     output = {
@@ -85,7 +86,7 @@ if (input.operation === 'health') {
   output = { ok: true }
 } else if (input.operation === 'edit') {
   await checkExisting(target)
-  const content = await readFile(target, 'utf8')
+  const content = decodeText(await readFile(target))
   const matches = content.split(input.oldString).length - 1
   if (matches === 0) {
     output = { success: false, context: '', replacements: 0 }

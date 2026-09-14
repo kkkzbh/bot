@@ -723,6 +723,7 @@ export class DialogueBackend implements ConversationBackend {
               content,
               tool_call_id: call.id,
               name: call.name,
+              status: result instanceof ToolMessage ? result.status : 'success',
             });
             await this.store.append(
               id,
