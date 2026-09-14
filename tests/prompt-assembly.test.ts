@@ -9,6 +9,7 @@ import {
   registerPromptFragment,
 } from '../src/plugins/shared/prompt-context/index.js';
 import { buildReplyPromptCompilerInput, compileReplyPromptEnvelope } from '../src/plugins/reply/prompt/compiler.js';
+import { buildReplySemanticContractLines } from '../src/plugins/shared/llm/reply-output-contract.js';
 import { buildNaturalTriggerReference } from '../src/plugins/reply/prompt/turn-context.js';
 
 describe('prompt assembly', () => {
@@ -450,7 +451,9 @@ describe('prompt assembly', () => {
     expect(envelope?.fragments.map((fragment) => fragment.source)).toContain('qqbot_structured_reply_contract');
     expect(compiledContent).toContain('speaker_id=<id>');
     expect(compiledContent).toContain('直接在 `message.content` 里写 `@群名片 `');
-    expect(compiledContent).toContain('代码、列表、引用等需要保留结构的内容用 `structured_block`');
+    for (const line of buildReplySemanticContractLines()) {
+      expect(compiledContent).toContain(line);
+    }
     expect(compiledContent).toContain('StructuredReplyEnvelope JSON Schema');
     expect(compiledContent).toContain('`result.messages` 保留文字、结构块和图片的发送顺序');
     expect(compiledContent).not.toContain('outbound_messages');

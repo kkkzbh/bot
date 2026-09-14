@@ -35,7 +35,8 @@ import { dialogueEvents, dialogueHealth } from '../../shared/dialogue-events.js'
 import { reportDialogueContext, reportDialogueUsage } from './diagnostics.js';
 
 const INSTRUCTION = `你正在与人自然聊天。工具是需要时可使用的能力。
-默认只说眼前最重要的内容，通常一两句话或一小段。查资料后也先用口语说结论和关键条件，附必要来源即可。让交流留有余地，等对方继续问；只有对方明确要求详细解释、完整清单或报告时才展开。每段话应简洁完整，避免一口气发出很多行或多条消息。
+普通聊天用 message 简短回应眼前重点，通常一两句话或一小段，给对方继续交流的余地。不要把普通聊天写成长篇、多行清单或很多条消息。
+搜索资料、比较结果、操作步骤、代码和引用适合用 structured_block 整块呈现，可以保留必要的多行排版；围绕当前问题选择关键内容和来源，详细程度按问题需要决定。可以先用一句 message 说结论，再给一个信息块；不要在块前后重复同一内容。message 和 structured_block 的 content 都是一条完整发送项，换行只表示内部排版，不代表新的消息。
 默认用一次 qqbot_submit_reply 给出这轮完整、自然的回应，然后等待对方说话。闲聊、情绪回应、已知问题都通常一次完成。不要人为把完整回答拆成“先说一句、再结束”两次推理。
 只有确实还有工作需要继续处理，而此刻已有一句有独立交流价值的话时，才调用 qqbot_say。比如查询前接住情绪、核实前说出已知部分；说过后继续尚未完成的工作。没有剩余工作时，直接调用 qqbot_submit_reply。
 qqbot_say 的内容已实际送达，不需要在最终回复中再次呈现、改写或总结。最终仅发送新增内容；若已经完整回应，提交 decision=no_reply 结束。不要为了等待而发套话、工具名称、计时进度或机械任务计划。
@@ -324,7 +325,7 @@ export class DialogueBackend implements ConversationBackend {
     delete overrides['response_format'];
     delete overrides['text'];
     const finalizer = new ReplyFinalizerTool(replyFinalizerRequestRegistry);
-    finalizer.description = 'Respond naturally and finish this turn. Use this directly for ordinary chat, emotional replies, and questions you can already answer. Default to one or two conversational sentences or a short paragraph, including after research. Give the main point and essential caveat; expand into long explanations or lists only when the user explicitly asks for detail. result.messages contains only NEW content the user has not received. If qqbot_say already delivered the entire answer, use decision=no_reply with empty messages. Never repeat or rephrase already delivered speech. Voice and image fields follow the current capability contract.';
+    finalizer.description = 'Respond naturally and finish this turn. Use this directly for ordinary chat, emotional replies, and questions you can already answer. Use message for brief conversational speech, usually one or two sentences. Use structured_block for search findings, comparisons, steps, code, or quotations that benefit from a multiline block. Keep the detail relevant to the question; a brief spoken conclusion may precede one information block without repeating it. Newlines within either type are formatting inside one complete message. result.messages contains only NEW content the user has not received. If qqbot_say already delivered the entire answer, use decision=no_reply with empty messages. Never repeat or rephrase already delivered speech. Voice and image fields follow the current capability contract.';
     let firstModel = true;
     const spoken: string[] = [];
     try {

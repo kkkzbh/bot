@@ -122,12 +122,12 @@ export type ResolvedAction =
 
 const STRUCTURED_REPLY_MESSAGE_ITEM_SCHEMA = z.object({
   type: z.literal('message'),
-  content: z.string().trim().min(1),
+  content: z.string().trim().min(1).describe('Brief conversational speech, usually one or two sentences. Newlines stay within this single message. Use structured_block for search findings, lists, code, and other information that needs block formatting.'),
 }).strict();
 
 const STRUCTURED_REPLY_STRUCTURED_BLOCK_ITEM_SCHEMA = z.object({
   type: z.literal('structured_block'),
-  content: z.string().trim().min(1),
+  content: z.string().trim().min(1).describe('One complete information block for search findings, comparisons, steps, code, or quotations. Preserve useful multiline formatting and sources; include the detail needed for the question. The whole block is delivered together.'),
 }).strict();
 
 const STRUCTURED_REPLY_VOICE_ITEM_SCHEMA = z.object({
