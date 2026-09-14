@@ -109,6 +109,36 @@ async function harness(responses: AIMessageChunk[], sendFile?: (arg: any, file: 
   return { backend, say, requests, tools, arg, conversation, ctx };
 }
 describe('natural dialogue execution', () => {
+  it('archives ambient images before they enter persistent model context', async () => {
+    const h = await harness([new AIMessageChunk({ content: '',
+      tool_calls: [{ name: 'qqbot_submit_reply', id: 'final-image', args: final }] })]);
+    Object.assign(h.arg.session, { bot: { selfId: 'bot' }, guildId: 'g', messageId: 'activate' });
+    realtimeMessageCache.append('onebot:bot:group:g', {
+      messageId: 'ambient-image', groupScopeKey: 'onebot:bot:group:g', userId: 'other', speakerName: '乙',
+      capturedAt: 1000, modalities: ['image'], text: '刚拍的', imageUrls: ['https://example.com/temporary'],
+      voiceTranscript: null, sessionSnapshot: h.arg.session,
+    });
+    const archive = vi.fn(async () => [{ refId: 'att_group', kind: 'image' }]);
+    Object.assign(h.ctx, {
+      realtimeWindow: createRealtimeWindow(6000, async () => true),
+      qqbotAttachment: {
+        archiveMessageAttachments: archive,
+        rewriteArchivedInputMessage: async (message: HumanMessage, refs: unknown) => {
+          (message.content as any[]).find(part => part.type === 'image_url').image_url.url = 'data:image/png;base64,aGVsbG8=';
+          message.additional_kwargs.qqbot_attachment_refs = refs;
+        },
+      },
+    });
+    await h.backend.chat(h.conversation as never, h.arg as never);
+    expect(archive).toHaveBeenCalledOnce();
+    const live = await h.backend.store.read('conversation');
+    const group = live!.items.find(item => item.id.startsWith('group:'))!;
+    expect((group.message.data.content as unknown as any[]).find(part => part.type === 'image_url').image_url.url).toBe('data:image/png;base64,aGVsbG8=');
+    expect(JSON.stringify(group.message.data.content)).toContain('att_group');
+    expect(JSON.stringify(h.requests[0].messages)).not.toContain('https://example.com/temporary');
+    await h.backend.dispose();
+  });
+
   it('consumes ambient group speech once and appends future turns behind the same non-compacted prefix', async () => {
     const h = await harness([1, 2].map(n => new AIMessageChunk({ content: '',
       tool_calls: [{ name: 'qqbot_submit_reply', id: `final-${n}`, args: final }] })));

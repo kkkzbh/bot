@@ -457,7 +457,18 @@ export class DialogueBackend implements ConversationBackend {
             session: arg.session,
             budget: Math.max(0, budget - currentTokens - 1024),
             count: (message) => ledger.message(message),
-            persist: (items) => this.store.appendGroupWindow(id, `${requestId}:input`, items),
+            persist: async (items) => {
+              for (const item of items) {
+                if (!Array.isArray(item.message.content) || !item.message.content.some(part => part.type === 'image_url')) continue;
+                const attachments = this.ctx.qqbotAttachment;
+                if (!attachments) throw new Error('Attachment service is required to archive group images.');
+                const refs = await attachments.archiveMessageAttachments({ conversationId: id, message: item.message });
+                await attachments.rewriteArchivedInputMessage(item.message, refs);
+                includeAttachmentReferences(item.message);
+                item.tokens = await ledger.message(item.message);
+              }
+              await this.store.appendGroupWindow(id, `${requestId}:input`, items);
+            },
           });
           state = (await this.store.read(id))!;
         }

@@ -215,6 +215,7 @@ function createMockDatabase(seed?: {
 }
 
 function createAttachmentService(records: QqbotAttachmentRecord[], options?: {
+  storedImages?: Record<string, { type: string; data: Buffer }>;
   derivatives?: Array<Record<string, unknown>>;
   providerCache?: Array<Record<string, unknown>>;
 }) {
@@ -226,8 +227,8 @@ function createAttachmentService(records: QqbotAttachmentRecord[], options?: {
   const ctx = {
     database,
     chatluna_storage: {
-      async getTempFile() {
-        return null;
+      async getTempFile(id: string) {
+        return options?.storedImages?.[id] ?? null;
       },
     },
     chatluna: {},
@@ -297,6 +298,32 @@ describe('attachment multimodal projection', () => {
     expect(String(result.messages[0]?.content)).toContain('这是 PDF 的摘录内容');
     expect(String(result.messages[0]?.content)).not.toContain(image.storageUrl);
     expect(Array.isArray(result.messages[0]?.content)).toBe(false);
+  });
+
+  it('persists archived image bytes so later turns survive source expiry and restart', async () => {
+    const image = createRecord({ refId: 'att_img', conversationId: 'conv-image', kind: 'image' });
+    const bytes = Buffer.from('archived image bytes');
+    const { service } = createAttachmentService([image], {
+      storedImages: { [image.storageFileId]: { type: 'image/png', data: bytes } },
+    });
+    const message = new HumanMessage({ content: [
+      { type: 'text', text: '这张图里是什么？' },
+      { type: 'image_url', image_url: { url: 'https://example.com/expired', detail: 'high' } },
+    ] });
+    await service.rewriteArchivedInputMessage(message, [image]);
+    const persisted = JSON.parse(JSON.stringify(message.content));
+    expect(persisted).toEqual([
+      { type: 'text', text: '这张图里是什么？' },
+      { type: 'image_url', image_url: { url: `data:image/png;base64,${bytes.toString('base64')}`, detail: 'high' } },
+    ]);
+    expect(message.additional_kwargs.qqbot_attachment_refs).toEqual([{ refId: image.refId, kind: 'image' }]);
+  });
+
+  it('reports missing archived image storage before persisting the source URL', async () => {
+    const image = createRecord({ refId: 'att_missing', conversationId: 'conv-image', kind: 'image' });
+    const { service } = createAttachmentService([image]);
+    const message = new HumanMessage({ content: [{ type: 'image_url', image_url: 'https://example.com/expired' }] });
+    await expect(service.rewriteArchivedInputMessage(message, [image])).rejects.toThrow('att_missing');
   });
 
   it('rewrites archived audio input into transcript text for the current turn', async () => {

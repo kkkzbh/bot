@@ -114,6 +114,7 @@ export interface QqbotAttachmentReplaySkip {
 }
 
 export interface QqbotAttachmentServiceLike {
+  rewriteArchivedInputMessage(message: BaseMessage, refs: QqbotAttachmentRef[]): Promise<void>;
   readAttachment(args: { conversationId: string; refId: string }): Promise<{ record: QqbotAttachmentRecord; data: Buffer }>;
   archiveMessageAttachments(args: {
     conversationId: string;

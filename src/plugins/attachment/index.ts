@@ -769,6 +769,26 @@ export class AttachmentService implements QqbotAttachmentServiceLike {
         continue;
       }
 
+      if (kind === 'image') {
+        // Model context owns the image bytes, not the expiring QQ download URL.
+        const stored = await this.ctx.chatluna_storage.getTempFile(ref.storageFileId);
+        if (!stored) throw new Error(`Archived image ${ref.refId} is unavailable in storage.`);
+        const data = await stored.data;
+        const mimeType = stored.type;
+        if (!mimeType?.startsWith('image/')) {
+          throw new Error(`Archived image ${ref.refId} has invalid media type: ${mimeType}`);
+        }
+        const original = part.type === 'image_url' ? part.image_url : undefined;
+        nextContent.push({
+          type: 'image_url',
+          image_url: {
+            ...(typeof original === 'object' && original !== null ? original : {}),
+            url: `data:${mimeType};base64,${data.toString('base64')}`,
+          },
+        });
+        continue;
+      }
+
       if (kind === 'audio') {
         const record = await this.getAttachmentByRefId(ref.refId);
         const transcript = record ? await this.ensureAudioTranscript(record) : null;
