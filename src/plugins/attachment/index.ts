@@ -50,7 +50,7 @@ const CHAT_CHAIN_CONTINUE = 2;
 const DEFAULT_REPLAY_MAX_REFS = 5;
 
 export const name = 'qqbot-attachment';
-export const inject = { required: ['database', 'chatluna', 'chatluna_storage'] } as const;
+export const inject = { required: ['database', 'chatluna', 'chatluna_storage'], optional: ['chatluna_agent'] } as const;
 
 export interface Config {
   maxInjectCount?: number;

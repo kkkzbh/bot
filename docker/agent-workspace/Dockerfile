@@ -14,6 +14,7 @@ RUN apt-get update \
         python3-openpyxl \
         poppler-utils \
         fonts-noto-cjk \
+        fonts-wqy-zenhei \
         ripgrep \
         tar \
         unzip \

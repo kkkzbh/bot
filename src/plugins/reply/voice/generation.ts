@@ -144,7 +144,7 @@ const VOICE_WORD_SEGMENTER =
 export const name = 'qq-voice';
 export const inject = {
   required: ['chatluna', 'database', 'featurePolicy', 'modelConfig', 'naturalTriggerConfig', 'toolPolicy'],
-  optional: ['chatluna_web', 'realtimeWindow'],
+  optional: ['chatluna_web', 'chatluna_agent', 'realtimeWindow'],
 } as const;
 const sharedReplyTransportSendStrand = createKeyedStrandRunner();
 const sharedReplyTransportCanSendRecordCache = new Map<string, boolean>();
@@ -2904,7 +2904,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   ): Promise<void> => {
     const checkpoint = requireReplyDeliveryCheckpoint(runId);
     const confirmedSpeech = replyDeliveryCheckpointStore.getConfirmedUnits(checkpoint)
-      .filter((unit) => unit.kind === 'speech').map((unit) => unit.historyText).join('\n');
+      .filter((unit) => unit.kind === 'speech' || unit.kind === 'file').map((unit) => unit.historyText).join('\n');
     if (confirmedSpeech) {
       visibleHistoryText = [confirmedSpeech, visibleHistoryText].filter(Boolean).join('\n');
       requestDisposition = 'retain_request';
