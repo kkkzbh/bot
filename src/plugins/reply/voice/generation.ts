@@ -1,3 +1,4 @@
+import { fileUploadReceipt } from '../delivery/file-receipt.js';
 import { randomUUID } from 'node:crypto';
 import { Context, h, Logger, Schema, type Session, type Universal } from 'koishi';
 import type { FeaturePolicyServiceLike } from '../../../types/feature-policy.js';
@@ -3040,6 +3041,33 @@ export function apply(ctx: Context, config: Config = {}): void {
           if (!replyRuntime.recordProgressVisibleLine(replyRunId, text)) {
             throw new Error(`Dialogue speech turn ${replyRunId} ended before delivery was recorded.`);
           }
+          return true;
+        });
+      }, undefined, async (arg, file) => {
+        const session = arg.session as SessionWithVoiceState;
+        const runId = arg.requestId;
+        const run = replyRuntime.getRun(runId);
+        if (!run) return false;
+        if (session.platform !== 'onebot' || !session.channelId) throw new Error('File delivery requires a QQ conversation.');
+        const channelId = session.channelId;
+        return sharedReplyTransportSendStrand.run(run.queueKey, async () => {
+          if (!replyRuntime.isCurrentRun(runId) || replyRuntime.getRun(runId)?.state !== 'computing') return false;
+          const checkpoint = requireReplyDeliveryCheckpoint(runId);
+          const historyText = `[已发送文件：${file.name}]`;
+          const [unit] = await replyDeliveryCheckpointStore.appendPlannedUnits(checkpoint, [{
+            index: 0, kind: 'file', payload: file, historyText, persistToHistory: true,
+          }]);
+          await replyDeliveryCheckpointStore.beginUnit(checkpoint, unit.index);
+          let receipt: DeliveryReceipt;
+          try {
+            receipt = fileUploadReceipt(await session.bot.sendMessage(channelId, h.file(file.url, { title: file.name }).toString(), session.guildId), runId, unit.index);
+          } catch (error) {
+            await replyDeliveryCheckpointStore.markOutcomeUnknown(checkpoint, error);
+            throw error;
+          }
+          // OneBot file uploads acknowledge success without a chat message id.
+          await replyDeliveryCheckpointStore.confirmUnit(checkpoint, unit, receipt);
+          if (!replyRuntime.recordProgressVisibleLine(runId, historyText)) throw new Error('File upload completed after the active turn ended.');
           return true;
         });
       });

@@ -319,7 +319,7 @@ describe('chatluna responses input regression', () => {
     ]);
   });
 
-  it('keeps historical image normalization deterministic for prompt caching', async () => {
+  it('preserves all selected images with deterministic serialization and cached downloads', async () => {
     const { langchainMessageToResponseInput } = await loadResponsesUtils();
     const plugin = {
       fetch: vi.fn(async (url: string) => new Response(Buffer.from(url), {
@@ -362,11 +362,11 @@ describe('chatluna responses input regression', () => {
     );
 
     expect(second).toEqual(first);
-    expect(JSON.stringify(first)).toContain('[historical image omitted]');
-    expect(plugin.fetch).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(first).match(/input_image/g)).toHaveLength(3);
+    expect(plugin.fetch).toHaveBeenCalledTimes(3);
   });
 
-  it('uses persisted attachment refs for historical images without fetching them', async () => {
+  it('preserves selected images and their persisted attachment refs', async () => {
     const { langchainMessageToResponseInput } = await loadResponsesUtils();
     const plugin = {
       fetch: vi.fn(async (url: string) => new Response(Buffer.from(url), {
@@ -402,12 +402,12 @@ describe('chatluna responses input regression', () => {
     expect(input[0]).toEqual({
       type: 'message',
       role: 'user',
-      content: [{ type: 'input_text', text: '[attachment ref=att_old kind=image]' }],
+      content: [{ type: 'input_text', text: '[attachment ref=att_old kind=image]' }, { type: 'input_image', image_url: expect.stringContaining('data:image/'), detail: 'auto' }],
     });
     expect(JSON.stringify(input)).toContain('[attachment ref=att_middle kind=image]');
     expect(JSON.stringify(input)).toContain('[attachment ref=att_current kind=image]');
-    expect(plugin.fetch).toHaveBeenCalledTimes(2);
-    expect(plugin.fetch).not.toHaveBeenCalledWith('https://storage.example/old.png');
+    expect(plugin.fetch).toHaveBeenCalledTimes(3);
+    expect(plugin.fetch).toHaveBeenCalledWith('https://storage.example/old.png', expect.anything());
   });
 
   it('keeps the conversation-scoped prompt cache key stable across image requests', async () => {

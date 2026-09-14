@@ -31,7 +31,6 @@ import {
   agentSkillsSettingsPutSchema,
   agentToolPolicyPutSchema,
   agentToolPutSchema,
-  fileSystemToolSettingKeys,
   type AgentAdminState,
   type AgentComputerAdminConfig,
   type AgentMcpServerAdmin,
@@ -50,7 +49,6 @@ import AgentToolPluginDetail from '@/components/AgentToolPluginDetail.vue';
 import EmptyState from '@/components/EmptyState.vue';
 import PendingChangesBar from '@/components/PendingChangesBar.vue';
 import { useRuntimeStore } from '@/stores/runtime';
-import { useManagedFeatureSettings } from './managed-settings';
 import {
   createAgentPolicyScopeOptions,
   type AgentToolOverrideInput,
@@ -140,16 +138,6 @@ const computerOpenTerminalKey = ref<SecretDraft>({ value: '', clear: false, conf
 const savedComputerDraftText = ref('');
 const savedComputerSecretsText = ref('');
 
-const {
-  fields: fileSystemFields,
-  draft: fileSystemDraft,
-  clearSecrets: fileSystemClearSecrets,
-  hasChanges: hasFileSystemChanges,
-  load: loadFileSystemSettings,
-  reset: resetFileSystemSettings,
-  save: saveFileSystemSettings,
-} = useManagedFeatureSettings(fileSystemToolSettingKeys);
-
 const serializedToolOverrides = computed(() => JSON.stringify(toolOverrides.value));
 const toolOverridesChanged = computed(() => (
   serializedToolOverrides.value !== savedToolOverridesText.value
@@ -176,7 +164,7 @@ const computerDirty = computed(() => Boolean(
     || computerSecretsText.value !== savedComputerSecretsText.value
   )
 ));
-const workspaceDirty = computed(() => computerDirty.value || hasFileSystemChanges.value);
+const workspaceDirty = computed(() => computerDirty.value);
 const toolScopeOptions = computed(() => createAgentPolicyScopeOptions(
   policy.value?.defaultScopes ?? [],
   policy.value?.scopes ?? [],
@@ -344,7 +332,6 @@ async function load(): Promise<void> {
     const [agentState, toolPolicy] = await Promise.all([
       rawApi<AgentAdminState>('/agent'),
       rawApi<AgentToolPolicyState>('/agent/tools/policy'),
-      loadFileSystemSettings(),
     ]);
     state.value = agentState;
     policy.value = toolPolicy;
@@ -714,7 +701,6 @@ async function saveWorkspacePlugin(): Promise<void> {
   ) return;
   pending.value = 'computer-plugin';
   try {
-    if (hasFileSystemChanges.value) await saveFileSystemSettings();
     if (computerDirty.value) {
       await rawApi('/agent/plugins/workspace', {
         method: 'PUT',
@@ -792,7 +778,6 @@ async function closePlugin(): Promise<void> {
       return;
     }
   }
-  resetFileSystemSettings();
   toolEditingName.value = null;
   pluginEditing.value = null;
   computerDraft.value = null;
@@ -872,11 +857,8 @@ onBeforeUnmount(() => {
     v-model:draft="computerDraftModel"
     v-model:e2b-key="computerE2bKey"
     v-model:open-terminal-key="computerOpenTerminalKey"
-    v-model:file-system-draft="fileSystemDraft"
-    v-model:file-system-clear-secrets="fileSystemClearSecrets"
     :plugin="workspacePlugin"
     :tools="pluginToolRows"
-    :file-system-fields="fileSystemFields"
     :pending="pending"
     :dirty="workspaceDirty"
     :save-disabled="runtime.restartInProgress"

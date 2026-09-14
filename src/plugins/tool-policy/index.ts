@@ -22,7 +22,7 @@ import {
   TOOL_ROUTE_PROFILES,
 } from '../shared/tool-policy-catalog.js';
 import { normalizeReplyChatMode } from '../shared/reply-chat-mode.js';
-import { normalizeGroupId, parseGroupSet } from '../shared/group-id.js';
+import { normalizeGroupId } from '../shared/group-id.js';
 import { isQqbotInternalToolName } from '../shared/internal-tool-names.js';
 import { createReplyFinalizerToolEntry } from '../reply/index.js';
 import type { ChatLunaTool } from 'koishi-plugin-chatluna/llm-core/platform/types';
@@ -32,17 +32,6 @@ export const name = 'tool-policy';
 export const inject = { required: ['database', 'chatluna', 'featurePolicy'] } as const;
 
 const logger = new Logger(name);
-const FILE_SYSTEM_GROUP_RESTRICTED_TOOLS = new Set([
-  'bash',
-  'file_edit',
-  'file_publish',
-  'file_read',
-  'file_write',
-  'glob',
-  'grep',
-]);
-const FILE_SYSTEM_ALLOWED_GROUPS_ENV = 'CHATLUNA_COMMON_FS_ALLOWED_GROUPS';
-
 type DatabaseLike = {
   get(table: string, query: Record<string, unknown>): Promise<any[]>;
   set(table: string, query: Record<string, unknown>, data: Record<string, unknown>): Promise<unknown>;
@@ -152,7 +141,6 @@ export class ToolPolicyService implements ToolPolicyServiceLike {
     private readonly database: DatabaseLike,
     private readonly featurePolicy: FeaturePolicyServiceLike,
     private readonly resolveChatLuna?: () => ChatLunaLike | undefined,
-    private readonly fileSystemAllowedGroupIds = parseGroupSet(process.env[FILE_SYSTEM_ALLOWED_GROUPS_ENV]),
   ) {}
 
   async getToolPolicyState(): Promise<AdminToolPolicyState> {
@@ -277,7 +265,7 @@ export class ToolPolicyService implements ToolPolicyServiceLike {
     });
 
     return {
-      allowed: this.filterGroupRestrictedTools(allowed, options.session, scopeIds.groupScopeId),
+      allowed,
       unknown,
     };
   }
@@ -391,12 +379,6 @@ export class ToolPolicyService implements ToolPolicyServiceLike {
     }
 
     return { groupScopeId, privateConversationScopeId };
-  }
-
-  private filterGroupRestrictedTools(toolNames: string[], session: Session, groupScopeId: string | null): string[] {
-    if (session.isDirect) return toolNames;
-    if (groupScopeId && this.fileSystemAllowedGroupIds.has(groupScopeId)) return toolNames;
-    return toolNames.filter((toolName) => !FILE_SYSTEM_GROUP_RESTRICTED_TOOLS.has(toolName));
   }
 
   private validateDependencies(overrides: ToolOverrideInput[]): void {

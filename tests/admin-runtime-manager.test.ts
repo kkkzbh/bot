@@ -1,7 +1,7 @@
 import { mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   applyEnvPatchToContent,
@@ -439,25 +439,6 @@ describe('admin manager', () => {
     });
   });
 
-  it('accepts file system env controls through managed env saves', async () => {
-    const dir = createTempDir();
-    const envFilePath = join(dir, '.env.local');
-    writeFileSync(envFilePath, 'UNMANAGED_FLAG=keep\n', 'utf8');
-
-    const manager = new AdminRuntimeManager({ rootDir: dir, envFilePath });
-    await expect(
-      manager.saveEnv({
-        CHATLUNA_COMMON_FS: 'true',
-        CHATLUNA_COMMON_FS_SCOPE_PATH: '/tmp/qqbot-scope',
-        CHATLUNA_COMMON_FS_ALLOWED_GROUPS: '829573670,921554872',
-      }),
-    ).resolves.toMatchObject({
-      CHATLUNA_COMMON_FS: 'true',
-      CHATLUNA_COMMON_FS_SCOPE_PATH: '/tmp/qqbot-scope',
-      CHATLUNA_COMMON_FS_ALLOWED_GROUPS: '829573670,921554872',
-    });
-  });
-
   it('normalizes managed group allowlists before saving env', async () => {
     const dir = createTempDir();
     const envFilePath = join(dir, '.env.local');
@@ -473,7 +454,6 @@ describe('admin manager', () => {
         CHAOXING_NATURAL_TRIGGER_GROUPS: '200、300 400',
         GENSHIN_ALLOWED_GROUPS: '300\n400， group:500',
         GENSHIN_NATURAL_TRIGGER_GROUPS: '300、400 500',
-        CHATLUNA_COMMON_FS_ALLOWED_GROUPS: 'group:100\n guild:200',
       }),
     ).resolves.toMatchObject({
       QQBOT_ANTI_RECALL_ALLOWED_GROUPS: '100,200,group:300',
@@ -483,7 +463,6 @@ describe('admin manager', () => {
       CHAOXING_NATURAL_TRIGGER_GROUPS: '200,300,400',
       GENSHIN_ALLOWED_GROUPS: '300,400,group:500',
       GENSHIN_NATURAL_TRIGGER_GROUPS: '300,400,500',
-      CHATLUNA_COMMON_FS_ALLOWED_GROUPS: 'group:100,guild:200',
     });
     expect(readFileSync(envFilePath, 'utf8')).toContain('QQBOT_ANTI_RECALL_ALLOWED_GROUPS=100,200,group:300');
     expect(readFileSync(envFilePath, 'utf8')).toContain('HBU_JW_ALLOWED_GROUPS=100,200,group:300');
@@ -501,21 +480,6 @@ describe('admin manager', () => {
       QQBOT_ANTI_RECALL_ALLOWED_GROUPS: '100,not-a-group',
     })).rejects.toThrow('防撤回生效群包含无效 QQ 群号：not-a-group');
     expect(readFileSync(envFilePath, 'utf8')).toBe('UNMANAGED_FLAG=keep\n');
-  });
-
-  it('expands ~/ for file system scope paths when saving env', async () => {
-    const dir = createTempDir();
-    const envFilePath = join(dir, '.env.local');
-    writeFileSync(envFilePath, 'UNMANAGED_FLAG=keep\n', 'utf8');
-
-    const manager = new AdminRuntimeManager({ rootDir: dir, envFilePath });
-    await expect(
-      manager.saveEnv({
-        CHATLUNA_COMMON_FS_SCOPE_PATH: '~/system',
-      }),
-    ).resolves.toMatchObject({
-      CHATLUNA_COMMON_FS_SCOPE_PATH: join(homedir(), 'system'),
-    });
   });
 
   it('reads state from .env.server when that is the active runtime env file', async () => {

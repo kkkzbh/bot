@@ -126,12 +126,6 @@ export const voiceFeatureSettingKeys = [
   'QQ_VOICE_SYNTH_TIMEOUT_MS',
 ] as const;
 
-export const fileSystemToolSettingKeys = [
-  'CHATLUNA_COMMON_FS_ALLOWED_GROUPS',
-  'CHATLUNA_COMMON_FS',
-  'CHATLUNA_COMMON_FS_SCOPE_PATH',
-] as const;
-
 export const generalFeatureSettingKeys = [
   'QQBOT_ANTI_RECALL_ENABLED',
   'QQBOT_ANTI_RECALL_ALLOWED_GROUPS',

@@ -293,13 +293,9 @@ describe('attachment multimodal projection', () => {
     expect(result.messages).toHaveLength(1);
     expect(result.messages[0]?.getType()).toBe('system');
     expect(typeof result.messages[0]?.content).toBe('string');
-    expect(String(result.messages[0]?.content)).toContain('历史附件引用上下文');
-    expect(String(result.messages[0]?.content)).toContain('qqbot_attachment_replay');
     expect(String(result.messages[0]?.content)).toContain('att_pdf01');
     expect(String(result.messages[0]?.content)).toContain('这是 PDF 的摘录内容');
     expect(String(result.messages[0]?.content)).not.toContain(image.storageUrl);
-    expect(String(result.messages[0]?.content)).toContain('不要假定已经看到原件');
-    expect(String(result.messages[0]?.content)).not.toContain('并回灌到上下文');
     expect(Array.isArray(result.messages[0]?.content)).toBe(false);
   });
 
@@ -524,15 +520,15 @@ describe('attachment ChatLuna lifecycle', () => {
     expect(harness.chainMiddlewares.get('qqbot_attachment_archive')).toBeTypeOf('function');
     expect(harness.chainMiddlewares.get('qqbot_attachment_context')).toBeTypeOf('function');
     expect(harness.chatChain.middleware).toHaveBeenCalledTimes(2);
-    expect((harness.chatluna.platform as { registerTool: ReturnType<typeof vi.fn> }).registerTool).toHaveBeenCalledTimes(1);
+    expect((harness.chatluna.platform as { registerTool: ReturnType<typeof vi.fn> }).registerTool).toHaveBeenCalledTimes(3);
 
     await harness.runHook('chatluna/chat-chain-added');
 
     expect(harness.chatChain.middleware).toHaveBeenCalledTimes(2);
-    expect((harness.chatluna.platform as { registerTool: ReturnType<typeof vi.fn> }).registerTool).toHaveBeenCalledTimes(1);
+    expect((harness.chatluna.platform as { registerTool: ReturnType<typeof vi.fn> }).registerTool).toHaveBeenCalledTimes(3);
 
     await harness.runHook('dispose');
-    expect(harness.disposeTool).toHaveBeenCalledTimes(1);
+    expect(harness.disposeTool).toHaveBeenCalledTimes(3);
   });
 
   it('does not attach request metadata when the current turn has no attachments', async () => {
@@ -595,7 +591,7 @@ describe('attachment ChatLuna lifecycle', () => {
       expect.objectContaining({
         conversationId: 'conv-attachment-context',
         name: 'read_files_context',
-        stage: 'after_scratchpad',
+        stage: 'injections',
       }),
     );
     expect(promptContextMocks.registerPromptFragment).not.toHaveBeenCalledWith(

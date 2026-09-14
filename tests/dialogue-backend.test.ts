@@ -43,7 +43,7 @@ const final = {
     meme_message: null,
   },
 };
-async function harness(responses: AIMessageChunk[]) {
+async function harness(responses: AIMessageChunk[], sendFile?: (arg: any, file: { url: string; name: string }) => Promise<boolean>) {
   await mkdir(join(process.cwd(), '.tmp'), { recursive: true });
   const dir = await mkdtemp(join(process.cwd(), '.tmp/dialogue-run-'));
   dirs.push(dir);
@@ -79,7 +79,7 @@ async function harness(responses: AIMessageChunk[]) {
     },
   };
   const say = vi.fn(async () => true);
-  const backend = new DialogueBackend(ctx as never, say);
+  const backend = new DialogueBackend(ctx as never, say, undefined, sendFile);
   backend.start();
   await backend.store.initialize(
     'conversation',
@@ -300,4 +300,29 @@ describe('natural dialogue execution', () => {
     ).rejects.toThrow('stop');
     expect(h.requests).toHaveLength(0);
   });
+});
+
+it('passes actual visual tool output into the next model request', async () => {
+  const h = await harness([
+    new AIMessageChunk({ content: '', tool_calls: [{ id: 'view', name: 'file_read', args: {} }] }),
+    new AIMessageChunk({ content: '', tool_calls: [{ id: 'final', name: 'qqbot_submit_reply', args: final }] }),
+  ]);
+  const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } };
+  h.tools.set('file_read', { name: 'file_read', selector: () => true, createTool: () => new DynamicStructuredTool({
+    name: 'file_read', description: 'Read image', schema: z.object({}), func: async () => [image],
+  }) });
+  await h.backend.chat(h.conversation as never, h.arg as never);
+  expect(h.requests[1].messages.find(m => m.getType() === 'tool').content).toEqual([image]);
+});
+
+it('publishes files through current-turn delivery and stops after a failed upload', async () => {
+  const sendFile = vi.fn().mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('upload outcome unknown'));
+  const h = await harness([new AIMessageChunk({ content: '', tool_calls: [{ id: 'publish', name: 'file_publish', args: { paths: ['/workspace/a.txt', '/workspace/b.txt'] } }] })], sendFile);
+  const publishFile = vi.fn(async () => [{ url: 'https://storage/a', name: 'a.txt' }, { url: 'https://storage/b', name: 'b.txt' }]);
+  Object.assign(h.ctx, { chatluna_agent: { computer: { publishFile } } });
+  h.tools.set('file_publish', { name: 'file_publish', selector: () => true });
+  await expect(h.backend.chat(h.conversation as never, h.arg as never)).rejects.toThrow('upload outcome unknown');
+  expect(sendFile).toHaveBeenCalledTimes(2);
+  expect(sendFile.mock.calls[0]).toEqual([h.arg, { url: 'https://storage/a', name: 'a.txt' }]);
+  expect(h.requests).toHaveLength(1);
 });

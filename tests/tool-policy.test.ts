@@ -82,7 +82,6 @@ function createHarness(
   seed: Record<string, Row[]> = {},
   options: {
     initialChatLunaAvailable?: boolean;
-    fileToolAllowedGroups?: string | null;
   } = {},
 ) {
   const database = createDatabase(seed);
@@ -158,27 +157,7 @@ function createHarness(
     toolPolicy: undefined,
   };
 
-  const previousFileToolAllowedGroups = process.env.CHATLUNA_COMMON_FS_ALLOWED_GROUPS;
-  const hasFileToolAllowedGroupsOverride = Object.prototype.hasOwnProperty.call(options, 'fileToolAllowedGroups');
-  if (hasFileToolAllowedGroupsOverride) {
-    if (options.fileToolAllowedGroups == null) {
-      delete process.env.CHATLUNA_COMMON_FS_ALLOWED_GROUPS;
-    } else {
-      process.env.CHATLUNA_COMMON_FS_ALLOWED_GROUPS = options.fileToolAllowedGroups;
-    }
-  }
-
-  try {
-    apply(ctx);
-  } finally {
-    if (hasFileToolAllowedGroupsOverride) {
-      if (previousFileToolAllowedGroups == null) {
-        delete process.env.CHATLUNA_COMMON_FS_ALLOWED_GROUPS;
-      } else {
-        process.env.CHATLUNA_COMMON_FS_ALLOWED_GROUPS = previousFileToolAllowedGroups;
-      }
-    }
-  }
+  apply(ctx);
 
   return {
     ctx,
@@ -331,9 +310,7 @@ describe('tool policy service', () => {
   });
 
   it('registers a route-aware tool-mask resolver and filters agent/tools separately', async () => {
-    const { ctx, registerToolMaskResolver, runReady } = createHarness({}, {
-      fileToolAllowedGroups: '1091330365',
-    });
+    const { ctx, registerToolMaskResolver, runReady } = createHarness();
     await runReady();
     await ctx.toolPolicy.saveToolOverrides([{
       toolName: 'web_run',
@@ -422,10 +399,8 @@ describe('tool policy service', () => {
     }])).rejects.toThrow('保持关闭');
   });
 
-  it('hides file system tools from model masks outside the group allowlist', async () => {
-    const { ctx } = createHarness({}, {
-      fileToolAllowedGroups: '829573670, guild:921554872',
-    });
+  it('applies explicit group tool permissions to isolated workspace capabilities', async () => {
+    const { ctx } = createHarness();
     const service = ctx.toolPolicy!;
     const restrictedTools = ['bash', 'file_edit', 'file_publish', 'file_read', 'file_write', 'glob', 'grep'];
 
@@ -446,6 +421,9 @@ describe('tool policy service', () => {
     ]);
     expect(allowedGroupMask.toolCallMask?.allow).toEqual(allowedGroupMask.allow);
 
+    await service.saveToolOverrides(restrictedTools.map(toolName => ({
+      toolName, routeProfile: 'agent' as const, scopeKind: 'group' as const, scopeId: '1091330365', enabled: false,
+    })));
     const blockedGroupMask = await service.resolveToolMask(
       { isDirect: false, userId: 'u1', guildId: '1091330365', channelId: '1091330365' } as any,
       'agent',

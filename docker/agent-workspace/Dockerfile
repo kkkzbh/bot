@@ -8,6 +8,12 @@ RUN apt-get update \
         findutils \
         git \
         python3 \
+        python3-pil \
+        python3-reportlab \
+        python3-docx \
+        python3-openpyxl \
+        poppler-utils \
+        fonts-noto-cjk \
         ripgrep \
         tar \
         unzip \

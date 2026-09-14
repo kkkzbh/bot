@@ -17,9 +17,7 @@ import type {
   AgentComputerAdminConfig,
   AgentPodmanWorkspace,
   AgentPluginAdmin,
-  SettingsField,
 } from '@contracts';
-import ManagedSettingsGrid from '@/components/ManagedSettingsGrid.vue';
 
 type SecretDraft = { value: string; clear: boolean; configured: boolean };
 type ComputerBackend = 'podman' | 'e2b' | 'open-terminal';
@@ -41,7 +39,6 @@ type WorkspacePlugin = AgentPluginAdmin & {
 const props = defineProps<{
   plugin: WorkspacePlugin;
   tools: PluginToolRow[];
-  fileSystemFields: SettingsField[];
   pending: string;
   dirty: boolean;
   saveDisabled: boolean;
@@ -63,8 +60,6 @@ const emit = defineEmits<{
 const draft = defineModel<AgentComputerAdminConfig>('draft', { required: true });
 const e2bKey = defineModel<SecretDraft>('e2bKey', { required: true });
 const openTerminalKey = defineModel<SecretDraft>('openTerminalKey', { required: true });
-const fileSystemDraft = defineModel<Record<string, string>>('fileSystemDraft', { required: true });
-const fileSystemClearSecrets = defineModel<Record<string, boolean>>('fileSystemClearSecrets', { required: true });
 const expandedBackend = ref<ComputerBackend | null>('podman');
 
 const idleMinutes = computed({
@@ -382,20 +377,6 @@ function toolState(tool: PluginToolRow): string {
         </article>
       </div>
       <p v-else class="empty-line">当前没有已创建的 Workspace。</p>
-    </section>
-
-    <section class="detail-section">
-      <div class="detail-section-head">
-        <div>
-          <h2>文件与 Shell 边界</h2>
-          <p>管理公共文件工具的总开关、作用域目录与允许使用的群聊。</p>
-        </div>
-      </div>
-      <ManagedSettingsGrid
-        v-model="fileSystemDraft"
-        v-model:clear-secrets="fileSystemClearSecrets"
-        :fields="fileSystemFields"
-      />
     </section>
 
     <section class="detail-section built-in-note">

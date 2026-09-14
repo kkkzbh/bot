@@ -1,3 +1,4 @@
+import { createAttachmentImportTool, createGroupFilesTool } from './workspace-tools.js';
 import {
   BaseMessage,
   HumanMessage,
@@ -356,7 +357,7 @@ function createProjectionText(
   skipped: Array<{ refId: string; reason: string }>,
 ): string {
   const lines = [
-    '历史附件引用上下文：默认只保留引用、元数据和处理后文本；除非显式调用 qqbot_attachment_replay，否则不要假定已经看到原件。',
+    '附件资料：下列是引用和提取文本；图片内容以当前输入或读取工具返回的实际图片为准。需要重读或处理原件时使用附件工具。',
   ];
 
   for (const projection of projections) {
@@ -542,14 +543,10 @@ export class AttachmentService implements QqbotAttachmentServiceLike {
 
     const refs: QqbotAttachmentRef[] = [];
     for (const source of sources) {
-      try {
-        const stored = await this.resolveStoredFile(source);
-        const record = await this.createAttachmentRecord(args, source, stored);
-        refs.push(this.toRef(record));
-        await this.ensureDefaultDerivatives(record, stored);
-      } catch (error) {
-        logger.warn('archive attachment skipped: %s', (error as Error).message);
-      }
+      const stored = await this.resolveStoredFile(source);
+      const record = await this.createAttachmentRecord(args, source, stored);
+      refs.push(this.toRef(record));
+      await this.ensureDefaultDerivatives(record, stored);
     }
 
     return refs;
@@ -731,6 +728,16 @@ export class AttachmentService implements QqbotAttachmentServiceLike {
       }
     }
     return result;
+  }
+
+  async readAttachment(args: { conversationId: string; refId: string }) {
+    const records = await this.findAttachmentsByRefs(args.conversationId, [args.refId]);
+    const record = records[0];
+    if (!record) throw new Error('Attachment was not found in the current conversation.');
+    if (record.byteSize > 32 * 1024 * 1024) throw new Error('Attachment exceeds the 32 MiB read limit.');
+    const stored = await this.ctx.chatluna_storage.getTempFile(record.storageFileId);
+    if (!stored) throw new Error(`Attachment ${record.refId} is no longer available in storage.`);
+    return { record, data: await stored.data };
   }
 
   async rewriteArchivedInputMessage(message: MessageWithAttachments, refs: QqbotAttachmentRef[]): Promise<void> {
@@ -1198,7 +1205,7 @@ class AttachmentReplayTool extends StructuredTool {
     super({});
   }
 
-  async _call(input: z.infer<typeof AttachmentReplayToolSchema>, _runManager: unknown, config: ChatLunaToolRunnable): Promise<string> {
+  async _call(input: z.infer<typeof AttachmentReplayToolSchema>, _runManager: unknown, config: ChatLunaToolRunnable) {
     const session = config.configurable.session as ToolSessionLike | undefined;
     if (!session?.userId) {
       throw new Error('qqbot_attachment_replay requires the current session.');
@@ -1216,14 +1223,16 @@ class AttachmentReplayTool extends StructuredTool {
       provider: resolveProviderName(config),
     });
 
-    return JSON.stringify({
-      tool: this.name,
-      purpose: normalizeText(input.purpose),
-      resolved: result.resolved,
-      skipped: result.skipped,
-      attachmentReplayCount: result.resolved.length,
-      attachmentReplayCacheHits: result.cacheHits,
-    });
+    const content: MessageContentComplex[] = [{ type: 'text', text: JSON.stringify({
+      tool: this.name, purpose: input.purpose, resolved: result.resolved, skipped: result.skipped,
+      next: 'Use qqbot_attachment_import to copy a file to the workspace; file_read can read PDF text or render pages.',
+    }) }];
+    for (const item of result.resolved) {
+      if (item.kind !== 'image') continue;
+      const { record, data } = await this.service.readAttachment({ conversationId, refId: item.refId });
+      content.push({ type: 'image_url', image_url: { url: `data:${record.mimeType};base64,${data.toString('base64')}` } });
+    }
+    return content;
   }
 }
 
@@ -1264,6 +1273,13 @@ export function apply(ctx: Context, config: Config): void {
         () => new AttachmentReplayTool(service),
       ),
     ));
+
+    for (const tool of [createAttachmentImportTool(ctx, service), createGroupFilesTool(ctx)]) {
+      toolDisposers.push(registerTool(tool.name, {
+        name: tool.name, description: tool.description, selector: () => true,
+        authorization: (session) => Boolean(session?.userId), createTool: () => tool,
+      }));
+    }
 
     chain
       .middleware('qqbot_attachment_archive', async (_rawSession, rawContext) => {
@@ -1329,12 +1345,15 @@ export function apply(ctx: Context, config: Config): void {
         });
 
         if (hydrated.messages.length > 0) {
+          for (const message of hydrated.messages) {
+            message.additional_kwargs = { ...message.additional_kwargs, qqbot_context: { ttl: 'turn' } };
+          }
           contextManager.inject({
             conversationId,
             name: 'read_files_context',
             value: hydrated.messages,
             once: true,
-            stage: 'after_scratchpad',
+            stage: 'injections',
           });
           logger.debug(
             'attachment projection injected: %s',

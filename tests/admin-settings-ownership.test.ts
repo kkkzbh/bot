@@ -36,7 +36,6 @@ describe('admin settings ownership', () => {
     expect(agentPage).toContain("{ name: 'skills', label: 'Skills' }");
     expect(agentPage).toContain("{ name: 'plugins', label: 'Plugin' }");
     expect(agentPage).toContain("rawApi<AgentToolPolicyState>('/agent/tools/policy')");
-    expect(agentPage).toContain('useManagedFeatureSettings(fileSystemToolSettingKeys)');
     expect(agentPage).toContain("rawApi('/agent/plugins/workspace'");
     expect(agentPage).toContain("rawApi(`/agent/tools/${encodeURIComponent(name)}`");
     expect(agentPage).not.toContain('/policies');
@@ -75,7 +74,6 @@ describe('admin settings ownership', () => {
     expect(naturalTriggerPage).toContain(
       'useManagedFeatureSettings(runtimeFeatureSettingKeys)',
     );
-    expect(agentPage).toContain('fileSystemToolSettingKeys');
     expect(agentPage).not.toContain('CHAT_NATURAL_TRIGGER_ENABLED');
     expect(agentPage).not.toContain('runtimeFeatureSettingKeys');
     expect(existsSync(resolve(

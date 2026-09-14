@@ -221,8 +221,6 @@ plugins:
       todos: ${{ env.CHATLUNA_COMMON_TODOS === 'true' }}
       chat: ${{ env.CHATLUNA_COMMON_CHAT === 'true' }}
       request: false
-      fs: ${{ env.CHATLUNA_COMMON_FS === 'true' }}
-      fsScopePath: ${{ env.CHATLUNA_COMMON_FS_SCOPE_PATH || '' }}
       command: ${{ env.CHATLUNA_COMMON_COMMAND === 'true' }}
       commandAutoExecute: ${{ env.CHATLUNA_COMMON_COMMAND_AUTO_EXECUTE === 'true' }}
       cron: ${{ env.CHATLUNA_COMMON_CRON === 'true' }}

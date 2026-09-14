@@ -14,7 +14,6 @@ import {
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { execFile as execFileCallback, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
 import type {
   AdminApplyReason,
@@ -327,11 +326,8 @@ export const ADMIN_ENV_FIELDS: ManagedEnvField[] = [
   { key: 'GENSHIN_TIMEZONE', label: '原神时区', type: 'text', section: 'features' },
   { key: 'GENSHIN_TAKUMI_APP_VERSION', label: '原神米游社 App 版本', type: 'text', section: 'features' },
   { key: 'GENSHIN_SIGN_ACT_ID', label: '原神签到活动 ID', type: 'text', section: 'features' },
-  { key: 'CHATLUNA_COMMON_FS_ALLOWED_GROUPS', label: '文件系统工具白名单群', type: 'text', section: 'features' },
   { key: 'QQBOT_REALTIME_MESSAGE_TOKEN_BUDGET', label: '群聊窗口 token 预算', type: 'number', section: 'features' },
   { key: 'QQBOT_REPLY_INTERRUPT_ENABLED', label: '回复期中断', type: 'toggle', section: 'features' },
-  { key: 'CHATLUNA_COMMON_FS', label: '文件系统工具总开关', type: 'toggle', section: 'features' },
-  { key: 'CHATLUNA_COMMON_FS_SCOPE_PATH', label: '文件系统作用域目录', type: 'text', section: 'features' },
 ];
 
 export const ADMIN_ENV_KEYS = new Set(ADMIN_ENV_FIELDS.map((field) => field.key));
@@ -444,13 +440,6 @@ function ensureManagedKey(key: string): void {
   }
 }
 
-function normalizeManagedScopePath(value: string): string {
-  const normalized = value.trim();
-  if (normalized === '~') return homedir();
-  if (normalized.startsWith('~/')) return join(homedir(), normalized.slice(2));
-  return normalized;
-}
-
 function normalizeManagedGroupList(value: string): string {
   return value
     .split(/[,\s，、]+/)
@@ -472,14 +461,10 @@ function normalizeAntiRecallAllowedGroups(value: string): string {
 
 function normalizeManagedEnvValue(key: string, value: string | null | undefined): string | null | undefined {
   if (value == null) return value;
-  if (key === 'CHATLUNA_COMMON_FS_SCOPE_PATH') {
-    return normalizeManagedScopePath(value);
-  }
   if (key === 'QQBOT_ANTI_RECALL_ALLOWED_GROUPS') {
     return normalizeAntiRecallAllowedGroups(value);
   }
   if (
-    key === 'CHATLUNA_COMMON_FS_ALLOWED_GROUPS' ||
     key === 'HBU_JW_ALLOWED_GROUPS' ||
     key === 'HBU_JW_NATURAL_TRIGGER_GROUPS' ||
     key === 'ZYH_ALLOWED_GROUPS' ||
