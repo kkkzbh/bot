@@ -399,7 +399,7 @@ describe('message send utils', () => {
     expect(sentLine).toEqual([]);
   });
 
-  it('dispatches ordered plan segments sequentially and splits ordinary message lines', async () => {
+  it('dispatches complete messages sequentially without artificial timers', async () => {
     vi.useFakeTimers();
     const sent: string[] = [];
     const pending = dispatchOutboundMessagePlan(
@@ -424,13 +424,11 @@ describe('message send utils', () => {
       },
     );
 
-    await vi.runAllTimersAsync();
     await pending;
 
     expect(sent).toEqual([
-      'text-line:第一句',
-      'text-line:第二句',
-      'text-line:第三句',
+      'message-block:第一句',
+      'message-block:第二句\n第三句',
       'structured-block:整块一\n整块二',
       'message-block:@123456 第二句',
     ]);
@@ -472,11 +470,9 @@ describe('message send utils', () => {
       }),
     ).toEqual({
       segments: [
-        { kind: 'text-line', content: '第一句', raw: 'reply-plan:message:0:line:0:第一句' },
-        { kind: 'text-line', content: '第二句', raw: 'reply-plan:message:0:line:1:第二句' },
+        { kind: 'message-block', parts: [{ kind: 'text', content: '第一句\n第二句' }], raw: 'reply-plan:message:0:第一句\n第二句' },
         { kind: 'structured-block', content: '整块一\n整块二', raw: 'reply-plan:structured_block:1:整块一\n整块二' },
-        { kind: 'message-block', parts: [{ kind: 'at', userId: '123456' }, { kind: 'text', content: ' 先问下' }], raw: 'reply-plan:message:2:@123456 先问下' },
-        { kind: 'text-line', content: '第二行', raw: 'reply-plan:message:2:line:1:第二行' },
+        { kind: 'message-block', parts: [{ kind: 'at', userId: '123456' }, { kind: 'text', content: ' 先问下\n第二行' }], raw: 'reply-plan:message:2:@123456 先问下\n第二行' },
         {
           kind: 'voice-block',
           content: '晚安',
@@ -507,15 +503,15 @@ describe('message send utils', () => {
     ).toEqual({
       segments: [
         {
-          kind: 'text-line',
-          content: '@123456 先问下这件事。',
-          raw: 'reply-plan:message:0:line:0:@123456 先问下这件事。',
+          kind: 'message-block',
+          parts: [{ kind: 'text', content: '@123456 先问下这件事。' }],
+          raw: 'reply-plan:message:0:@123456 先问下这件事。',
         },
       ],
     });
   });
 
-  it('normalizes structured blocks but keeps message lines flat when building outbound segments', () => {
+  it('normalizes text while preserving each complete message', () => {
     expect(
       buildOutboundMessagePlanFromReplyPlan({
         segments: [
@@ -525,9 +521,7 @@ describe('message send utils', () => {
       }),
     ).toEqual({
       segments: [
-        { kind: 'text-line', content: '标题', raw: 'reply-plan:message:0:line:0:标题' },
-        { kind: 'text-line', content: '第一项', raw: 'reply-plan:message:0:line:1:第一项' },
-        { kind: 'text-line', content: '第二项', raw: 'reply-plan:message:0:line:2:第二项' },
+        { kind: 'message-block', parts: [{ kind: 'text', content: '标题\n第一项\n第二项' }], raw: 'reply-plan:message:0:标题\n第一项\n第二项' },
         {
           kind: 'structured-block',
           content: '- 第一项\n2. 第二项',
@@ -537,7 +531,7 @@ describe('message send utils', () => {
     });
   });
 
-  it('keeps first-line mention order and splits remaining message lines', () => {
+  it('keeps inline mentions and subsequent lines in the same complete message', () => {
     expect(
       buildOutboundMessagePlanFromReplyPlan({
         segments: [
@@ -551,13 +545,8 @@ describe('message send utils', () => {
       segments: [
         {
           kind: 'message-block',
-          parts: [{ kind: 'at', userId: '123456' }, { kind: 'text', content: ' 先问下这件事。' }],
-          raw: 'reply-plan:message:0:@123456 先问下这件事。',
-        },
-        {
-          kind: 'text-line',
-          content: '等你回复',
-          raw: 'reply-plan:message:0:line:1:等你回复',
+          parts: [{ kind: 'at', userId: '123456' }, { kind: 'text', content: ' 先问下这件事。\n等你回复' }],
+          raw: 'reply-plan:message:0:@123456 先问下这件事。\n等你回复',
         },
       ],
     });

@@ -580,37 +580,6 @@ export function createTextOnlyOutboundMessagePlan(message: unknown): OutboundMes
   };
 }
 
-function splitReplyMessagePartsByLines(parts: ReplyMessagePart[]): ReplyMessagePart[][] {
-  const lines: ReplyMessagePart[][] = [[]];
-
-  const pushText = (content: string) => {
-    const currentLine = lines[lines.length - 1]!;
-    const previous = currentLine[currentLine.length - 1];
-    if (previous?.kind === 'text') {
-      previous.content = `${previous.content}${content}`;
-    } else {
-      currentLine.push({ kind: 'text', content });
-    }
-  };
-
-  for (const part of parts) {
-    if (part.kind === 'at') {
-      lines[lines.length - 1]!.push(part);
-      continue;
-    }
-
-    const chunks = normalizeLineEndings(part.content).split('\n');
-    for (const [index, chunk] of chunks.entries()) {
-      if (index > 0) lines.push([]);
-      if (chunk) pushText(chunk);
-    }
-  }
-
-  return lines
-    .map((line) => normalizeReplyMessageParts(line))
-    .filter((line) => line.some((part) => part.kind === 'at' || (part.kind === 'text' && part.content.trim().length > 0)));
-}
-
 export function buildOutboundMessagePlanFromReplyPlan(plan: ReplyTransportPlan): OutboundMessagePlan {
   const segments: OutboundMessageSegment[] = [];
   const createStructuredRaw = (kind: ReplyTransportSegmentKind, index: number, value: string): string =>
@@ -620,35 +589,11 @@ export function buildOutboundMessagePlanFromReplyPlan(plan: ReplyTransportPlan):
     if (segment.kind === 'message') {
       const parts = normalizeReplyMessageParts(segment.parts);
       if (!parts.length) continue;
-      const lines = splitReplyMessagePartsByLines(parts);
-      if (!lines.length && parts.some((part) => part.kind === 'at')) {
-        segments.push({
-          kind: 'message-block',
-          parts,
-          raw: createStructuredRaw(segment.kind, index, renderMessageVisibleText({ parts })),
-        });
-        continue;
-      }
-
-      for (const [lineIndex, lineParts] of lines.entries()) {
-        if (lineParts.some((part) => part.kind === 'at')) {
-          segments.push({
-            kind: 'message-block',
-            parts: lineParts,
-            raw: createStructuredRaw(segment.kind, index, renderMessageVisibleText({ parts: lineParts })),
-          });
-          continue;
-        }
-
-        const line = renderMessageVisibleText({ parts: lineParts });
-        if (!line) continue;
-
-        segments.push({
-          kind: 'text-line',
-          content: line,
-          raw: createStructuredRaw(segment.kind, index, `line:${lineIndex}:${line}`),
-        });
-      }
+      segments.push({
+        kind: 'message-block',
+        parts,
+        raw: createStructuredRaw(segment.kind, index, renderMessageVisibleText({ parts })),
+      });
       continue;
     }
 
@@ -741,21 +686,6 @@ export async function dispatchOutboundMessagePlan(
     const segment = plan.segments[index];
     await sendSegment(segment);
     if (options.abortSignal?.aborted) return;
-
-    const nextSegment = plan.segments[index + 1];
-    if (!nextSegment) continue;
-
-    const delayMs =
-      segment.kind === 'text-line' || segment.kind === 'message-block' || segment.kind === 'structured-block'
-        ? calculateSmartSendDelayMs(
-            segment.kind === 'text-line'
-              ? segment.content
-              : segment.kind === 'message-block'
-                ? renderMessageVisibleText(segment)
-                : segment.content,
-          )
-        : NON_TEXT_SEGMENT_DELAY_MS;
-    await sleep(delayMs, options.abortSignal);
   }
 }
 

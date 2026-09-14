@@ -2996,15 +2996,7 @@ describe('qq voice plugin', () => {
       expect(context.options.responseMessage).toBeNull();
     }
 
-    expect(extractSentMessagePayloads(bot)).toEqual([
-      '第 1 轮回复',
-      '第 2 轮回复',
-      '篮球……国一？',
-      '这问题问得没头没脑的。我对篮球没什么兴趣，也不清楚你指的是哪个所谓"国一"。',
-      '如果你是想讨论体育话题，建议你找别人。不过如果是和音乐或演出相关的事，我倒可以听听。',
-      '第 4 轮回复',
-      '第 5 轮回复',
-    ]);
+    expect(extractSentMessagePayloads(bot)).toEqual(turnResponses.map((turn) => turn.visible));
     expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledTimes(5);
     for (let turn = 1; turn <= 5; turn += 1) {
       expect(chatluna.normalizeResearchReplyHistory).toHaveBeenNthCalledWith(
@@ -4276,7 +4268,7 @@ describe('qq voice plugin', () => {
       String(message).includes('reply plan executor suppressed structured model failure'))).toBe(false);
   });
 
-  it('splits ordinary multi-line messages into separate sends', async () => {
+  it('delivers an ordinary multiline response as one complete message', async () => {
     const { ready, getExecutor, bot, chatluna } = createHarness();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
     vi.useFakeTimers();
@@ -4311,7 +4303,7 @@ describe('qq voice plugin', () => {
     await vi.runAllTimersAsync();
     const result = await pending;
     expect(typeof result).toBe('number');
-    expect(extractSentMessagePayloads(bot)).toEqual(['echo hi', 'pwd']);
+    expect(extractSentMessagePayloads(bot)).toEqual(['echo hi\npwd']);
     expect(context.options.responseMessage).toBeNull();
     expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-1' }),
