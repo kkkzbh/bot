@@ -1,3 +1,4 @@
+import { includeAttachmentReferences } from './attachment-input.js';
 import { requireWorkspaceComputer } from '../../shared/workspace.js';
 import { toolObservationContent } from './tool-output.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -261,6 +262,7 @@ export class DialogueBackend implements ConversationBackend {
     const id = conversation.id;
     const requestId = arg.requestId;
     arg.message.id = `${requestId}:input`;
+    includeAttachmentReferences(arg.message);
     await this.store.event(id, `${requestId}:received`, {
       content: arg.message.content,
     });

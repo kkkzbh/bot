@@ -13,6 +13,7 @@ RUN apt-get update \
         python3-docx \
         python3-openpyxl \
         poppler-utils \
+        poppler-data \
         fonts-noto-cjk \
         fonts-wqy-zenhei \
         ripgrep \
