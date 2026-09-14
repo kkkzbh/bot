@@ -467,7 +467,11 @@ function createHarness(overrides: {
         })),
     })),
     conversationRuntime: {
-      registerBackend: vi.fn((backend) => { dialogueBackend = backend; return () => {}; }),
+      registerBackend: vi.fn((backend) => {
+        backend.store.archiveDelivery = vi.fn(async () => {});
+        dialogueBackend = backend;
+        return () => {};
+      }),
       clearConversationCache: vi.fn(async () => true),
     },
   };

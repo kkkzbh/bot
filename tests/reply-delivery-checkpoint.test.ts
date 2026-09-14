@@ -57,6 +57,21 @@ function plannedUnits(): ReplyDeliveryPlannedUnit[] {
 }
 
 describe('interactive reply delivery checkpoints', () => {
+  it('archives immutable send intent and confirmed receipt before returning each transition', async () => {
+    const database = createDatabase();
+    const archived: ReplyDeliveryCheckpointRecord[] = [];
+    const store = new ReplyDeliveryCheckpointStore(database, () => 100, async (record) => { archived.push(record); });
+    const checkpoint = await store.beginRequest('archived', 'conversation');
+    await store.markRequestBoundaryPersisted(checkpoint);
+    await store.setPlannedUnits(checkpoint, plannedUnits());
+    await store.beginUnit(checkpoint, 0);
+    expect(archived.at(-1)?.dispatchingIndex).toBe(0);
+    expect(archived.at(-1)?.confirmedUnitsJson).toBe('[]');
+    await store.confirmUnit(checkpoint, plannedUnits()[0], ['qq-message-1']);
+    expect(JSON.parse(archived.at(-1)!.confirmedUnitsJson)[0].receipt).toEqual(['qq-message-1']);
+    expect(archived[0].state).toBe('awaiting_model');
+    expect(archived[0].plannedUnitsJson).toBe('[]');
+  });
   it('removes an undelivered model tail after a restart without treating it as a reply', async () => {
     const database = createDatabase();
     const storeBeforeCrash = new ReplyDeliveryCheckpointStore(database, () => 100);

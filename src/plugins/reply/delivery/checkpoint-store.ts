@@ -182,6 +182,7 @@ export class ReplyDeliveryCheckpointStore {
   constructor(
     private readonly database: ReplyDeliveryCheckpointDatabase,
     private readonly now: () => number = Date.now,
+    private readonly archive?: (record: ReplyDeliveryCheckpointRecord) => Promise<void>,
   ) {}
 
   async beginRequest(requestIdInput: string, conversationIdInput: string): Promise<ReplyDeliveryCheckpointRecord> {
@@ -209,6 +210,7 @@ export class ReplyDeliveryCheckpointStore {
       updatedAt: now,
     };
     await this.database.upsert(REPLY_DELIVERY_CHECKPOINT_TABLE, [record], ['requestId']);
+    await this.archive?.(structuredClone(record));
     return record;
   }
 
@@ -490,5 +492,6 @@ export class ReplyDeliveryCheckpointStore {
       committedUpdate,
     );
     Object.assign(record, committedUpdate);
+    await this.archive?.(structuredClone(record));
   }
 }

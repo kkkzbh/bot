@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import type { ReplyDeliveryCheckpointRecord } from '../delivery/checkpoint-store.js';
 import {
   AIMessage,
   SystemMessage,
@@ -26,10 +27,17 @@ export interface DialogueState {
   summary: string;
   summaryTokens: number;
 }
+export function createDialogueStore(baseDir: string): DialogueStore {
+  return new DialogueStore(join(dirname(resolve(baseDir, process.env.SQLITE_PATH || './data/koishi.db')), 'dialogue'));
+}
 export class DialogueStore {
   private readonly strand = createKeyedStrandRunner();
   constructor(readonly root: string) {}
 
+  async archiveDelivery(record: ReplyDeliveryCheckpointRecord): Promise<void> {
+    const revision = createHash('sha256').update(JSON.stringify(record)).digest('hex');
+    await this.event(record.conversationId, `${record.requestId}:delivery-state:${revision}`, record);
+  }
   private directory(id: string): string {
     return join(this.root, createHash('sha256').update(id).digest('hex'));
   }

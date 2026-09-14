@@ -2821,6 +2821,10 @@ export function apply(ctx: Context, config: Config = {}): void {
   );
   const replyDeliveryCheckpointStore = new ReplyDeliveryCheckpointStore(
     services.database,
+    Date.now,
+    async (record) => {
+      if (dialogueBackend) await dialogueBackend.store.archiveDelivery(record);
+    },
   );
   const replyDeliveryCheckpointByRunId = new Map<string, ReplyDeliveryCheckpointRecord>();
   const replyDeliveryCheckpointStrand = createKeyedStrandRunner();
