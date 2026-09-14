@@ -4,6 +4,7 @@ import {
   AIMessage,
   AIMessageChunk,
   HumanMessage,
+  SystemMessage,
   ToolMessage,
 } from '@langchain/core/messages';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +12,7 @@ import {
   DialogueStore,
   TokenLedger,
 } from '../src/plugins/reply/dialogue/store.js';
-import { DialogueContext } from '../src/plugins/reply/dialogue/context.js';
+import { DialogueContext, dialoguePrompt } from '../src/plugins/reply/dialogue/context.js';
 import type { ChatLunaChatModel } from 'koishi-plugin-chatluna/llm-core/platform/model';
 
 const dirs: string[] = [];
@@ -28,6 +29,29 @@ afterEach(async () => {
 });
 
 describe('dialogue archive and current context', () => {
+  it('keeps turn metadata at its input boundary while continuations append', async () => {
+    const db = await store();
+    await db.initialize('c', 'test', [], async () => 1);
+    await db.update('c', (state) => { state.summary = 'Earlier conversation'; state.summaryTokens = 1; });
+    await db.append('c', 'window', 'group', new HumanMessage('Recent group chat'), 1);
+    await db.append('c', 'turn', 'input', new HumanMessage('Read this PDF'), 1);
+    const prefix = [new SystemMessage('Fixed instructions')];
+    const metadata = [new HumanMessage('Current user metadata'), new HumanMessage('Attachment catalog')];
+    const initial = dialoguePrompt(db, (await db.read('c'))!, 'input', prefix, metadata);
+    expect(initial.map((message) => message.content)).toEqual([
+      'Fixed instructions', 'Earlier conversation summary:\nEarlier conversation',
+      'Recent group chat', 'Read this PDF', 'Current user metadata', 'Attachment catalog',
+    ]);
+    await db.append('c', 'turn', 'call', new AIMessage({ content: '', tool_calls: [{ id: 'read', name: 'file_read', args: {} }] }), 1);
+    await db.append('c', 'turn', 'result', new ToolMessage({ tool_call_id: 'read', content: 'PDF text' }), 1);
+    await db.append('c', 'turn', 'update', new HumanMessage('Also check the title'), 1);
+    const state = (await db.read('c'))!;
+    const next = dialoguePrompt(db, state, 'input', prefix, metadata);
+    expect(next.slice(0, initial.length).map((message) => message.toDict())).toEqual(initial.map((message) => message.toDict()));
+    expect(next.slice(initial.length).map((message) => message.getType())).toEqual(['ai', 'tool', 'human']);
+    expect(() => dialoguePrompt(db, state, 'missing', prefix, metadata)).toThrow('lost its current turn input');
+  });
+
   it('recognizes confirmed delivery after its active turn has been compacted away', async () => {
     const db = await store();
     await db.initialize('c', 'test', [], async () => 1);

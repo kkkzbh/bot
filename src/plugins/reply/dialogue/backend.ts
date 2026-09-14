@@ -36,7 +36,7 @@ import {
 } from '../finalizer/tool.js';
 import { createDialogueStore, DialogueStore, TokenLedger } from './store.js';
 import { executeToolBatch } from './tools.js';
-import { DialogueContext } from './context.js';
+import { DialogueContext, dialoguePrompt } from './context.js';
 import { dialogueFailure } from './failure.js';
 import { dialogueEvents, dialogueHealth } from '../../shared/dialogue-events.js';
 import { reportDialogueContext, reportDialogueUsage } from './diagnostics.js';
@@ -490,7 +490,7 @@ export class DialogueBackend implements ConversationBackend {
           );
           state = (await this.store.read(id))!;
         }
-        const messages = [...prefix, ...this.store.messages(state), ...suffix];
+        const messages = dialoguePrompt(this.store, state, `${requestId}:input`, prefix, suffix);
         const identity = createModelCallIdentity();
         const diagnostic = this.background(() =>
           reportDialogueContext(this.ctx, {

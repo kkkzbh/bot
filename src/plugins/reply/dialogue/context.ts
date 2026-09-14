@@ -7,7 +7,22 @@ import {
 import type { ChatLunaChatModel } from 'koishi-plugin-chatluna/llm-core/platform/model';
 import { DynamicStructuredTool } from '@langchain/core/tools';
 import { z } from 'zod';
-import { DialogueStore, TokenLedger } from './store.js';
+import { DialogueStore, TokenLedger, type DialogueState } from './store.js';
+
+/** Turn metadata belongs to its input, so continuations append after it. */
+export function dialoguePrompt(
+  store: DialogueStore,
+  state: DialogueState,
+  inputId: string,
+  prefix: BaseMessage[],
+  turnContext: BaseMessage[],
+): BaseMessage[] {
+  const inputIndex = state.items.findIndex((item) => item.id === inputId);
+  if (inputIndex < 0) throw new Error('Dialogue prompt lost its current turn input.');
+  const messages = store.messages(state);
+  const boundary = inputIndex + 1 + (state.summary ? 1 : 0);
+  return [...prefix, ...messages.slice(0, boundary), ...turnContext, ...messages.slice(boundary)];
+}
 
 export class DialogueContext {
   private readonly jobs = new Map<string, Promise<void>>();
