@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   AIMessage,
@@ -16,6 +16,7 @@ import type { ChatLunaChatModel } from 'koishi-plugin-chatluna/llm-core/platform
 
 const dirs: string[] = [];
 async function store() {
+  await mkdir(join(process.cwd(), '.tmp'), { recursive: true });
   const dir = await mkdtemp(join(process.cwd(), '.tmp/dialogue-test-'));
   dirs.push(dir);
   return new DialogueStore(dir);

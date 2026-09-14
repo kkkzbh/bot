@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   AIMessageChunk,
@@ -46,6 +46,7 @@ const final = {
   },
 };
 async function harness(responses: AIMessageChunk[]) {
+  await mkdir(join(process.cwd(), '.tmp'), { recursive: true });
   const dir = await mkdtemp(join(process.cwd(), '.tmp/dialogue-run-'));
   dirs.push(dir);
   const requests: Array<{ messages: any[]; options: any }> = [];
