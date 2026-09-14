@@ -431,11 +431,11 @@ describe('admin manager', () => {
     await expect(
       manager.saveEnv({
         QQBOT_REALTIME_MESSAGE_ENABLED: 'false',
-        QQBOT_REALTIME_MESSAGE_MAX_INJECT_COUNT: '24',
+        QQBOT_REALTIME_MESSAGE_TOKEN_BUDGET: '24',
       }),
     ).resolves.toMatchObject({
       QQBOT_REALTIME_MESSAGE_ENABLED: 'false',
-      QQBOT_REALTIME_MESSAGE_MAX_INJECT_COUNT: '24',
+      QQBOT_REALTIME_MESSAGE_TOKEN_BUDGET: '24',
     });
   });
 

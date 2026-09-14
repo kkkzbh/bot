@@ -167,7 +167,7 @@ export type NaturalTriggerAdminResponse = z.infer<typeof naturalTriggerAdminResp
 
 export const runtimeFeatureSettingKeys = [
   'QQBOT_REALTIME_MESSAGE_ENABLED',
-  'QQBOT_REALTIME_MESSAGE_MAX_INJECT_COUNT',
+  'QQBOT_REALTIME_MESSAGE_TOKEN_BUDGET',
   'QQBOT_REPLY_INTERRUPT_ENABLED',
 ] as const;
 

@@ -43,10 +43,9 @@ import {
   queryRealtimeMessageEntries,
   realtimeMessageCache,
   discardRealtimeMessageForSession,
-  selectRealtimeMessageWindow,
 } from '../src/plugins/realtime-message/cache.js';
 import {
-  buildRealtimeMessageFallbackContent,
+  buildRealtimeMessageContent,
   toRealtimeHistoryMessage,
 } from '../src/plugins/realtime-message/media.js';
 import type { RealtimeMessageEntry } from '../src/plugins/realtime-message/types.js';
@@ -90,7 +89,7 @@ describe('realtime message cache helpers', () => {
       imageUrls: ['https://example.com/cache.png'],
     });
 
-    expect(buildRealtimeMessageFallbackContent(entry)).toEqual([
+    expect(buildRealtimeMessageContent(entry)).toEqual([
       { type: 'text', text: '帮我看下' },
       { type: 'image_url', image_url: { url: 'https://example.com/cache.png' } },
     ]);
@@ -116,29 +115,6 @@ describe('realtime message cache helpers', () => {
         { type: 'image_url', image_url: { url: 'https://example.com/3.png' } },
       ],
     });
-  });
-
-  it('selects the latest inject window and excludes the current trigger message', () => {
-    const entries = [
-      createEntry({ messageId: 'msg-1', userId: 'u1', speakerName: '甲', text: '一' }),
-      createEntry({ messageId: 'msg-2', userId: 'u2', speakerName: '乙', text: '二' }),
-      createEntry({ messageId: 'msg-3', userId: 'u3', speakerName: '丙', text: '三' }),
-      createEntry({ messageId: 'msg-4', userId: 'u4', speakerName: '丁', text: '四' }),
-    ];
-
-    expect(
-      selectRealtimeMessageWindow(entries, {
-        platform: 'onebot',
-        isDirect: false,
-        guildId: '100',
-        channelId: '100',
-        userId: 'u4',
-        messageId: 'msg-4',
-        content: '四',
-        stripped: { content: '四' },
-        bot: { selfId: 'bot-1' },
-      }, 2).map((entry) => entry.messageId),
-    ).toEqual(['msg-2', 'msg-3']);
   });
 
   it('discards a feature command after another history owner commits it', () => {

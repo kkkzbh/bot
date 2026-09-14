@@ -8,12 +8,14 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DynamicStructuredTool } from '@langchain/core/tools';
 import { z } from 'zod';
+import { createRealtimeWindow } from '../src/plugins/realtime-message/window.js';
+import { realtimeMessageCache } from '../src/plugins/realtime-message/cache.js';
 import { DialogueBackend } from '../src/plugins/reply/dialogue/backend.js';
 import { replyFinalizerRequestRegistry } from '../src/plugins/reply/finalizer/tool.js';
 
 vi.mock('koishi-plugin-chatluna/dialogue', () => ({
   ChatLunaChatPrompt: class {
-    async formatMessages(arg: any) { return [new SystemMessage('Be conversational.'), arg.input, arg.after_user_message]; }
+    async formatMessages(arg: any) { return [new SystemMessage('Be conversational.'), new HumanMessage({ content: String(arg.variables.built.requestId), additional_kwargs: { qqbot_context: { ttl: 'turn' } } }), arg.input]; }
   },
   projectDialogueTurn: vi.fn(async () => {}),
   mergeBuiltVariables: (vars: Record<string, unknown>, built: unknown) => {
@@ -27,6 +29,8 @@ vi.mock('koishi', () => ({ h: { parse: () => [] } }));
 const dirs: string[] = [];
 afterEach(async () => {
   replyFinalizerRequestRegistry.finish('turn');
+  replyFinalizerRequestRegistry.finish('next');
+  realtimeMessageCache.clear();
   await Promise.all(
     dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
   );
@@ -105,6 +109,29 @@ async function harness(responses: AIMessageChunk[]) {
   return { backend, say, requests, tools, arg, conversation, ctx };
 }
 describe('natural dialogue execution', () => {
+  it('consumes ambient group speech once and appends future turns behind the same non-compacted prefix', async () => {
+    const h = await harness([1, 2].map(n => new AIMessageChunk({ content: '',
+      tool_calls: [{ name: 'qqbot_submit_reply', id: `final-${n}`, args: final }] })));
+    Object.assign(h.arg.session, { bot: { selfId: 'bot' }, guildId: 'g', messageId: 'activate' });
+    for (let n = 0; n < 30; n++) realtimeMessageCache.append('onebot:bot:group:g', {
+      messageId: `ambient-${n}`, groupScopeKey: 'onebot:bot:group:g', userId: 'other', speakerName: '乙',
+      capturedAt: 1000 + n, modalities: ['text'], text: `群聊内容 ${n}`, imageUrls: [], voiceTranscript: null,
+      sessionSnapshot: h.arg.session,
+    });
+    Object.assign(h.ctx, { realtimeWindow: createRealtimeWindow(6000, async () => true) });
+    await h.backend.chat(h.conversation as never, h.arg as never);
+    expect(realtimeMessageCache.get('onebot:bot:group:g')).toEqual([]);
+    const first = h.requests[0].messages;
+    expect(first.filter(message => String(message.content).includes('群聊内容'))).toHaveLength(30);
+    expect(first.at(-2).content).toBe('聊聊吧');
+    await h.backend.reconcile('conversation', 'turn', '当然可以。', 'retain_request');
+    replyFinalizerRequestRegistry.begin('next', replyFinalizerRequestRegistry.get('turn')!);
+    await h.backend.chat(h.conversation as never, { ...h.arg, requestId: 'next', message: new HumanMessage('接着聊') } as never);
+    const wire = (messages: any[]) => messages.map(message => ({ role: message.getType(), content: message.content }));
+    expect(wire(h.requests[1].messages.slice(0, first.length - 1))).toEqual(wire(first.slice(0, -1)));
+    expect(h.requests[1].messages.filter(message => String(message.content).includes('群聊内容'))).toHaveLength(30);
+  });
+
   it('resolves search references in speech and information blocks before delivery', async () => {
     const h = await harness([
       new AIMessageChunk({ content: '', tool_calls: [

@@ -9,7 +9,7 @@ import type {
 } from './types.js';
 
 const DEFAULT_MAX_GROUPS = 128;
-const DEFAULT_MAX_MESSAGES_PER_GROUP = 64;
+const DEFAULT_MAX_BYTES_PER_GROUP = 1024 * 1024;
 
 function normalizeText(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -43,7 +43,7 @@ export class RealtimeMessageCache {
 
   constructor(
     private readonly maxGroups = DEFAULT_MAX_GROUPS,
-    private readonly maxMessagesPerGroup = DEFAULT_MAX_MESSAGES_PER_GROUP,
+    private readonly maxBytesPerGroup = DEFAULT_MAX_BYTES_PER_GROUP,
   ) {}
 
   append(groupScopeKey: string, entry: RealtimeMessageEntry): void {
@@ -52,8 +52,9 @@ export class RealtimeMessageCache {
 
     const existing = this.buckets.get(normalizedKey) ?? [];
     const nextEntries = [...existing, entry];
-    if (nextEntries.length > this.maxMessagesPerGroup) {
-      nextEntries.splice(0, nextEntries.length - this.maxMessagesPerGroup);
+    let bytes = nextEntries.reduce((sum, item) => sum + Buffer.byteLength(JSON.stringify(item)), 0);
+    while (bytes > this.maxBytesPerGroup && nextEntries.length > 1) {
+      bytes -= Buffer.byteLength(JSON.stringify(nextEntries.shift()!));
     }
 
     this.buckets.delete(normalizedKey);
@@ -76,6 +77,13 @@ export class RealtimeMessageCache {
     this.buckets.delete(normalizedKey);
     this.buckets.set(normalizedKey, bucket);
     return [...bucket];
+  }
+
+  acknowledge(groupScopeKey: string, snapshot: readonly RealtimeMessageEntry[]): void {
+    const consumed = new Set(snapshot);
+    const remaining = (this.buckets.get(groupScopeKey) ?? []).filter((entry) => !consumed.has(entry));
+    if (remaining.length) this.buckets.set(groupScopeKey, remaining);
+    else this.buckets.delete(groupScopeKey);
   }
 
   clearGroup(groupScopeKey: string): void {
@@ -283,16 +291,6 @@ export function isRealtimeEntryFromSession(
   if (entry.text !== normalizeMessageText(session)) return false;
   if ((entry.voiceTranscript ?? '') !== resolveSessionVoiceTranscript(session)) return false;
   return arraysEqual(entry.imageUrls, collectImageUrls(session));
-}
-
-export function selectRealtimeMessageWindow(
-  entries: RealtimeMessageEntry[],
-  session: RealtimeMessageSessionLike,
-  limit: number,
-): RealtimeMessageEntry[] {
-  const cappedLimit = Number.isFinite(limit) ? Math.max(1, Math.floor(limit)) : 12;
-  const filtered = entries.filter((entry) => !isRealtimeEntryFromSession(entry, session));
-  return filtered.slice(Math.max(0, filtered.length - cappedLimit));
 }
 
 export function queryRealtimeMessageEntries(

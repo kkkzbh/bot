@@ -16,6 +16,7 @@ import {
 import { z } from 'zod';
 import { convertToOpenAITool } from '@langchain/core/utils/function_calling';
 import type { Context } from 'koishi';
+import type {} from '../../../types/realtime-window.js';
 import type { ChatLunaWebService } from 'koishi-plugin-chatluna-web-run-service';
 import type { ChatLunaLLMCallArg } from 'koishi-plugin-chatluna/llm-core/chain/base';
 import type {
@@ -305,13 +306,14 @@ export class DialogueBackend implements ConversationBackend {
         conversationId: id,
         toolMask: arg.toolMask,
       },
-      after_user_message: new SystemMessage(INSTRUCTION),
     });
     const inputIndex = rendered.findIndex((msg) => msg.id === arg.message.id);
     if (inputIndex < 0)
       throw new Error('Dialogue prompt lost the current user input boundary.');
-    const prefix = rendered.slice(0, inputIndex);
-    const suffix = rendered.slice(inputIndex + 1);
+    const isTurnContext = (message: BaseMessage) =>
+      (message.additional_kwargs?.qqbot_context as { ttl?: string } | undefined)?.ttl === 'turn';
+    const prefix = [new SystemMessage(INSTRUCTION), ...rendered.slice(0, inputIndex).filter((message) => !isTurnContext(message))];
+    const suffix = [...rendered.slice(0, inputIndex).filter(isTurnContext), ...rendered.slice(inputIndex + 1)];
     const fixed = await Promise.all(
       [...prefix, ...suffix].map((msg) => ledger.message(msg)),
     );
@@ -426,6 +428,18 @@ export class DialogueBackend implements ConversationBackend {
             'Dialogue instructions and tools leave insufficient conversation context.',
           );
         this.budgets.set(id, budget);
+        if (firstModel && this.ctx.realtimeWindow) {
+          const currentTokens = state.items.filter((item) => item.turnId === requestId)
+            .reduce((sum, item) => sum + item.tokens, 0);
+          await this.ctx.realtimeWindow.consume({
+            session: arg.session,
+            budget: Math.max(0, budget - currentTokens - 1024),
+            count: (message) => ledger.message(message),
+            persist: (items) => this.store.appendGroupWindow(id, `${requestId}:input`, items),
+          });
+          state = (await this.store.read(id))!;
+        }
+
         while (
           state.summaryTokens +
             state.items.reduce((n, item) => n + item.tokens, 0) >

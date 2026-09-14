@@ -858,6 +858,7 @@ describe('codex oauth bridge helpers', () => {
       expect(body.input).toEqual([
         { role: 'user', content: [{ type: 'input_text', text: 'hello' }] },
         { role: 'assistant', content: [{ type: 'output_text', text: 'hi' }] },
+        { role: 'developer', content: 'current turn metadata' },
       ]);
       expect(body.store).toBe(false);
       expect(body.stream).toBe(true);
@@ -876,6 +877,7 @@ describe('codex oauth bridge helpers', () => {
         { role: 'developer', content: [{ type: 'input_text', text: 'runtime contract' }] },
         { role: 'user', content: [{ type: 'input_text', text: 'hello' }] },
         { role: 'assistant', content: [{ type: 'output_text', text: 'hi' }] },
+        { role: 'developer', content: 'current turn metadata' },
       ],
     });
 

@@ -523,6 +523,7 @@ function liftCodexInstructionsFromInput(input: unknown): { input: unknown; instr
 
   const retained: unknown[] = [];
   const instructionParts: string[] = [];
+  let leading = true;
   for (const item of input) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
       retained.push(item);
@@ -530,11 +531,12 @@ function liftCodexInstructionsFromInput(input: unknown): { input: unknown; instr
     }
     const record = item as Record<string, unknown>;
     const role = trimOptionalText(record.role);
-    if (role === 'system' || role === 'developer') {
+    if (leading && (role === 'system' || role === 'developer')) {
       const content = readResponsesTextContent(record.content);
       if (content) instructionParts.push(content);
       continue;
     }
+    leading = false;
     retained.push(item);
   }
 

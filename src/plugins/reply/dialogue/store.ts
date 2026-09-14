@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import type { RealtimeWindowItem } from '../../../types/realtime-window.js';
 import type { ReplyDeliveryCheckpointRecord } from '../delivery/checkpoint-store.js';
 import {
   AIMessage,
@@ -217,6 +218,22 @@ export class DialogueStore {
         state.items.push(item);
     });
   }
+  async appendGroupWindow(id: string, beforeId: string, items: RealtimeWindowItem[]): Promise<void> {
+    for (const item of items) {
+      if (item.original) await this.artifact(id, item.original);
+      await this.event(id, item.id, item);
+    }
+    await this.update(id, (live) => {
+      const index = live.items.findIndex((item) => item.id === beforeId);
+      if (index < 0) throw new Error('Group window lost its activation input boundary.');
+      const known = new Set(live.items.map((item) => item.id));
+      live.items.splice(index, 0, ...items.filter((item) => !known.has(item.id)).map((item) => ({
+        id: item.id, turnId: item.id, settled: true, tokens: item.tokens,
+        message: mapChatMessagesToStoredMessages([item.message])[0],
+      })));
+    });
+  }
+
   messages(state: DialogueState): BaseMessage[] {
     return [
       ...(state.summary

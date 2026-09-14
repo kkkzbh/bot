@@ -11,13 +11,8 @@ import {
   realtimeMessageCache,
   resolveSessionVoiceTranscript,
   resolveSpeakerName,
-  selectRealtimeMessageWindow,
 } from './cache.js';
-import {
-  buildRealtimeHistoryContent,
-  buildRealtimeMessageFallbackContent,
-  toRealtimeHistoryMessage,
-} from './media.js';
+import { createRealtimeWindow } from './window.js';
 import { registerRealtimeMessageTools } from './tool.js';
 import type { RealtimeMessageEntry, RealtimeMessageSessionLike } from './types.js';
 import {
@@ -27,91 +22,23 @@ import {
   transcribeAudio,
   type OneBotVoiceBotLike,
 } from '../shared/voice/index.js';
-import {
-  resolveChatLunaRoomLike,
-  type QqbotChatLunaContextOptionsLike,
-  type QqbotChatLunaRoomLike,
-} from '../shared/chatluna-conversation.js';
-import {
-  createChatLunaHistoryWriter,
-  type ChatLunaHistoryDatabaseLike,
-  type ChatLunaHistoryServiceLike,
-  type ChatLunaHistoryWriter,
-} from '../shared/chatluna-history.js';
-
 export { buildGroupScopeKey, discardRealtimeMessageForSession, realtimeMessageCache };
 
 const logger = new Logger('realtime-message');
-const CHAT_CHAIN_CONTINUE = 2;
 
 export const name = 'realtime-message';
-export const inject = { required: ['chatluna', 'featurePolicy', 'database'] } as const;
+export const inject = { required: ['chatluna', 'featurePolicy'] } as const;
 
 export interface Config {
-  maxInjectCount?: number;
+  tokenBudget?: number;
 }
 
 export const Config: Schema<Config> = Schema.object({
-  maxInjectCount: Schema.natural().description('每轮最多注入多少条实时消息。'),
+  tokenBudget: Schema.natural().description('每次激活接入的近期群聊 token 预算。'),
 });
 
 interface RuntimeConfig {
-  maxInjectCount: number;
-}
-
-type ChainHookBuilder = {
-  after: (name: string) => ChainHookBuilder;
-  before: (name: string) => ChainHookBuilder;
-};
-
-type PromotionRoom = QqbotChatLunaRoomLike;
-
-type MiddlewareContextLike = {
-  options?: QqbotChatLunaContextOptionsLike;
-};
-
-type ContextWithRealtime = {
-  featurePolicy?: FeaturePolicyServiceLike;
-  database?: ChatLunaHistoryDatabaseLike;
-  chatluna: ChatLunaHistoryServiceLike & {
-    platform?: {
-      registerTool?: (...args: any[]) => () => void;
-    };
-    chatChain?: {
-      middleware: (name: string, middleware: (session: unknown, context: unknown) => Promise<number>) => ChainHookBuilder;
-    };
-    messageTransformer?: {
-      transform: (
-        session: unknown,
-        message: unknown[],
-        model?: string,
-        command?: unknown,
-        options?: Record<string, unknown>,
-      ) => Promise<{ content?: unknown }>;
-    };
-  };
-};
-
-async function createChatHistoryWriter(
-  serviceCtx: ContextWithRealtime,
-  conversationId: string,
-): Promise<ChatLunaHistoryWriter> {
-  const database = serviceCtx.database;
-  if (!database) {
-    throw new Error('realtime-message requires Koishi database service.');
-  }
-
-  const [conversation] = await database.get('chatluna_conversation', { id: conversationId }, ['id']);
-  if (!conversation?.id) {
-    throw new Error(`realtime-message conversation is unavailable: ${conversationId}`);
-  }
-
-  return createChatLunaHistoryWriter({
-    database,
-    logger,
-    conversationId,
-    chatluna: serviceCtx.chatluna,
-  });
+  tokenBudget: number;
 }
 
 function requireNaturalConfig(config: Config, key: keyof Config): number {
@@ -125,7 +52,7 @@ function requireNaturalConfig(config: Config, key: keyof Config): number {
 
 function toRuntimeConfig(config: Config): RuntimeConfig {
   return {
-    maxInjectCount: requireNaturalConfig(config, 'maxInjectCount'),
+    tokenBudget: requireNaturalConfig(config, 'tokenBudget'),
   };
 }
 
@@ -213,99 +140,17 @@ async function captureRealtimeEntry(
 
 export function apply(ctx: Context, config: Config = {}): void {
   const runtime = toRuntimeConfig(config);
-  const serviceCtx = ctx as unknown as ContextWithRealtime;
+  const serviceCtx = ctx as Context & { chatluna: Parameters<typeof registerRealtimeMessageTools>[0]['chatluna'] };
   const featurePolicy = serviceCtx.featurePolicy;
   if (!featurePolicy) {
     throw new Error('realtime-message requires featurePolicy service.');
   }
-  let promotionRegistered = false;
-  let toolsRegistered = false;
-  let toolDisposers: Array<() => void> = [];
-
-  const ensurePromotionRegistered = (): boolean => {
-    if (promotionRegistered) return true;
-
-    const chain = serviceCtx.chatluna.chatChain;
-    if (!chain) return false;
-
-    chain
-      .middleware('qqbot_realtime_message_promotion', async (rawSession, rawContext) => {
-        const session = rawSession as Session & RealtimeMessageSessionLike;
-        const context = rawContext as MiddlewareContextLike;
-        const groupScopeKey = buildGroupScopeKey(session);
-        if (!groupScopeKey || session.isDirect) {
-          return CHAT_CHAIN_CONTINUE;
-        }
-
-        const room = resolveChatLunaRoomLike(context.options);
-        const conversationId = typeof room?.conversationId === 'string' ? room.conversationId.trim() : '';
-        if (!room || !conversationId) {
-          return CHAT_CHAIN_CONTINUE;
-        }
-
-        const featureEnabled = await resolveRealtimeFeatureEnabled(featurePolicy, session);
-        const cachedEntries = realtimeMessageCache.get(groupScopeKey);
-        if (!featureEnabled) {
-          realtimeMessageCache.clearGroup(groupScopeKey);
-          return CHAT_CHAIN_CONTINUE;
-        }
-        if (!cachedEntries.length) {
-          return CHAT_CHAIN_CONTINUE;
-        }
-
-        const entries = selectRealtimeMessageWindow(cachedEntries, session, runtime.maxInjectCount);
-        realtimeMessageCache.clearGroup(groupScopeKey);
-        if (!entries.length) {
-          return CHAT_CHAIN_CONTINUE;
-        }
-
-        const chatHistory = await createChatHistoryWriter(serviceCtx, conversationId);
-
-        const messages = await Promise.all(
-          entries.map(async (entry) => {
-            const transformed = await buildRealtimeHistoryContent(serviceCtx.chatluna, room, entry);
-            const fallbackContent = buildRealtimeMessageFallbackContent(entry);
-            if (transformed !== undefined) {
-              return toRealtimeHistoryMessage(entry, { content: transformed });
-            }
-            if (fallbackContent != null) {
-              return toRealtimeHistoryMessage(entry, { content: fallbackContent });
-            }
-            return toRealtimeHistoryMessage(entry);
-          }),
-        );
-
-        await chatHistory.addMessages(messages);
-        logger.info(
-          'promoted %d realtime message(s) into conversation history (conversationId=%s).',
-          messages.length,
-          conversationId,
-        );
-        return CHAT_CHAIN_CONTINUE;
-      })
-      .after('resolve_conversation')
-      .after('chatluna_model_guard')
-      .before('resolve_model');
-
-    promotionRegistered = true;
-    logger.info('realtime message promotion middleware registered.');
-    return true;
-  };
-
-  const ensureToolsRegistered = (): void => {
-    if (toolsRegistered) return;
-    toolDisposers = registerRealtimeMessageTools(serviceCtx, {
-      resolveRealtimeEnabled: (session) => resolveRealtimeFeatureEnabled(featurePolicy, session),
-    });
-    toolsRegistered = true;
-  };
-
-  const ensureChatLunaRuntimeRegistered = (): boolean => {
-    const ready = ensurePromotionRegistered();
-    if (!ready) return false;
-    ensureToolsRegistered();
-    return true;
-  };
+  ctx.provide('realtimeWindow');
+  ctx.set('realtimeWindow', createRealtimeWindow(runtime.tokenBudget,
+    (session) => resolveRealtimeFeatureEnabled(featurePolicy, session)));
+  const toolDisposers = registerRealtimeMessageTools(serviceCtx, {
+    resolveRealtimeEnabled: (session) => resolveRealtimeFeatureEnabled(featurePolicy, session),
+  });
 
   ctx.middleware(async (rawSession, next) => {
     const session = rawSession as Session & RealtimeMessageSessionLike;
@@ -327,21 +172,8 @@ export function apply(ctx: Context, config: Config = {}): void {
     return next();
   });
 
-  ctx.on('ready', () => {
-    ensureChatLunaRuntimeRegistered();
-    logger.info('realtime message loaded: maxInjectCount=%d', runtime.maxInjectCount);
-  });
-
-  ctx.on('chatluna/chat-chain-added', () => {
-    ensureChatLunaRuntimeRegistered();
-  });
-
   ctx.on('dispose', () => {
-    for (const dispose of toolDisposers) {
-      dispose();
-    }
-    toolDisposers = [];
-    toolsRegistered = false;
+    for (const dispose of toolDisposers) dispose();
     realtimeMessageCache.clear();
   });
 }
