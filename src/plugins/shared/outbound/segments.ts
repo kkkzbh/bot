@@ -686,6 +686,21 @@ export async function dispatchOutboundMessagePlan(
     const segment = plan.segments[index];
     await sendSegment(segment);
     if (options.abortSignal?.aborted) return;
+
+    const nextSegment = plan.segments[index + 1];
+    if (!nextSegment) continue;
+
+    const delayMs =
+      segment.kind === 'text-line' || segment.kind === 'message-block' || segment.kind === 'structured-block'
+        ? calculateSmartSendDelayMs(
+            segment.kind === 'text-line'
+              ? segment.content
+              : segment.kind === 'message-block'
+                ? renderMessageVisibleText(segment)
+                : segment.content,
+          )
+        : NON_TEXT_SEGMENT_DELAY_MS;
+    await sleep(delayMs, options.abortSignal);
   }
 }
 

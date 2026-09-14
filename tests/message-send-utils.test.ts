@@ -399,7 +399,7 @@ describe('message send utils', () => {
     expect(sentLine).toEqual([]);
   });
 
-  it('dispatches complete messages sequentially without artificial timers', async () => {
+  it('dispatches complete messages sequentially with natural pauses between messages', async () => {
     vi.useFakeTimers();
     const sent: string[] = [];
     const pending = dispatchOutboundMessagePlan(
@@ -424,6 +424,7 @@ describe('message send utils', () => {
       },
     );
 
+    await vi.runAllTimersAsync();
     await pending;
 
     expect(sent).toEqual([
