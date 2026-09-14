@@ -129,6 +129,7 @@ describe('canonical main chat reply contract', () => {
     });
 
     const contract = buildModelReplyOutputContract({
+      execution: 'dialogue',
       canonicalModel: mainTarget.canonicalModel,
       model: mainTarget.model,
       canVoice: true,
@@ -137,9 +138,9 @@ describe('canonical main chat reply contract', () => {
 
     expect(contract).toMatchObject({
       requestMode: 'chat_completions',
-      protocol: 'native_chat_json_schema',
-      schema: expect.objectContaining({ title: 'StructuredReplyEnvelope' }),
-      instruction: null,
+      protocol: 'chat_reply_v1',
+      schema: null,
+      instruction: expect.stringContaining('qqbot_submit_reply'),
       overrideRequestParams: {
         qqbot_request_mode: 'chat_completions',
         qqbot_canonical_model: 'qqbot-primary/main-chat',
@@ -152,13 +153,7 @@ describe('canonical main chat reply contract', () => {
         thinking: { type: 'disabled' },
       },
     });
-    expect(JSON.stringify(contract.schema)).toContain(
-      'Write this content directly in 日语',
-    );
-    expect(JSON.stringify(contract.schema)).toContain(
-      'To mention a group member, write @name followed by a space.',
-    );
-    assertStrictRequiredForAllObjects(contract.schema);
+    expect(contract.instruction).toContain('日语');
   });
 
   it('derives Responses API output shape without provider-name heuristics', () => {
@@ -169,13 +164,14 @@ describe('canonical main chat reply contract', () => {
     });
 
     expect(buildModelReplyOutputContract({
+      execution: 'dialogue',
       canonicalModel: mainTarget.canonicalModel,
       model: mainTarget.model,
     })).toMatchObject({
       requestMode: 'responses',
-      protocol: 'native_responses_json_schema',
-      schema: expect.objectContaining({ title: 'StructuredReplyEnvelope' }),
-      instruction: null,
+      protocol: 'chat_reply_v1',
+      schema: null,
+      instruction: expect.stringContaining('qqbot_submit_reply'),
       overrideRequestParams: expect.objectContaining({
         qqbot_request_mode: 'responses',
         qqbot_canonical_model: 'qqbot-primary/main-chat',
@@ -191,6 +187,7 @@ describe('canonical main chat reply contract', () => {
     });
 
     const contract = buildModelReplyOutputContract({
+      execution: 'dialogue',
       canonicalModel: mainTarget.canonicalModel,
       model: mainTarget.model,
       canVoice: true,

@@ -108,11 +108,11 @@ import {
   type ExplicitReplyModality,
 } from '../modality/explicit-invariant.js';
 import {
-  createAgentProgressCallbacksProvider,
   type AgentEvent,
-  type AgentProgressCallbacksProvider,
   type ChatCallbacksProviderLike,
-} from '../progress/narrator.js';
+} from '../dialogue/events.js';
+import type { ChatLunaService } from 'koishi-plugin-chatluna/dialogue';
+import { DialogueBackend } from '../dialogue/backend.js';
 import {
   replyFinalizerRequestRegistry,
 } from '../finalizer/tool.js';
@@ -1552,15 +1552,6 @@ function getReplyRouteState(session: SessionWithVoiceState): ReplyRoute | null {
   return route ?? null;
 }
 
-function inferExplicitProgressTool(text: string): string | null {
-  const normalized = text.trim();
-  if (!normalized) return null;
-  if (/(?:搜|查|天气|网页|网上|资料)/u.test(normalized)) return 'web_search';
-  if (/(?:读|看看|文档|附件|文件)/u.test(normalized)) return 'read_document';
-  if (/(?:创建|修改|删除|设置|执行|运行|处理)/u.test(normalized)) return 'execute_action';
-  return null;
-}
-
 function setReplyRouteState(session: SessionWithVoiceState, route: ReplyRoute): void {
   getReplyV2State(session).route = route;
 }
@@ -1644,6 +1635,7 @@ export function applyReplyOutputContract(
 
   ensureSupportedStructuredReplyModel(options.modelTarget);
   const replyOutputContract = options.replyOutputContract ?? buildModelReplyOutputContract({
+    execution: options.replyMode === 'automation' ? 'structured' : 'dialogue',
     canonicalModel: options.modelTarget.canonicalModel,
     model: options.modelTarget.model,
     canVoice: options.capabilitySnapshot?.canVoice !== false,
@@ -2838,7 +2830,6 @@ export function apply(ctx: Context, config: Config = {}): void {
     release: () => void;
   }>();
   const artifactRegistry = new ReplyArtifactRegistry();
-  let progressCallbacksController: AgentProgressCallbacksProvider | null = null;
 
   const recoverPersistedReplyDeliveries = async (
     conversationId?: string,
@@ -2906,6 +2897,12 @@ export function apply(ctx: Context, config: Config = {}): void {
     allowMissingBoundary = false,
   ): Promise<void> => {
     const checkpoint = requireReplyDeliveryCheckpoint(runId);
+    const confirmedSpeech = replyDeliveryCheckpointStore.getConfirmedUnits(checkpoint)
+      .filter((unit) => unit.kind === 'speech').map((unit) => unit.historyText).join('\n');
+    if (confirmedSpeech) {
+      visibleHistoryText = [confirmedSpeech, visibleHistoryText].filter(Boolean).join('\n');
+      requestDisposition = 'retain_request';
+    }
     await replyDeliveryCheckpointStore.beginReconciliation(
       checkpoint,
       requestDisposition,
@@ -2931,7 +2928,6 @@ export function apply(ctx: Context, config: Config = {}): void {
     runId: string,
     requestSettlementError?: unknown,
   ): boolean => {
-    progressCallbacksController?.disposeRun(runId);
     modalityDirector.finishTurn(runId);
     modalityTurnContexts.delete(runId);
     replyFinalizerRequestRegistry.finish(runId);
@@ -2991,36 +2987,23 @@ export function apply(ctx: Context, config: Config = {}): void {
     return context;
   };
 
-  let progressCallbacksDispose: (() => void) | null = null;
-  const ensureProgressCallbacksRegistered = (): boolean => {
-    if (progressCallbacksDispose) return true;
+  let dialogueBackend: DialogueBackend | undefined;
+  let dialogueDispose: (() => void) | null = null;
+  const ensureDialogueBackendRegistered = (): boolean => {
+    if (dialogueDispose) return true;
     const chatluna = resolveChatLunaService();
     if (!chatluna) return false;
     if (typeof chatluna.registerAgentEventProvider !== 'function') {
-      throw new Error('reply progress requires chatluna.registerAgentEventProvider.');
+      throw new Error('dialogue requires chatluna.registerAgentEventProvider.');
     }
-    const controller = createAgentProgressCallbacksProvider({
-      resolveReplyRunId: (rawSession, requestId) => {
-        const sessionRunId = getReplyRunId(rawSession as SessionWithVoiceState);
-        if (sessionRunId) return sessionRunId;
-        return replyRuntime.getRun(requestId) ? requestId : undefined;
-      },
-      resolveInitialState: (replyRunId) => {
-        const state = replyRuntime.getProgressState(replyRunId);
-        if (!state) {
-          throw new Error(`reply progress state is unavailable for run ${replyRunId}.`);
-        }
-        return {
-          messageCount: state.visibleLines.length,
-          lastMessageAt: state.lastSentAt ?? 0,
-        };
-      },
-      send: async ({ session: rawSession, replyRunId, text }) => {
+    const backend = new DialogueBackend(ctx as Context & { chatluna: ChatLunaService }, async (arg, text) => {
+        const rawSession = arg.session;
+        const replyRunId = arg.requestId;
         const session = rawSession as SessionWithVoiceState;
         const run = replyRuntime.getRun(replyRunId);
         if (!run) return false;
         if (session.platform !== 'onebot' || !session.channelId) {
-          throw new Error('reply progress delivery requires a onebot session with channelId.');
+          throw new Error('Dialogue speech delivery requires a onebot session with channelId.');
         }
         const channelId = session.channelId;
         return sharedReplyTransportSendStrand.run(run.queueKey, async () => {
@@ -3031,17 +3014,17 @@ export function apply(ctx: Context, config: Config = {}): void {
           const checkpoint = requireReplyDeliveryCheckpoint(replyRunId);
           const [unit] = await replyDeliveryCheckpointStore.appendPlannedUnits(checkpoint, [{
             index: 0,
-            kind: 'progress',
+            kind: 'speech',
             payload: { content: text },
             historyText: text,
-            persistToHistory: false,
+            persistToHistory: true,
           }]);
           await replyDeliveryCheckpointStore.beginUnit(checkpoint, unit.index);
           let receipt: DeliveryReceipt;
           try {
             receipt = requireDeliveryReceipt(await session.bot.sendMessage(
               channelId,
-              text,
+              h.text(text).toString(),
               session.guildId,
             ));
           } catch (error) {
@@ -3050,53 +3033,22 @@ export function apply(ctx: Context, config: Config = {}): void {
           }
           await replyDeliveryCheckpointStore.confirmUnit(checkpoint, unit, receipt);
           if (!replyRuntime.recordProgressVisibleLine(replyRunId, text)) {
-            throw new Error(`reply progress run ${replyRunId} ended before delivery was recorded.`);
+            throw new Error(`Dialogue speech turn ${replyRunId} ended before delivery was recorded.`);
           }
           return true;
         });
-      },
-      onAgentEvent: ({ replyRunId, event }) => {
-        if (event.type !== 'tool-result') return;
-        for (const step of event.steps) {
-          artifactRegistry.registerObservation(replyRunId, step.action.tool, step.observation);
-        }
-      },
-      onSendError: (error) => {
-        logger.warn('agent progress message delivery failed: %s', (error as Error).message);
-      },
-    });
-    const callbacksByRequestId = new Map<
-      string,
-      NonNullable<ReturnType<ChatCallbacksProviderLike>>
-    >();
-    const unregister = chatluna.registerAgentEventProvider(async (input) => {
-      let callbacks = callbacksByRequestId.get(input.requestId);
-      if (!callbacks) {
-        callbacks = controller({
-          session: input.session,
-          conversation: input.conversation,
-          requestId: input.requestId,
-        });
-        if (!callbacks) return;
-        callbacksByRequestId.set(input.requestId, callbacks);
-      }
-      const terminal = input.event.type === 'done' || input.event.type === 'human-update';
-      try {
-        await callbacks.handleCustomEvent?.('chatluna-agent-event', {
-          context: { kind: 'main', requestId: input.requestId },
-          event: input.event,
-        }, input.requestId);
-      } finally {
-        if (terminal) callbacksByRequestId.delete(input.requestId);
+      });
+    dialogueBackend = backend;
+    ctx.on('chatluna/after-conversation-clear-history', (payload) => backend.clear(payload.conversation.id, false));
+    ctx.on('chatluna/after-conversation-delete', (payload) => backend.clear(payload.conversation.id, true));
+    const unregisterBackend = (ctx as Context & { chatluna: ChatLunaService }).chatluna.conversationRuntime.registerBackend(backend);
+    const unregisterEvents = chatluna.registerAgentEventProvider(async (input) => {
+      if (input.event.type !== 'tool-result') return;
+      for (const step of input.event.steps) {
+        artifactRegistry.registerObservation(getReplyRunId(input.session as SessionWithVoiceState) ?? input.requestId, step.action.tool, step.observation);
       }
     });
-    progressCallbacksController = controller;
-    progressCallbacksDispose = () => {
-      unregister();
-      callbacksByRequestId.clear();
-      controller.dispose();
-      if (progressCallbacksController === controller) progressCallbacksController = null;
-    };
+    dialogueDispose = () => { unregisterBackend(); unregisterEvents(); };
     return true;
   };
 
@@ -3256,18 +3208,6 @@ export function apply(ctx: Context, config: Config = {}): void {
             context.options.messageId = runId;
             context.options.requestSignal = requestSignal;
           }
-          const progressTool = inferExplicitProgressTool(prepared.run.input.text);
-          if (progressTool && progressCallbacksController) {
-            const callbacks = progressCallbacksController({
-              session,
-              conversation: { id: conversationId },
-              requestId: runId,
-            });
-            await callbacks?.handleCustomEvent?.('chatluna-agent-event', {
-              context: { kind: 'main', requestId: runId },
-              event: { type: 'tool-call', actions: [{ tool: progressTool }] },
-            }, runId);
-          }
         } catch (error) {
           finishReplyRun(session, runId);
           throw error;
@@ -3375,6 +3315,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             stickerIntentHints: turnCapabilitySnapshot.stickerIntentHints ?? [],
           };
           const replyOutputContract = buildModelReplyOutputContract({
+            execution: 'dialogue',
             canonicalModel: mainModelTarget.canonicalModel,
             model: mainModelTarget.model,
             canVoice: schemaCapabilitySnapshot.canVoice,
@@ -3643,18 +3584,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           }
 
           if (orchestration.status === 'no_reply') {
-            const progressClosed = await closeVisibleProgress({
-              session,
-              replyRuntime,
-              runId,
-              deliveryCheckpointStore: replyDeliveryCheckpointStore,
-              deliveryCheckpoint: requireReplyDeliveryCheckpoint(runId),
-              message: '我看完了，暂时没找到合适的答案。',
-              normalizeHistory: (visibleText) => reconcileReplyDeliveryHistory(room, runId, visibleText),
-            });
-            if (!progressClosed) {
-              await reconcileReplyDeliveryHistory(room, runId, '');
-            }
+            await reconcileReplyDeliveryHistory(room, runId, '');
             if (context.options) {
               context.options.responseMessage = null;
             }
@@ -3664,18 +3594,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             throw new Error(`reply v2 orchestrator expected ready status, got ${orchestration.status}.`);
           }
           if (orchestration.actions.length === 1 && orchestration.actions[0]?.kind === 'no_reply') {
-            const progressClosed = await closeVisibleProgress({
-              session,
-              replyRuntime,
-              runId,
-              deliveryCheckpointStore: replyDeliveryCheckpointStore,
-              deliveryCheckpoint: requireReplyDeliveryCheckpoint(runId),
-              message: '我看完了，暂时没找到合适的答案。',
-              normalizeHistory: (visibleText) => reconcileReplyDeliveryHistory(room, runId, visibleText),
-            });
-            if (!progressClosed) {
-              await reconcileReplyDeliveryHistory(room, runId, '');
-            }
+            await reconcileReplyDeliveryHistory(room, runId, '');
             if (context.options) {
               context.options.responseMessage = null;
             }
@@ -3775,8 +3694,7 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   ctx.on('ready', async () => {
     ensureReplyRuntimeMiddlewaresRegistered();
-    ensureProgressCallbacksRegistered();
-
+    ensureDialogueBackendRegistered();
     const recovery = await recoverPersistedReplyDeliveries();
     if (recovery.scanned > 0) {
       logger.warn(
@@ -3786,6 +3704,8 @@ export function apply(ctx: Context, config: Config = {}): void {
         recovery.outcomeUnknown,
       );
     }
+
+    await dialogueBackend?.migrate();
 
     if (isVoiceOutputConfigured(runtime)) {
       const ttsState = getTtsCapabilityState(runtime, sharedReplyTransportTtsCapabilityStates);
@@ -3801,15 +3721,16 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   ctx.on('chatluna/chat-chain-added', () => {
     ensureReplyRuntimeMiddlewaresRegistered();
-    ensureProgressCallbacksRegistered();
+    ensureDialogueBackendRegistered();
   });
 
-  ctx.on('dispose', () => {
+  ctx.on('dispose', async () => {
     if (initialTtsProbeTimer) {
       clearTimeout(initialTtsProbeTimer);
       initialTtsProbeTimer = null;
     }
-    progressCallbacksDispose?.();
-    progressCallbacksDispose = null;
+    await dialogueBackend?.dispose();
+    dialogueDispose?.();
+    dialogueDispose = null;
   });
 }

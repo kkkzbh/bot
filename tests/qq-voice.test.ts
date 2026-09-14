@@ -361,6 +361,7 @@ function createHarness(overrides: {
   const chainMiddlewares = new Map<string, ChainMiddleware>();
   const chainConstraints: ChainConstraint[] = [];
   const progressCallbacksProviders: Array<(input: Record<string, unknown>) => unknown> = [];
+  let dialogueBackend: { say: (arg: any, text: string) => Promise<boolean> } | undefined;
   const registeredTools = new Map<string, unknown>();
   const inject = vi.fn();
   const defaultConversations: Record<string, unknown>[] = [{ id: 'conv-1', latestMessageId: 'msg-tool-1' }];
@@ -381,6 +382,8 @@ function createHarness(overrides: {
 
   const database = {
     get: vi.fn(async (table: string, query: Record<string, unknown>) => {
+      // Delivery fixtures expose no startup migration inventory.
+      if (table === 'chatluna_conversation' && Object.keys(query).length === 0) return [];
       if (overrides.databaseGetImpl) {
         return overrides.databaseGetImpl(table, query);
       }
@@ -466,6 +469,7 @@ function createHarness(overrides: {
         })),
     })),
     conversationRuntime: {
+      registerBackend: vi.fn((backend) => { dialogueBackend = backend; return () => {}; }),
       clearConversationCache: vi.fn(async () => true),
     },
   };
@@ -510,6 +514,7 @@ function createHarness(overrides: {
   overrides.mutateModelSnapshot?.(models.snapshot);
 
   const ctx = {
+    baseDir: process.cwd(),
     bots: [bot],
     chatluna,
     featurePolicy: {
@@ -587,6 +592,7 @@ function createHarness(overrides: {
     getExecutor: () => chainMiddlewares.get('qqbot_reply_plan_executor'),
     getChainConstraints: () => chainConstraints,
     getProgressCallbacksProvider: () => progressCallbacksProviders[0],
+    speak: (session: Record<string, any>, text = '这件事听起来确实让人难受。') => dialogueBackend!.say({ session, requestId: session.state.qqReplyTransport.runId }, text),
     registeredTools,
     chatChain,
     chatChainAdded: (events.get('chatluna/chat-chain-added') ?? [])[0],
@@ -1505,11 +1511,11 @@ describe('qq voice plugin', () => {
     );
   });
 
-  it('cleans terminal-contract tool history without persisting transient progress', async () => {
+  it('preserves confirmed speech when the model fails before its final reply', async () => {
     const {
       ready,
       getPrepare,
-      getProgressCallbacksProvider,
+      speak,
       bot,
       chatluna,
     } = createHarness({ replyInterruptEnabled: true });
@@ -1528,17 +1534,11 @@ describe('qq voice plugin', () => {
         inputMessage: { content: '帮我查一下', additional_kwargs: {} },
       },
     });
-    const callbacks = await getProgressCallbacksProvider()?.({
-      session,
-      conversation: { id: 'conv-terminal-failure' },
-      requestId: 'request-terminal-failure',
-    }) as { handleCustomEvent?: (...args: unknown[]) => Promise<void> } | undefined;
-    await callbacks?.handleCustomEvent?.('chatluna-agent-event', {
-      context: { kind: 'main', requestId: 'request-terminal-failure' },
-      event: { type: 'tool-call', actions: [{ tool: 'web_search' }] },
-    }, 'callback-terminal-failure');
+    await speak(session);
+
+
     expect(extractSentMessagePayloads(bot)).toEqual([
-      expect.stringMatching(/搜|查|翻/u),
+      '这件事听起来确实让人难受。',
     ]);
 
     const terminalError = Object.assign(new Error('terminal tool missing'), {
@@ -1559,7 +1559,7 @@ describe('qq voice plugin', () => {
     expect(userMessage).not.toMatch(/tool|协议|错误码|103/iu);
     expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-terminal-failure' }),
-      '',
+      '这件事听起来确实让人难受。',
     );
   });
 
@@ -1871,11 +1871,11 @@ describe('qq voice plugin', () => {
     const { ready } = createHarness({ registerProgressCallbacks: false });
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
 
-    await expect(ready()).rejects.toThrow('reply progress requires chatluna.registerAgentEventProvider.');
+    await expect(ready()).rejects.toThrow('dialogue requires chatluna.registerAgentEventProvider.');
   });
 
-  it('sends progress from the exact active agent callback without polluting the final transport', async () => {
-    const { ready, getPrepare, getProgressCallbacksProvider, bot } = createHarness();
+  it('sends model-authored speech through the active delivery checkpoint', async () => {
+    const { ready, getPrepare, speak, bot } = createHarness();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
     await ready();
 
@@ -1891,26 +1891,16 @@ describe('qq voice plugin', () => {
     };
     await getPrepare()?.(session, context);
 
-    const callbacks = await getProgressCallbacksProvider()?.({
-      session,
-      conversation: { id: 'conv-progress' },
-      requestId: 'chatluna-request-1',
-    }) as { handleCustomEvent?: (...args: unknown[]) => Promise<void> } | undefined;
-    expect(callbacks).toBeDefined();
-
-    await callbacks?.handleCustomEvent?.('chatluna-agent-event', {
-      context: { kind: 'main', requestId: 'chatluna-request-1' },
-      event: { type: 'tool-call', actions: [{ tool: 'web_search' }] },
-    }, 'callback-run');
+    await speak(session);
 
     expect(session.send).not.toHaveBeenCalled();
     expect(extractSentMessagePayloads(bot)).toEqual([
-      expect.stringMatching(/搜|查|翻/u),
+      '这件事听起来确实让人难受。',
     ]);
   });
 
-  it('does not retry progress after QQ returns an ambiguous empty delivery receipt', async () => {
-    const { ready, getPrepare, getProgressCallbacksProvider, bot } = createHarness();
+  it('does not retry speech after an ambiguous delivery receipt', async () => {
+    const { ready, getPrepare, speak, bot } = createHarness();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
     await ready();
 
@@ -1929,21 +1919,7 @@ describe('qq voice plugin', () => {
     };
     await getPrepare()?.(session, context);
 
-    const callbacks = await getProgressCallbacksProvider()?.({
-      session,
-      conversation: { id: 'conv-progress-receipt' },
-      requestId: 'chatluna-request-progress-receipt',
-    }) as { handleCustomEvent?: (...args: unknown[]) => Promise<void> } | undefined;
-
-    await callbacks?.handleCustomEvent?.('chatluna-agent-event', {
-      context: { kind: 'main', requestId: 'chatluna-request-progress-receipt' },
-      event: { type: 'tool-call', actions: [{ tool: 'web_search' }] },
-    }, 'callback-run');
-    await callbacks?.handleCustomEvent?.('chatluna-agent-event', {
-      context: { kind: 'main', requestId: 'chatluna-request-progress-receipt' },
-      event: { type: 'tool-call', actions: [{ tool: 'file_read' }] },
-    }, 'callback-run');
-    await awaitAllCallbacks();
+    await expect(speak(session)).rejects.toThrow();
 
     expect(bot.sendMessage).toHaveBeenCalledTimes(1);
   });
@@ -1953,7 +1929,7 @@ describe('qq voice plugin', () => {
       ready,
       getPrepare,
       getExecutor,
-      getProgressCallbacksProvider,
+      speak,
       bot,
       chatluna,
     } = createHarness();
@@ -1973,26 +1949,18 @@ describe('qq voice plugin', () => {
       },
     };
     await getPrepare()?.(session, context);
-    const callbacks = await getProgressCallbacksProvider()?.({
-      session,
-      conversation: { id: 'conv-progress-invalid' },
-      requestId: 'chatluna-request-progress-invalid',
-    }) as { handleCustomEvent?: (...args: unknown[]) => Promise<void> } | undefined;
-    await callbacks?.handleCustomEvent?.('chatluna-agent-event', {
-      context: { kind: 'main', requestId: 'chatluna-request-progress-invalid' },
-      event: { type: 'tool-call', actions: [{ tool: 'web_search' }] },
-    }, 'callback-run');
+    await speak(session);
 
     await getExecutor()?.(session, context);
 
     expect(session.send).not.toHaveBeenCalled();
     expect(extractSentMessagePayloads(bot)).toEqual([
-      expect.stringMatching(/搜|查|翻/u),
+      '这件事听起来确实让人难受。',
       '刚才没整理好，麻烦你再问我一次。',
     ]);
     expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-progress-invalid' }),
-      '刚才没整理好，麻烦你再问我一次。',
+      '这件事听起来确实让人难受。\n刚才没整理好，麻烦你再问我一次。',
     );
   });
 
@@ -2002,7 +1970,7 @@ describe('qq voice plugin', () => {
       ready,
       getPrepare,
       getExecutor,
-      getProgressCallbacksProvider,
+      speak,
       bot,
       database,
     } = createHarness({
@@ -2027,22 +1995,14 @@ describe('qq voice plugin', () => {
       },
     };
     await getPrepare()?.(session, context);
-    const callbacks = await getProgressCallbacksProvider()?.({
-      session,
-      conversation: { id: 'conv-progress-crash' },
-      requestId: 'chatluna-request-progress-crash',
-    }) as { handleCustomEvent?: (...args: unknown[]) => Promise<void> } | undefined;
-    await callbacks?.handleCustomEvent?.('chatluna-agent-event', {
-      context: { kind: 'main', requestId: 'chatluna-request-progress-crash' },
-      event: { type: 'tool-call', actions: [{ tool: 'web_search' }] },
-    }, 'callback-run');
+    await speak(session);
 
     await expect(getExecutor()?.(session, context)).rejects.toThrow('history commit interrupted');
     expect(persistence.rows.size).toBe(1);
     const [checkpoint] = [...persistence.rows.values()];
     const confirmed = JSON.parse(checkpoint.confirmedUnitsJson) as Array<Record<string, unknown>>;
     expect(confirmed).toEqual([
-      expect.objectContaining({ persistToHistory: false }),
+      expect.objectContaining({ persistToHistory: true }),
       expect.objectContaining({
         historyText: '刚才没整理好，麻烦你再问我一次。',
         persistToHistory: true,
@@ -2056,7 +2016,7 @@ describe('qq voice plugin', () => {
       reconcileHistory,
     });
     expect(reconcileHistory).toHaveBeenCalledWith(expect.objectContaining({
-      confirmedVisibleText: '刚才没整理好，麻烦你再问我一次。',
+      confirmedVisibleText: '这件事听起来确实让人难受。\n刚才没整理好，麻烦你再问我一次。',
     }));
     expect(persistence.rows.size).toBe(0);
   });
@@ -2116,12 +2076,12 @@ describe('qq voice plugin', () => {
     expect(persistence.rows.size).toBe(0);
   });
 
-  it('closes visible progress when the model decides there is no final reply', async () => {
+  it('ends silently after a complete conversational utterance', async () => {
     const {
       ready,
       getPrepare,
       getExecutor,
-      getProgressCallbacksProvider,
+      speak,
       bot,
       chatluna,
     } = createHarness();
@@ -2143,26 +2103,17 @@ describe('qq voice plugin', () => {
       },
     };
     await getPrepare()?.(session, context);
-    const callbacks = await getProgressCallbacksProvider()?.({
-      session,
-      conversation: { id: 'conv-progress-no-reply' },
-      requestId: 'chatluna-request-progress-no-reply',
-    }) as { handleCustomEvent?: (...args: unknown[]) => Promise<void> } | undefined;
-    await callbacks?.handleCustomEvent?.('chatluna-agent-event', {
-      context: { kind: 'main', requestId: 'chatluna-request-progress-no-reply' },
-      event: { type: 'tool-call', actions: [{ tool: 'file_read' }] },
-    }, 'callback-run');
+    await speak(session);
 
     await getExecutor()?.(session, context);
 
     expect(session.send).not.toHaveBeenCalled();
     expect(extractSentMessagePayloads(bot)).toEqual([
-      expect.stringMatching(/看|读/u),
-      '我看完了，暂时没找到合适的答案。',
+      '这件事听起来确实让人难受。',
     ]);
     expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-progress-no-reply' }),
-      '我看完了，暂时没找到合适的答案。',
+      '这件事听起来确实让人难受。',
     );
   });
 
@@ -2248,8 +2199,8 @@ describe('qq voice plugin', () => {
 
     await getExecutor()?.(session, context);
 
-    expect(bot.sendMessage).toHaveBeenCalledTimes(2);
-    expect((bot.sendMessage.mock.calls as any[][])[1]?.[1]).toEqual(
+    expect(bot.sendMessage).toHaveBeenCalledTimes(1);
+    expect((bot.sendMessage.mock.calls as any[][])[0]?.[1]).toEqual(
       expect.objectContaining({
         type: 'img',
         attrs: expect.objectContaining({ src: assetRef }),
@@ -2498,26 +2449,13 @@ describe('qq voice plugin', () => {
       expect.objectContaining({
         qqbot_reply_mode: 'agent',
         qqbot_final_response_contract: expect.objectContaining({
-          protocol: 'native_chat_json_schema',
-          schema: expect.objectContaining({
-            title: 'StructuredReplyEnvelope',
-            properties: expect.objectContaining({
-              result: expect.objectContaining({ anyOf: expect.any(Array) }),
-            }),
-          }),
-          instruction: null,
+          protocol: 'chat_reply_v1',
+          schema: null,
+          instruction: expect.stringContaining('qqbot_submit_reply'),
+          terminalTool: 'qqbot_submit_reply',
         }),
       }),
     );
-    const groupAdditionalKwargs = context.options.inputMessage.additional_kwargs as Record<string, any>;
-    expect(groupAdditionalKwargs.qqbot_final_response_schema).toEqual(
-      expect.objectContaining({
-        title: 'StructuredReplyEnvelope',
-      }),
-    );
-    const groupContract = groupAdditionalKwargs.qqbot_final_response_contract;
-    const groupSchema = groupContract?.schema;
-    expect(extractSchemaMessageTitles(groupSchema)).toContain('MessageItem');
   });
 
   it('keeps terminal reply submission rules in the agent system envelope and final response contract', async () => {

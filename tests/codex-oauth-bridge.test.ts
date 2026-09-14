@@ -759,7 +759,7 @@ describe('codex oauth bridge helpers', () => {
     const result = await createService(dir).proxyModels();
 
     expect(result.status).toBe(502);
-    expect(JSON.parse(result.body)).toEqual({
+    expect(JSON.parse(await new Response(result.body).text())).toEqual({
       error: {
         message: 'Codex 模型列表请求失败：HTTP 502 / catalog_unavailable / catalog unavailable',
         type: 'upstream_error',
@@ -928,7 +928,7 @@ describe('codex oauth bridge helpers', () => {
     expect(result.status).toBe(200);
     expect(result.headers['content-type']).toContain('application/json');
     expect(result.body).not.toContain('event:');
-    expect(JSON.parse(result.body)).toMatchObject({
+    expect(JSON.parse(await new Response(result.body).text())).toMatchObject({
       id: 'resp_sse',
       status: 'completed',
       output: [
@@ -938,6 +938,32 @@ describe('codex oauth bridge helpers', () => {
         },
       ],
     });
+  });
+
+  it('forwards the first SSE chunk before completion and propagates cancellation', async () => {
+    const dir = createTempDir();
+    writeCodexAuth(dir, { auth_mode: 'chatgpt', tokens: {
+      access_token: fakeJwt({ exp: Math.floor(Date.now() / 1000) + 3600, client_id: 'codex-client' }),
+      refresh_token: 'refresh-token', account_id: 'acct-managed',
+    } });
+    let source!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({ start(controller) { source = controller; } });
+    let upstreamSignal: AbortSignal | undefined;
+    globalThis.fetch = vi.fn(async (_url, init) => {
+      upstreamSignal = init?.signal as AbortSignal;
+      return new Response(stream, { headers: { 'content-type': 'text/event-stream' } });
+    }) as typeof fetch;
+    const controller = new AbortController();
+    const result = await createService(dir).proxyResponses({ model: 'gpt-5.5', stream: true, input: [] }, controller.signal);
+    expect(result.body).toBeInstanceOf(ReadableStream);
+    const reader = (result.body as ReadableStream<Uint8Array>).getReader();
+    const delta = 'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"hello"}\n\n';
+    source.enqueue(new TextEncoder().encode(delta));
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe(delta);
+    controller.abort(new Error('client disconnected'));
+    expect(upstreamSignal?.aborted).toBe(true);
+    source.close();
+    reader.releaseLock();
   });
 
   it('reports interrupted Codex response bodies as retryable proxy transport failures', async () => {
@@ -974,7 +1000,7 @@ describe('codex oauth bridge helpers', () => {
       model: 'openai/gpt-5.5',
       input: [{ role: 'user', content: [{ type: 'input_text', text: 'hello' }] }],
     });
-    const error = JSON.parse(result.body).error;
+    const error = JSON.parse(await new Response(result.body).text()).error;
 
     expect(result.status).toBe(502);
     expect(error).toMatchObject({
@@ -1018,7 +1044,7 @@ describe('codex oauth bridge helpers', () => {
       input: [{ role: 'user', content: [{ type: 'input_text', text: 'hello' }] }],
     });
 
-    expect(JSON.parse(result.body)).toMatchObject({
+    expect(JSON.parse(await new Response(result.body).text())).toMatchObject({
       id: 'resp_partial',
       output: [
         {
@@ -1059,7 +1085,7 @@ describe('codex oauth bridge helpers', () => {
       input: [{ role: 'user', content: [{ type: 'input_text', text: 'search sakiko' }] }],
     });
 
-    expect(JSON.parse(result.body)).toMatchObject({
+    expect(JSON.parse(await new Response(result.body).text())).toMatchObject({
       id: 'resp_tool',
       output: [
         {

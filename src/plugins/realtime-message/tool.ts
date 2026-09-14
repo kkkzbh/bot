@@ -114,6 +114,7 @@ class RealtimeMessageHistoryTool extends StructuredTool {
 function createRealtimeMessageToolEntry(deps: RealtimeToolDeps): ChatLunaTool {
   return {
     name: REALTIME_MESSAGE_HISTORY_TOOL,
+    meta: { execution: { readOnly: true } },
     description:
       'Read pending realtime messages from the current group before they are injected into the main conversation history.',
     selector: () => true,

@@ -67,6 +67,7 @@ export function buildModelRequestOverrides(args: {
 export function buildModelReplyOutputContract(args: {
   canonicalModel: string;
   model: ModelDefinition;
+  execution?: 'dialogue' | 'structured';
   canVoice?: boolean;
   canMeme?: boolean;
   stickerIntentHints?: readonly string[];
@@ -74,7 +75,7 @@ export function buildModelReplyOutputContract(args: {
 }): MainChatReplyOutputContract {
   return createReplyOutputContract({
     requestMode: requireRequestMode(args.model),
-    protocol: requireReplyProtocol(args.model),
+    protocol: args.execution === 'dialogue' ? 'chat_reply_v1' : requireReplyProtocol(args.model),
     overrideRequestParams: buildModelRequestOverrides(args),
     canVoice: args.canVoice,
     canMeme: args.canMeme,

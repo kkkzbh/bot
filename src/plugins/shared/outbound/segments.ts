@@ -30,11 +30,7 @@ const ORDERED_LIST_PREFIX_PATTERN = /^(\s*)(\d+)[.)]\s+/;
 const XML_MENTION_TOKEN_PATTERN = /<at\b[\s\S]*?\/>/gi;
 const CQ_MENTION_TOKEN_PATTERN = /\[CQ:at,[^\]]+\]/gi;
 
-type AsyncTask<T> = () => Promise<T>;
-
-export interface KeyedStrandRunner {
-  run<T>(key: string, task: AsyncTask<T>): Promise<T>;
-}
+export { createKeyedStrandRunner, type KeyedStrandRunner } from './strand.js';
 
 export type OutboundMessageMode = 'split' | 'preserve';
 
@@ -176,34 +172,6 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     };
     signal.addEventListener('abort', abort, { once: true });
   });
-}
-
-export function createKeyedStrandRunner(): KeyedStrandRunner {
-  const tails = new Map<string, Promise<void>>();
-
-  return {
-    async run<T>(key: string, task: AsyncTask<T>): Promise<T> {
-      const tail = tails.get(key);
-      const previous = tail ? tail.catch(() => undefined) : Promise.resolve();
-      let releaseCurrent: () => void = () => {};
-      const current = new Promise<void>((resolve) => {
-        releaseCurrent = () => resolve();
-      });
-      const nextTail = previous.then(() => current);
-      tails.set(key, nextTail);
-
-      await previous;
-
-      try {
-        return await task();
-      } finally {
-        releaseCurrent();
-        if (tails.get(key) === nextTail) {
-          tails.delete(key);
-        }
-      }
-    },
-  };
 }
 
 function resolvePrefixedScope(idLike: string | undefined): string | null {

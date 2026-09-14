@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import type { Context, Logger } from 'koishi';
 import type {} from '@koishijs/plugin-server';
 import { CopilotOAuthBridgeService } from '../copilot-oauth/index.js';
@@ -109,11 +110,13 @@ export function registerInternalBridges(options: {
   });
   server.post('/api/internal/codex/v1/responses', async (koaCtx: any) => {
     if (!(await validateCodexBridgeAuth(koaCtx, options.codexBridge))) return;
-    const result = await options.codexBridge.proxyResponses(koaCtx.request.body);
-    logBridgeFailure(options.logger, 'codex', 'responses', result);
+    const controller = new AbortController();
+    koaCtx.res.once('close', () => controller.abort());
+    const result = await options.codexBridge.proxyResponses(koaCtx.request.body, controller.signal);
+    if (typeof result.body === 'string') logBridgeFailure(options.logger, 'codex', 'responses', { status: result.status, body: result.body });
     koaCtx.status = result.status;
     for (const [key, value] of Object.entries(result.headers)) koaCtx.set(key, value);
-    koaCtx.body = result.body;
+    koaCtx.body = typeof result.body === 'string' ? result.body : Readable.from(result.body);
   });
 
   server.options('/api/internal/qq-voice/v1/send', (koaCtx: any) => {

@@ -1,3 +1,4 @@
+import { dialogueEvents } from '../shared/dialogue-events.js';
 import type { Context, Logger } from 'koishi';
 import type {} from '@koishijs/plugin-server';
 import { z } from 'zod';
@@ -741,6 +742,13 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
       }
     });
   };
+
+  register('get', '/dialogue/events', async (koaCtx) => {
+    const after = Number(koaCtx.query?.after ?? 0);
+    if (!Number.isSafeInteger(after) || after < 0) throw new AdminHttpError(400, 'bad_request', '事件游标无效。');
+    const page = dialogueEvents.read(after);
+    return { ...page, entries: page.entries.map((event) => 'text' in event ? { ...event, text: options.logs.redact(event.text) } : event) };
+  });
 
   registerAgentAdminRoutes(register, options.services.agent, options.logger);
 

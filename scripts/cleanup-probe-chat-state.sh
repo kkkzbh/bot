@@ -338,5 +338,16 @@ ${chat_cleanup_sql}
 commit;
 SQL
 
+node - "$db_path" "$conversation_id" "$owned_room_conversation_id" <<'NODE'
+const fs = require('node:fs')
+const path = require('node:path')
+const { createHash } = require('node:crypto')
+const root = path.join(path.dirname(path.resolve(process.argv[2])), 'dialogue')
+for (const id of new Set(process.argv.slice(3).filter(Boolean))) {
+  const key = createHash('sha256').update(id).digest('hex')
+  fs.rmSync(path.join(root, key), { recursive: true, force: true })
+}
+NODE
+
 rm -f -- "$canonical_journal" "${canonical_journal}.tmp"
 echo "[info] cleaned owned probe state: token=${ownership_token} user=${fake_user_id} group=${group_id}" >&2

@@ -146,6 +146,12 @@ export type CodexAdminStatus = Pick<
   'authKind' | 'authStatus' | 'accountLabel' | 'authError' | 'tokenExpiresAt' | 'attempt'
 >;
 
+export interface CodexProxyResponse {
+  status: number;
+  headers: Record<string, string>;
+  body: string | ReadableStream<Uint8Array>;
+}
+
 export interface CodexBridgeStateProvider {
   getRuntimeConfig(): Promise<CodexBridgeRuntimeConfig>;
   getAdminStatus(options?: { probe?: boolean }): Promise<CodexAdminStatus>;
@@ -156,7 +162,7 @@ export interface CodexBridgeStateProvider {
   cancelLogin?: (attemptId: string) => Promise<CodexAdminStatus>;
   logout?: () => Promise<CodexAdminStatus>;
   proxyModels?: (options?: { forceRefresh?: boolean }) => Promise<{ status: number; headers: Record<string, string>; body: string }>;
-  proxyResponses?: (body: unknown) => Promise<{ status: number; headers: Record<string, string>; body: string }>;
+  proxyResponses?: (body: unknown, signal?: AbortSignal) => Promise<CodexProxyResponse>;
 }
 
 function trimOptionalText(value: unknown): string | null {
@@ -1086,8 +1092,9 @@ export class CodexOAuthBridgeService implements CodexBridgeStateProvider {
     }
   }
 
-  async proxyResponses(body: unknown): Promise<{ status: number; headers: Record<string, string>; body: string }> {
-    return this.proxyUpstreamResponses(normalizeCodexRequestBody(body), false);
+  async proxyResponses(body: unknown, signal?: AbortSignal): Promise<CodexProxyResponse> {
+    const stream = typeof body === 'object' && body !== null && (body as Record<string, unknown>).stream === true;
+    return this.proxyUpstreamResponses(normalizeCodexRequestBody(body), false, stream, signal);
   }
 
   async listModelOptions(options: { forceRefresh?: boolean } = {}): Promise<CodexModelOption[]> {
@@ -1372,13 +1379,16 @@ export class CodexOAuthBridgeService implements CodexBridgeStateProvider {
   private async proxyUpstreamResponses(
     body: unknown,
     retried: boolean,
-  ): Promise<{ status: number; headers: Record<string, string>; body: string }> {
+    stream: boolean,
+    signal?: AbortSignal,
+  ): Promise<CodexProxyResponse> {
     try {
       const auth = await this.resolveBackendAuthContext({ forceRefresh: retried });
       const release = await this.releaseMetadataProvider.requireLastKnown();
       const threadId = randomUUID();
       const turnId = randomUUID();
-      const upstreamBody = withCodexClientMetadata(body ?? {}, {
+      const payload = body as Record<string, unknown>;
+      const upstreamBody = withCodexClientMetadata({ ...payload, include: [...new Set([...(Array.isArray(payload?.include) ? payload.include : []), 'reasoning.encrypted_content'])] }, {
         installationId: this.installationId,
         sessionId: this.sessionId,
         threadId,
@@ -1392,10 +1402,16 @@ export class CodexOAuthBridgeService implements CodexBridgeStateProvider {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(upstreamBody),
+        signal,
       });
       const { response } = upstream;
       if (response.status === 401 && !retried) {
-        return this.proxyUpstreamResponses(body, true);
+        await response.body?.cancel();
+        return this.proxyUpstreamResponses(body, true, stream, signal);
+      }
+      if (stream && response.ok && response.headers.get('content-type')?.includes('text/event-stream')) {
+        if (!response.body) throw new CodexUpstreamTransportError('Codex Responses stream has no body.');
+        return { status: response.status, headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' }, body: response.body };
       }
       const text = await readCodexExternalText(upstream, 'Codex Responses 响应体读取');
       const contentType = response.headers.get('content-type') ?? 'application/json; charset=utf-8';

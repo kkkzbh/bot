@@ -1,0 +1,208 @@
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  AIMessage,
+  AIMessageChunk,
+  HumanMessage,
+  ToolMessage,
+} from '@langchain/core/messages';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  DialogueStore,
+  TokenLedger,
+} from '../src/plugins/reply/dialogue/store.js';
+import { DialogueContext } from '../src/plugins/reply/dialogue/context.js';
+import type { ChatLunaChatModel } from 'koishi-plugin-chatluna/llm-core/platform/model';
+
+const dirs: string[] = [];
+async function store() {
+  const dir = await mkdtemp(join(process.cwd(), '.tmp/dialogue-test-'));
+  dirs.push(dir);
+  return new DialogueStore(dir);
+}
+afterEach(async () => {
+  await Promise.all(
+    dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
+  );
+});
+
+describe('dialogue archive and current context', () => {
+  it('recognizes confirmed delivery after its active turn has been compacted away', async () => {
+    const db = await store();
+    await db.initialize('c', 'test', [], async () => 1);
+    await db.append('c', 't', 'input', new HumanMessage('hello'), 1);
+    await db.reconcile('c', 't', 'hi', async () => 1);
+    await db.update('c', (state) => {
+      state.items = [];
+      state.summary = 'Earlier greetings.';
+    });
+    expect(
+      await new DialogueStore(db.root).reconcile('c', 't', 'hi', async () => 1),
+    ).toBe(true);
+    expect((await db.read('c'))!.items).toEqual([]);
+    await expect(
+      db.reconcile('c', 't', 'different', async () => 1),
+    ).rejects.toThrow('cannot be rewritten');
+  });
+
+  it('persists raw execution while projecting only human inputs and confirmed replies into completed turns', async () => {
+    const db = await store();
+    await db.initialize('c', 'test', [], async () => 1);
+    await db.append('c', 't', 'input', new HumanMessage('hello'), 1);
+    await db.append(
+      'c',
+      't',
+      'model',
+      new AIMessage({
+        content: '',
+        tool_calls: [{ id: 'call', name: 'search', args: {} }],
+      }),
+      5,
+    );
+    await db.append(
+      'c',
+      't',
+      'tool',
+      new ToolMessage({ content: 'internal', tool_call_id: 'call' }),
+      3,
+    );
+    await db.append(
+      'c',
+      'next',
+      'new',
+      new HumanMessage('another question'),
+      1,
+    );
+    await db.reconcile(
+      'c',
+      't',
+      'confirmed speech\nfinal answer',
+      async () => 2,
+    );
+    const state = (await db.read('c'))!;
+    expect(db.messages(state).map((m) => m.content)).toEqual([
+      'hello',
+      'confirmed speech\nfinal answer',
+      'another question',
+    ]);
+    expect(state.items.map((item) => item.settled)).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    await db.reconcile(
+      'c',
+      't',
+      'confirmed speech\nfinal answer',
+      async () => 2,
+    );
+    expect((await db.read('c'))!.items).toHaveLength(3);
+    const [dir] = await readdir(db.root);
+    expect(await readdir(join(db.root, dir, 'archive'))).toHaveLength(5);
+    expect(await new DialogueStore(db.root).read('c')).toEqual(
+      await db.read('c'),
+    );
+  });
+  it('isolates large artifacts by conversation and exposes bounded pages', async () => {
+    const db = await store();
+    const ref = await db.artifact('c', 'x'.repeat(20000));
+    expect(JSON.parse(await db.readArtifact('c', ref, 0))).toEqual({
+      text: 'x'.repeat(8000),
+      nextOffset: 8000,
+    });
+    await expect(db.readArtifact('other', ref, 0)).rejects.toThrow();
+    await expect(db.readArtifact('c', '../secrets', 0)).rejects.toThrow(
+      'Invalid',
+    );
+  });
+  it('reuses token counts across metadata and identity changes without recounting unchanged content', async () => {
+    const tokenize = vi.fn(async (text: string) => text.length);
+    const ledger = new TokenLedger('v1', tokenize);
+    await ledger.message(
+      new HumanMessage({
+        content: 'hello',
+        id: 'a',
+        response_metadata: { trace: 'first' },
+      }),
+    );
+    await ledger.message(
+      new HumanMessage({
+        content: 'hello',
+        id: 'b',
+        response_metadata: { trace: 'second' },
+      }),
+    );
+    expect(tokenize).toHaveBeenCalledTimes(1);
+    await ledger.message(new HumanMessage('changed'));
+    expect(tokenize).toHaveBeenCalledTimes(2);
+    expect(
+      await ledger.message(
+        new HumanMessage({
+          content: [
+            {
+              type: 'image_url',
+              image_url: 'data:image/png;base64,' + 'x'.repeat(10000),
+            },
+          ],
+        }),
+      ),
+    ).toBeLessThan(3000);
+  });
+  it('commits a completed summary prefix while preserving concurrently appended input', async () => {
+    const db = await store();
+    const history = Array.from(
+      { length: 20 },
+      (_, i) => new HumanMessage(`message ${i}`),
+    );
+    await db.initialize('c', 'test', history, async () => 100);
+    let release!: () => void;
+    let entered!: () => void;
+    const started = new Promise<void>((r) => {
+      entered = r;
+    });
+    const wait = new Promise<void>((r) => {
+      release = r;
+    });
+    const model = {
+      getModelMaxContextSize: () => 128000,
+      async *streamPrepared() {
+        entered();
+        await wait;
+        yield { message: new AIMessageChunk('old topics') };
+      },
+    } as unknown as ChatLunaChatModel;
+    const context = new DialogueContext(db);
+    const job = context.compact(
+      'c',
+      model,
+      new TokenLedger('test', async () => 10),
+      1000,
+    );
+    await started;
+    await db.append('c', 'live', 'new', new HumanMessage('new input'), 1);
+    release();
+    await job;
+    const state = (await db.read('c'))!;
+    expect(state.summary).toBe('old topics');
+    expect(state.items.at(-1)?.id).toBe('new');
+    expect(state.items.filter((item) => item.settled)).toHaveLength(5);
+  });
+  it('does not compact an unfinished turn or silently discard context after provider failure', async () => {
+    const db = await store();
+    await db.initialize('c', 'test', [], async () => 1);
+    await db.append('c', 'live', 'input', new HumanMessage('unfinished'), 500);
+    const model = { streamPrepared: vi.fn() } as unknown as ChatLunaChatModel;
+    const before = await db.read('c');
+    await expect(
+      new DialogueContext(db).compact(
+        'c',
+        model,
+        new TokenLedger('test', async () => 1),
+        100,
+        'live',
+      ),
+    ).rejects.toThrow();
+    expect(await db.read('c')).toEqual(before);
+    expect(model.streamPrepared).not.toHaveBeenCalled();
+  });
+});

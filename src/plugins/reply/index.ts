@@ -43,7 +43,7 @@ export {
   CHATLUNA_AGENT_EVENT,
   type AgentEvent,
   type ChatCallbacksProviderLike,
-} from './progress/narrator.js';
+} from './dialogue/events.js';
 export {
   buildReplyPromptCompilerInput,
   buildReplyRuntimeContractFragments,
