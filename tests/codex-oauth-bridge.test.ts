@@ -840,7 +840,7 @@ describe('codex oauth bridge helpers', () => {
     ]);
   });
 
-  it('lifts ChatLuna system inputs into top-level Codex instructions before proxying responses', async () => {
+  it.each(['system', 'developer'])('preserves positional %s instructions and tool history in Codex requests', async (role) => {
     const dir = createTempDir();
     const accessToken = fakeJwt({ exp: Math.floor(Date.now() / 1000) + 3600, client_id: 'codex-client' });
     writeCodexAuth(dir, {
@@ -851,6 +851,11 @@ describe('codex oauth bridge helpers', () => {
         account_id: 'acct-managed',
       },
     });
+    const toolHistory = [
+      { type: 'reasoning', id: 'rs_1', encrypted_content: 'encrypted', summary: [] },
+      { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'lookup', arguments: '{}' },
+      { type: 'function_call_output', call_id: 'call_1', output: 'found' },
+    ];
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       expect(url).toBe('https://chatgpt.com/backend-api/codex/responses');
       const body = JSON.parse(String(init?.body)) as Record<string, any>;
@@ -859,7 +864,11 @@ describe('codex oauth bridge helpers', () => {
         { role: 'user', content: [{ type: 'input_text', text: 'hello' }] },
         { role: 'assistant', content: [{ type: 'output_text', text: 'hi' }] },
         { role: 'developer', content: 'current turn metadata' },
+        ...toolHistory,
       ]);
+      expect(body.reasoning).toEqual({ effort: 'low' });
+      expect(body.prompt_cache_key).toBe('conversation-stable');
+      expect(body.include).toContain('reasoning.encrypted_content');
       expect(body.store).toBe(false);
       expect(body.stream).toBe(true);
       return new Response('{"ok":true}', {
@@ -872,12 +881,15 @@ describe('codex oauth bridge helpers', () => {
     const result = await createService(dir).proxyResponses({
       model: 'openai/gpt-5.5',
       instructions: 'preexisting instructions',
+      reasoning: { effort: 'low' },
+      prompt_cache_key: 'conversation-stable',
       input: [
         { role: 'system', content: 'persona instructions' },
         { role: 'developer', content: [{ type: 'input_text', text: 'runtime contract' }] },
         { role: 'user', content: [{ type: 'input_text', text: 'hello' }] },
         { role: 'assistant', content: [{ type: 'output_text', text: 'hi' }] },
-        { role: 'developer', content: 'current turn metadata' },
+        { role, content: 'current turn metadata' },
+        ...toolHistory,
       ],
     });
 
@@ -886,6 +898,23 @@ describe('codex oauth bridge helpers', () => {
       body: '{"ok":true}',
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])('preserves HTTP detail errors for streaming=%s consumers', async (stream) => {
+    const dir = createTempDir();
+    writeCodexAuth(dir, {
+      auth_mode: 'chatgpt',
+      tokens: { access_token: fakeJwt({ exp: Math.floor(Date.now() / 1000) + 3600 }), refresh_token: 'refresh', account_id: 'acct' },
+    });
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ detail: 'System messages are not allowed' }), {
+      status: 400, headers: { 'content-type': 'application/json' },
+    })) as typeof fetch;
+    const result = await createService(dir).proxyResponses({ model: 'gpt-5.6-luna', input: [] }, stream);
+    expect(result.status).toBe(400);
+    expect(JSON.parse(result.body as string)).toEqual({
+      detail: 'System messages are not allowed',
+      error: { message: 'System messages are not allowed' },
+    });
   });
 
   it('converts Codex SSE response streams into Responses JSON for ChatLuna', async () => {

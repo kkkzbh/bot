@@ -526,6 +526,7 @@ function liftCodexInstructionsFromInput(input: unknown): { input: unknown; instr
   let leading = true;
   for (const item of input) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      leading = false;
       retained.push(item);
       continue;
     }
@@ -537,13 +538,31 @@ function liftCodexInstructionsFromInput(input: unknown): { input: unknown; instr
       continue;
     }
     leading = false;
-    retained.push(item);
+    // Codex accepts developer instructions in the conversation, but rejects
+    // system messages. Keep turn-local instructions at their original position
+    // so changing them does not invalidate the stable instruction/history prefix.
+    retained.push(role === 'system' ? { ...record, role: 'developer' } : item);
   }
 
   return {
     input: retained,
     instructions: trimOptionalText(instructionParts.join('\n\n')),
   };
+}
+
+function normalizeCodexHttpErrorBody(body: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    return body;
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return body;
+  const payload = parsed as Record<string, unknown>;
+  if (typeof payload.detail !== 'string' || !payload.detail.trim()) return body;
+  const error = payload.error && typeof payload.error === 'object' && !Array.isArray(payload.error)
+    ? payload.error as Record<string, unknown> : {};
+  return JSON.stringify({ ...payload, error: { ...error, message: trimOptionalText(error.message) || payload.detail } });
 }
 
 function normalizeCodexRequestBody(body: unknown): unknown {
@@ -1465,7 +1484,7 @@ export class CodexOAuthBridgeService implements CodexBridgeStateProvider {
       return {
         status: response.status,
         headers: { 'content-type': contentType },
-        body: text,
+        body: response.ok ? text : normalizeCodexHttpErrorBody(text),
       };
     } catch (error) {
       const releaseError = error instanceof CodexReleaseMetadataError;
