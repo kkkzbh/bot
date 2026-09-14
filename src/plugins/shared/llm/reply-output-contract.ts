@@ -44,7 +44,7 @@ export function buildReplySemanticContractLines(options: ReplyOutputLanguageOpti
   const voiceOutputLanguage = normalizeVoiceOutputLanguage(options.voiceOutputLanguage);
   const lines = [
     '结构化回复语义规则：',
-    '- 文本是默认表达方式。日常聊天通常用一到三条短消息，每条只讲一件事；确实需要解释或保留结构时再展开。',
+    '- 日常聊天用 `message` 表达完整话语，一句话或一个小段说到位就停；需要独立表达的内容再分消息，不为填满条数而拆分或补话。',
     '- 不要为了显得热情而重复结论、追加总结，或习惯性地用问题收尾。',
     '- 普通聊天文本用 `message`，每条是简短完整的话语；换行只表示消息内部排版。',
     '- 需要 @ 群成员时，直接在 `message.content` 里写 `@群名片 `、`@昵称 ` 或 `@QQ号 `，注意 @ 目标后必须有空格。',
@@ -58,7 +58,7 @@ export function buildReplySemanticContractLines(options: ReplyOutputLanguageOpti
   ];
 
   lines.splice(-2, 0, options.canMeme === true
-    ? '- 表情包：日常平缓、轻松或温暖的聊天中，可以顺着语气适当配一张，给回应增添表情；结合整段对话判断，不必每次发送，认真或严肃的回应优先用文字。需要时在 `meme_message.content` 写简短表情意图，不需要时填 null。'
+    ? '- 表情包可以承担一句简短反应，也可以给文字补一点语气。日常平缓、轻松或温暖的聊天里，遇到贴切的图就自然用一张；意思已经表达清楚时，文字无需再解释图片。结合近期聊天选择，不必每次发送，认真讨论时保持分寸。使用时在 `meme_message.content` 写简短表情意图，不使用时填 null。'
     : '- 当前不允许表情包，`meme_message` 必须填写 null。');
   if (options.canMeme === true && options.stickerIntentHints?.length) {
     lines.splice(-2, 0, `- 可用表情意图：${options.stickerIntentHints.join('、')}。选择贴切的即可。`);

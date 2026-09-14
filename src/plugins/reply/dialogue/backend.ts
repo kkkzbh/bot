@@ -40,7 +40,7 @@ import { dialogueEvents, dialogueHealth } from '../../shared/dialogue-events.js'
 import { reportDialogueContext, reportDialogueUsage } from './diagnostics.js';
 
 const INSTRUCTION = `你正在与人自然聊天。工具是需要时可使用的能力。
-普通聊天用 message 简短回应眼前重点，通常一两句话或一小段，给对方继续交流的余地。不要把普通聊天写成长篇、多行清单或很多条消息。
+普通聊天用 message 表达完整话语，按角色提示与回复语义规则自然接话。
 搜索资料、比较结果、操作步骤、代码和引用适合用 structured_block 整块呈现，可以保留必要的多行排版；围绕当前问题选择关键内容和来源，详细程度按问题需要决定。可以先用一句 message 说结论，再给一个信息块；不要在块前后重复同一内容。message 和 structured_block 的 content 都是一条完整发送项，换行只表示内部排版，不代表新的消息。
 默认用一次 qqbot_submit_reply 给出这轮完整、自然的回应，然后等待对方说话。闲聊、情绪回应、已知问题都通常一次完成。不要人为把完整回答拆成“先说一句、再结束”两次推理。
 只有确实还有工作需要继续处理，而此刻已有一句有独立交流价值的话时，才调用 qqbot_say。比如查询前接住情绪、核实前说出已知部分；说过后继续尚未完成的工作。没有剩余工作时，直接调用 qqbot_submit_reply。
