@@ -223,13 +223,23 @@ wait_until "rootless Agent Workspace image is available" agent_workspace_image_a
 wait_until "koishi http endpoint is reachable" \
   node_http_probe "http://127.0.0.1:${KOISHI_PORT}/" "koishi http"
 dialogue_runtime_ready() {
-  node - "http://127.0.0.1:${KOISHI_PORT}/api/admin/v1/dialogue/health" <<'NODE'
-fetch(process.argv[2], { headers: { host: new URL(process.env.QQBOT_ADMIN_SSH_ORIGIN).host }, signal: AbortSignal.timeout(3000) }).then(async response => {
-  const value = await response.json();
-  if (value.state === 'ready') process.exit(0);
-  if (value.state === 'failed') { console.error('Dialogue startup failed; inspect service logs.'); process.exit(2); }
-  process.exit(1);
-}).catch(() => process.exit(1));
+  node <<'NODE'
+const http = require('node:http');
+const host = new URL(process.env.QQBOT_ADMIN_SSH_ORIGIN).host;
+const request = http.get({ hostname: '127.0.0.1', port: 5140, path: '/api/admin/v1/dialogue/health', headers: { host } }, response => {
+  let body = '';
+  response.on('data', chunk => { body += chunk; });
+  response.on('end', () => {
+    try {
+      const value = JSON.parse(body);
+      if (response.statusCode === 200 && value.state === 'ready') process.exit(0);
+      if (value.state === 'failed') { console.error('Dialogue startup failed; inspect service logs.'); process.exit(2); }
+      process.exit(1);
+    } catch { process.exit(1); }
+  });
+});
+request.setTimeout(3000, () => request.destroy(new Error('timeout')));
+request.on('error', () => process.exit(1));
 NODE
 }
 wait_until "dialogue runtime is ready" dialogue_runtime_ready
