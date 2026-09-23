@@ -1,47 +1,25 @@
-import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
-import { resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { expect, it, vi } from 'vitest';
+import '../src/plugins/shared/chatluna-init.js';
+import { registerChatAdmission } from '../src/plugins/shared/chat-admission.js';
+const require = createRequire(process.cwd() + '/package.json');
+const { ChainMiddlewareRunStatus } = require('koishi-plugin-chatluna/chains');
 
-const CHATLUNA_CORE_ROOT = resolve(process.cwd(), '../chatluna/packages/core');
-
-describe('chatluna allow_reply resolver source and type export', () => {
-  it('routes external allow checks through the chatluna service instead of a sibling event hook', () => {
-    const content = readFileSync(`${CHATLUNA_CORE_ROOT}/src/middlewares/chat/allow_reply.ts`, 'utf8');
-
-    expect(content).toContain('resolveAllowReply');
-    expect(content).not.toContain('chatluna/before-allow-reply');
-    expect(content).toContain('chatluna/before-check-sender');
-  });
-
-  it('keeps native at-mention checks in ChatLuna allow_reply', () => {
-    const content = readFileSync(`${CHATLUNA_CORE_ROOT}/src/middlewares/chat/allow_reply.ts`, 'utf8');
-
-    expect(content).toContain('session.stripped.atSelf');
-    expect(content).toContain("element.type === 'at'");
-    expect(content).toContain("element.attrs?.['id'] === botId");
-  });
-
-  it('declares the allow-reply resolver contract in the chat service source', () => {
-    const content = readFileSync(`${CHATLUNA_CORE_ROOT}/src/services/chat.ts`, 'utf8');
-
-    expect(content).toContain('registerAllowReplyResolver');
-    expect(content).toContain('resolveAllowReply');
-  });
-
-  it('re-exports service type augmentations from the package root', () => {
-    const content = readFileSync(`${CHATLUNA_CORE_ROOT}/lib/index.d.ts`, 'utf8');
-
-    expect(content).toContain("import './services/types';");
-  });
-
-  it('build script discovers linked chatluna packages from qqbot package metadata', () => {
-    const content = readFileSync(resolve(process.cwd(), 'scripts/ensure-chatluna-build.sh'), 'utf8');
-
-    expect(content).toContain("linked_prefix = 'link:../chatluna/packages/'");
-    expect(content).toContain('workspace_packages');
-    expect(content).toContain('visit(dep_dir)');
-    expect(content).toContain('package_dir.name');
-    expect(content).toContain('for target in "${BUILD_TARGETS[@]}"');
-    expect(content).toContain('chatluna_yarn_fast_build "$CHATLUNA_ROOT_DIR" "$target"');
-  });
+it('admits product triggers through native invocation after checking sender permissions', async () => {
+  let callback: any;
+  const chain = { middleware: vi.fn((_name, handler) => { callback = handler; return { before: vi.fn() }; }) };
+  const listeners = new Map<string, () => void>();
+  const ctx = { get: () => ({ chatChain: chain, currentConfig: { blackList: 0 } }), bots: {}, serial: vi.fn(), on: (event: string, handler: () => void) => listeners.set(event, handler) };
+  registerChatAdmission(ctx as never, 'natural-chat', async () => true);
+  listeners.get('ready')!();
+  listeners.get('chatluna/chat-chain-added')!();
+  expect(chain.middleware).toHaveBeenCalledTimes(1);
+  const session = { uid: 'onebot:user', resolve: async (value: unknown) => value };
+  const context: any = {};
+  expect(await callback(session, context)).toBe(ChainMiddlewareRunStatus.CONTINUE);
+  expect(context.options.invocation).toMatchObject({ delivery: 'capture', source: { kind: 'natural-chat' } });
+  ctx.serial.mockResolvedValueOnce(true);
+  const blocked: any = {};
+  expect(await callback(session, blocked)).toBe(ChainMiddlewareRunStatus.STOP);
+  expect(blocked.options).toBeUndefined();
 });

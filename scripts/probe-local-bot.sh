@@ -626,9 +626,10 @@ async function main() {
             throw new Error('canonical model-config main.chat binding is not dedicated')
           }
           const mainModel = mainBinding.canonicalModel.trim()
+          const { canonicalModelName } = process.mainModule.require(process.cwd() + '/dist/plugins/model-config/resolver.js')
           const canonicalModels = new Set(
             (Array.isArray(modelSnapshot.models) ? modelSnapshot.models : []).map(
-              (model) => 'qqbot-' + model.connectionId + '/' + model.id
+              (model) => canonicalModelName({ id: model.connectionId }, model)
             )
           )
           if (!canonicalModels.has(mainModel)) {
@@ -701,7 +702,7 @@ async function main() {
           const resolvedModelSource = shouldUseIsolatedRoom || !configuredRoomModel ? 'main.chat' : 'room'
           const resolvedModelProfile =
             (Array.isArray(modelSnapshot.models) ? modelSnapshot.models : []).find(
-              (model) => 'qqbot-' + model.connectionId + '/' + model.id === resolvedProbeRoomModel
+              (model) => canonicalModelName({ id: model.connectionId }, model) === resolvedProbeRoomModel
             ) || null
           if (!resolvedModelProfile) {
             throw new Error('probe model is missing from canonical model-config: ' + resolvedProbeRoomModel)

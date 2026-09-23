@@ -182,7 +182,7 @@ describe('probe-local-bot.sh', () => {
     expect(content).toContain('this.app.modelConfig');
     expect(content).toContain('getRedactedRuntimeSnapshot');
     expect(content).toContain("binding.workload === 'main.chat'");
-    expect(content).toContain("'qqbot-' + model.connectionId + '/' + model.id");
+    expect(content).toContain('canonicalModelName({ id: model.connectionId }, model)');
     expect(content).toContain('modelSource: resolvedModelSource');
     expect(content).toContain('transportModel: resolvedModelProfile.transportModel');
     expect(content).toContain('turnCapturesByMessageId');

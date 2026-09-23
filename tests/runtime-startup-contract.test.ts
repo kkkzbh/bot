@@ -1,3 +1,4 @@
+import ts from 'typescript';
 import {
   chmodSync,
   copyFileSync,
@@ -114,7 +115,11 @@ describe('runtime startup contract', () => {
     );
 
     mkdirSync(join(distDir, 'plugins/shared/presets'), { recursive: true });
-    symlinkSync(resolve(process.cwd(), 'dist/plugins/shared/presets/schema.js'), join(distDir, 'plugins/shared/presets/schema.js'));
+    const schemaSource = readFileSync(resolve('src/plugins/shared/presets/schema.ts'), 'utf8');
+    writeFileSync(join(distDir, 'plugins/shared/presets/schema.js'), ts.transpileModule(schemaSource, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText);
+    symlinkSync(resolve('node_modules'), join(dir, 'node_modules'));
     mkdirSync(join(distDir, 'plugins/admin-api'), { recursive: true });
     mkdirSync(join(distDir, 'plugins/reply'), { recursive: true });
     writeFileSync(join(distDir, 'plugins/admin-api/index.js'), 'export {}\n', 'utf8');
