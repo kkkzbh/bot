@@ -34,7 +34,8 @@ export async function apply(ctx: Context, config: Config) {
     if (defaultId) chatluna.currentConfig.defaultPreset = defaultId;
   });
   await service.init(chatluna.currentConfig.defaultPreset);
-  ctx.provide('qqbotPresets', service);
+  ctx.provide('qqbotPresets');
+  ctx.set('qqbotPresets', service);
 }
 
 declare module 'koishi' { interface Context { qqbotPresets: PresetService } }
