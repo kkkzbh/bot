@@ -61,7 +61,7 @@ describe('copilot oauth bridge helpers', () => {
         overrideFilePath: '/opt/qqbot/shared/.env.runtime',
         editTarget: '/opt/qqbot/shared/.env.runtime',
       }),
-    ).toBe('/opt/qqbot/shared');
+    ).toBe('/opt/qqbot/shared/model-auth');
   });
 
   it('normalizes copilot model ids from legacy prefixes', () => {

@@ -128,7 +128,7 @@ describe('codex oauth bridge helpers', () => {
         overrideFilePath: '/opt/qqbot/shared/.env.runtime',
         editTarget: '/opt/qqbot/shared/.env.runtime',
       }),
-    ).toBe('/opt/qqbot/shared');
+    ).toBe('/opt/qqbot/shared/model-auth');
 
     vi.stubEnv('KOISHI_PORT', '6151');
     expect(buildCodexBridgeBaseUrl(process.env)).toBe('http://127.0.0.1:6151/api/internal/codex/v1');

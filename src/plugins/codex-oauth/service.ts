@@ -183,7 +183,7 @@ function buildJsonError(message: string, type = 'invalid_request_error', code?: 
 
 export function resolveCodexStateDir(rootDir: string, envFiles: ResolvedEnvFiles): string {
   if (envFiles.mode === 'layered') {
-    return dirname(envFiles.editTarget);
+    return join(dirname(envFiles.editTarget), 'model-auth');
   }
   return join(rootDir, '.runtime');
 }

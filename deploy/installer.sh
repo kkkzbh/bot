@@ -98,6 +98,11 @@ restore_early_environment() {
   deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-runtime" "${ENV_RUNTIME}" || restore_failed=1
   deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-pmhq" "${SHARED_DIR}/.env.pmhq" || restore_failed=1
   deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-open-terminal" "${SHARED_DIR}/.env.open-terminal" || restore_failed=1
+  deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-auth" "${SHARED_DIR}/model-auth" || restore_failed=1
+  local auth_name
+  for auth_name in codex-chatgpt.oauth.json codex-release-metadata.json github-copilot.oauth.json github-copilot.session.json codex-oauth.bridge-secret github-copilot.bridge-secret; do
+    deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "auth-${auth_name}" "${SHARED_DIR}/${auth_name}" || restore_failed=1
+  done
   [[ "${restore_failed}" == "0" ]]
 }
 
@@ -323,6 +328,18 @@ adopt_runtime_data_ownership() {
 }
 
 prepare_model_auth_runtime_ownership() {
+  local auth_dir="${SHARED_DIR}/model-auth"
+  install -d -o qqbot -g qqbot -m 700 "${auth_dir}"
+  local auth_name
+  for auth_name in codex-chatgpt.oauth.json codex-release-metadata.json github-copilot.oauth.json github-copilot.session.json codex-oauth.bridge-secret github-copilot.bridge-secret; do
+    if [[ -e "${SHARED_DIR}/${auth_name}" ]]; then
+      if [[ -L "${SHARED_DIR}/${auth_name}" || ! -f "${SHARED_DIR}/${auth_name}" || -e "${auth_dir}/${auth_name}" ]]; then
+        echo "[installer] ambiguous model auth migration: ${auth_name}" >&2
+        return 1
+      fi
+      mv "${SHARED_DIR}/${auth_name}" "${auth_dir}/${auth_name}"
+    fi
+  done
   local state_name
   local state_path
   local secret_name
@@ -332,7 +349,7 @@ prepare_model_auth_runtime_ownership() {
     codex-release-metadata.json \
     github-copilot.oauth.json \
     github-copilot.session.json; do
-    state_path="${SHARED_DIR}/${state_name}"
+    state_path="${auth_dir}/${state_name}"
     if [[ -L "${state_path}" ]]; then
       echo "[installer] model auth runtime state must not be a symbolic link: ${state_path}" >&2
       return 1
@@ -348,7 +365,7 @@ prepare_model_auth_runtime_ownership() {
     chmod 600 "${state_path}"
   done
 
-  find "${SHARED_DIR}" -maxdepth 1 -type f \( \
+  find "${auth_dir}" -maxdepth 1 -type f \( \
     -name 'codex-chatgpt.oauth.json.tmp.*' -o \
     -name 'codex-release-metadata.json.tmp.*' -o \
     -name 'github-copilot.oauth.json.tmp.*' -o \
@@ -358,7 +375,7 @@ prepare_model_auth_runtime_ownership() {
   for secret_name in \
     codex-oauth.bridge-secret \
     github-copilot.bridge-secret; do
-    secret_path="${SHARED_DIR}/${secret_name}"
+    secret_path="${auth_dir}/${secret_name}"
     if [[ -L "${secret_path}" ]]; then
       echo "[installer] model auth bridge secret must not be a symbolic link: ${secret_path}" >&2
       return 1
@@ -582,6 +599,10 @@ deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-server" "${
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-runtime" "${ENV_RUNTIME}"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-pmhq" "${SHARED_DIR}/.env.pmhq"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-open-terminal" "${SHARED_DIR}/.env.open-terminal"
+deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-auth" "${SHARED_DIR}/model-auth"
+for auth_name in codex-chatgpt.oauth.json codex-release-metadata.json github-copilot.oauth.json github-copilot.session.json codex-oauth.bridge-secret github-copilot.bridge-secret; do
+  deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "auth-${auth_name}" "${SHARED_DIR}/${auth_name}"
+done
 TRANSACTION_BACKUP_CREATED=1
 
 ensure_server_env_defaults() {

@@ -274,7 +274,7 @@ async function writeJsonFile(filePath: string, value: unknown): Promise<void> {
 
 export function resolveCopilotStateDir(rootDir: string, envFiles: ResolvedEnvFiles): string {
   if (envFiles.mode === 'layered') {
-    return dirname(envFiles.editTarget);
+    return join(dirname(envFiles.editTarget), 'model-auth');
   }
   return join(rootDir, '.runtime');
 }
