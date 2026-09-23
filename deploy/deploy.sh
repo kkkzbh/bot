@@ -10,13 +10,13 @@ CHATLUNA_SOURCE_DIR="${CHATLUNA_SOURCE_DIR:-${ROOT_DIR}/../chatluna}"
 LLBOT_VERSION="${LLBOT_VERSION:-7.12.15}"
 LLBOT_RELEASE_URL="https://github.com/LLOneBot/LuckyLilliaBot/releases/download/v${LLBOT_VERSION}/LLBot.zip"
 
-TMP_PARENT="${ROOT_DIR}/.tmp/deploy"
+TMP_PARENT="${ROOT_DIR}/.runtime/tmp/deploy"
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 RUN_DIR="${TMP_PARENT}/${RUN_ID}"
 ARTIFACT_DIR="${RUN_DIR}/artifacts"
 STAGING_DIR="${RUN_DIR}/stage"
 HEAD_SOURCE_DIR="${RUN_DIR}/head/qqbot"
-CACHE_DIR="${QQBOT_DEPLOY_CACHE_DIR:-${ROOT_DIR}/.tmp/deploy-cache}"
+CACHE_DIR="${QQBOT_DEPLOY_CACHE_DIR:-${ROOT_DIR}/.runtime/tmp/deploy-cache}"
 BUNDLE_PATH="${ARTIFACT_DIR}/qqbot.tar.gz"
 MANIFEST_PATH="${TMP_PARENT}/${RUN_ID}/build-manifest.json"
 BUNDLE_ENTRIES="${TMP_PARENT}/${RUN_ID}/bundle.entries"
@@ -146,7 +146,7 @@ ensure_server_env() {
   fi
   if [[ ! -f "${LOCAL_ENV_SERVER}" ]]; then
     echo "[deploy] missing local server env for first deploy: ${LOCAL_ENV_SERVER}" >&2
-    echo "[deploy] create ${LOCAL_ENV_SERVER} from .env.server.example, then rerun deploy" >&2
+    echo "[deploy] create ${LOCAL_ENV_SERVER} from config/.env.server.example, then rerun deploy" >&2
     exit 2
   fi
   echo "[deploy] install first server env: ${HOST}:${REMOTE_ENV_SERVER}"
@@ -211,7 +211,7 @@ node ./deploy/write-build-manifest.mjs \
 tar \
   --exclude='./node_modules' \
   --exclude='./dist' \
-  --exclude='./.tmp' \
+  --exclude='./.runtime' \
   -cf - -C "${HEAD_SOURCE_DIR}" . \
   | tar -xf - -C "${STAGING_DIR}/qqbot"
 

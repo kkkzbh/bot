@@ -20,8 +20,8 @@
     "smoke:chat": "bash ./scripts/smoke-chat-replies.sh",
     "stickers:sync": "node ./scripts/stickers-sync.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:watch": "vitest"
+    "test": "vitest run --config config/vitest.config.ts",
+    "test:watch": "vitest --config config/vitest.config.ts"
   },
   "engines": {
     "node": ">=22"

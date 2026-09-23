@@ -44,8 +44,8 @@ const final = {
   },
 };
 async function harness(responses: AIMessageChunk[], sendFile?: (arg: any, file: { url: string; name: string }) => Promise<boolean>) {
-  await mkdir(join(process.cwd(), '.tmp'), { recursive: true });
-  const dir = await mkdtemp(join(process.cwd(), '.tmp/dialogue-run-'));
+  await mkdir(join(process.cwd(), '.runtime/tmp'), { recursive: true });
+  const dir = await mkdtemp(join(process.cwd(), '.runtime/tmp/dialogue-run-'));
   dirs.push(dir);
   const requests: Array<{ messages: any[]; options: any }> = [];
   const model = {

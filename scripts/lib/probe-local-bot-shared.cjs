@@ -4,7 +4,7 @@ const TEMP_PROBE_USER_PREFIX = '890000'
 const DEFAULT_PROBE_GROUP_ID = `${TEMP_PROBE_GROUP_PREFIX}000000001`
 const DEFAULT_PROBE_GROUP_NAME = 'codex-probe-group'
 const DEFAULT_PROBE_GROUP_CARD = 'codex-probe'
-const PROBE_LOCK_FILE = '.tmp/probe-runtime/group-probe.lock'
+const PROBE_LOCK_FILE = '.runtime/tmp/probe-runtime/group-probe.lock'
 
 function isOwnedTemporaryProbeGroupId(value) {
   return new RegExp(`^${TEMP_PROBE_GROUP_PREFIX}\\d{9}$`).test(String(value ?? ''))

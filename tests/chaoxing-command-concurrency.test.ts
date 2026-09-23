@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('koishi', () => {
@@ -15,7 +15,8 @@ import { ChaoxingTaskStore } from '../src/plugins/chaoxing/store.js';
 
 describe('chaoxing command availability', () => {
   it('replies to menu, progress and stop while the same account session is occupied', async () => {
-    const dir = mkdtempSync(resolve('.tmp/chaoxing-command-'));
+    mkdirSync(resolve('.runtime/tmp'), { recursive: true });
+    const dir = mkdtempSync(resolve('.runtime/tmp/chaoxing-command-'));
     let middleware: (session: any, next: () => Promise<void>) => Promise<void>;
     let release!: () => void;
     let started!: () => void;

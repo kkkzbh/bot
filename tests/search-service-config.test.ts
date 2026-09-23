@@ -28,7 +28,7 @@ describe('chatluna search service wiring', () => {
   });
 
   it('ships only current search-service env keys in example files', () => {
-    const files = ['.env.example', '.env.server.example'];
+    const files = ['config/.env.example', 'config/.env.server.example'];
 
     for (const file of files) {
       const content = readFileSync(resolve(process.cwd(), file), 'utf8');
@@ -60,7 +60,7 @@ describe('chatluna search service wiring', () => {
 
   it('uses the shared live-search probe and validates progress locally', () => {
     const manifest = JSON.parse(
-      readFileSync(resolve(process.cwd(), 'scripts/chat-reply-probe-cases.json'), 'utf8'),
+      readFileSync(resolve(process.cwd(), 'scripts/lib/chat-reply-probe-cases.json'), 'utf8'),
     ) as {
       cases: Array<{
         id: string;

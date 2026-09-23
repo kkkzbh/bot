@@ -17,8 +17,8 @@ import type { ChatLunaChatModel } from 'koishi-plugin-chatluna/llm-core/platform
 
 const dirs: string[] = [];
 async function store() {
-  await mkdir(join(process.cwd(), '.tmp'), { recursive: true });
-  const dir = await mkdtemp(join(process.cwd(), '.tmp/dialogue-test-'));
+  await mkdir(join(process.cwd(), '.runtime/tmp'), { recursive: true });
+  const dir = await mkdtemp(join(process.cwd(), '.runtime/tmp/dialogue-test-'));
   dirs.push(dir);
   return new DialogueStore(dir);
 }

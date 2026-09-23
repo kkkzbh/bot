@@ -68,5 +68,5 @@ if [[ "${KEEP_INSPECTOR:-0}" == "1" ]]; then
 fi
 
 QQBOT_DIRECT_OPENED_INSPECTOR="$opened_inspector" \
-PROBE_MANIFEST_FILE="$ROOT_DIR/scripts/chat-reply-probe-cases.json" \
-node "$ROOT_DIR/scripts/probe-direct-model.mjs"
+PROBE_MANIFEST_FILE="$ROOT_DIR/scripts/lib/chat-reply-probe-cases.json" \
+node "$ROOT_DIR/scripts/lib/probe-direct-model.mjs"

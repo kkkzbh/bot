@@ -1,5 +1,9 @@
 # Reply history reconciliation
 
+This contract covers the shared ChatLuna history writer used by native features and automation, and its delivery reconciliation tests. The QQ main dialogue owns its active context and visible-message projection separately; see [dialogue core](dialogue-core.md).
+
+Implementation: `src/plugins/shared/chatluna-history.ts`; regression coverage: `tests/reply-history-sqlite.test.ts` and the ChatLuna history tests.
+
 ## Ownership and ordering
 
 ChatLuna serializes model execution with its conversation lock. QQ delivery

@@ -16,11 +16,12 @@ Runtime helper Tools such as `skill` and `agentcli` do not appear as standalone 
 | Plugin | Ownership | Agent state |
 | --- | --- | --- |
 | Workspace | Files, Shell, attachment replay, realtime conversation context, computer backends | Configurable |
-| Automation | Trigger and automation task operations | Configurable; runtime API will converge to one action-based Tool |
+| Automation | Trigger and automation task operations | Configurable; `trigger` and `automation_*` operations |
 | Interaction | In-run question and confirmation | Locked off for the QQBot execution model |
 | HBU Course Guidance | HBU course query operations | Locked off; command-owned |
-| Codeforces | Temporary migration inventory | Locked off until removed by the command migration |
 | Web | Unified `web_run` capability | Configurable |
+
+The catalog is defined in `src/plugins/shared/tool-policy-catalog.ts`. Codeforces is exposed through [QQ commands](codeforces.md).
 
 Sub-agents are outside the current product surface and remain disabled.
 

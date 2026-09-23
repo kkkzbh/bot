@@ -54,7 +54,7 @@ if [[ ! -f "$journal_path" ]]; then
   exit 2
 fi
 
-ownership_dir="${QQBOT_PROBE_OWNERSHIP_DIR:-${ROOT_DIR}/.tmp/probe-ownership}"
+ownership_dir="${QQBOT_PROBE_OWNERSHIP_DIR:-${ROOT_DIR}/.runtime/tmp/probe-ownership}"
 canonical_ownership_dir="$(realpath -m "$ownership_dir")"
 canonical_journal="$(realpath -m "$journal_path")"
 if [[ "$(dirname "$canonical_journal")" != "$canonical_ownership_dir" ]]; then

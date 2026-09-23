@@ -298,7 +298,7 @@ function registerFonts(): void {
   const candidates = [
     { path: '/usr/share/fonts/windows/msyh.ttc', family: UI_FONT },
     { path: '/usr/share/fonts/windows/ARLRDBD.TTF', family: DISPLAY_FONT },
-    { path: path.resolve(process.cwd(), 'zpix.ttf'), family: 'Zpix' },
+    { path: path.resolve(process.cwd(), 'data/fonts/zpix.ttf'), family: 'Zpix' },
   ];
 
   for (const candidate of candidates) {

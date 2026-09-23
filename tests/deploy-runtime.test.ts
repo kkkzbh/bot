@@ -554,27 +554,27 @@ describe('server runtime artifact rendering', () => {
   });
 
   it('owns independent context and role catalog paths in shipped templates', () => {
-    for (const file of ['.env.example', '.env.server.example']) {
+    for (const file of ['config/.env.example', 'config/.env.server.example']) {
       const content = readFileSync(join(process.cwd(), file), 'utf8');
       expect(content).not.toMatch(/^CHATLUNA_DEFAULT_PRESET=/mu);
       expect(content).not.toMatch(/^CHATLUNA_PRESET_DIRS=/mu);
     }
-    expect(readFileSync(join(process.cwd(), '.env.server.example'), 'utf8')).toContain(
+    expect(readFileSync(join(process.cwd(), 'config/.env.server.example'), 'utf8')).toContain(
       'CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR=/opt/qqbot/app/qqbot/data/chathub/context-presets',
     );
-    expect(readFileSync(join(process.cwd(), '.env.server.example'), 'utf8')).toContain(
+    expect(readFileSync(join(process.cwd(), 'config/.env.server.example'), 'utf8')).toContain(
       'CHATLUNA_RUNTIME_CONTEXT_PRESET_DIR=/opt/qqbot/data/chathub/context-presets',
     );
-    expect(readFileSync(join(process.cwd(), '.env.server.example'), 'utf8')).toContain(
+    expect(readFileSync(join(process.cwd(), 'config/.env.server.example'), 'utf8')).toContain(
       'CHATLUNA_BUNDLED_ROLE_PRESET_DIR=/opt/qqbot/app/qqbot/data/chathub/role-presets',
     );
-    expect(readFileSync(join(process.cwd(), '.env.server.example'), 'utf8')).toContain(
+    expect(readFileSync(join(process.cwd(), 'config/.env.server.example'), 'utf8')).toContain(
       'CHATLUNA_RUNTIME_ROLE_PRESET_DIR=/opt/qqbot/data/chathub/role-presets',
     );
-    expect(readFileSync(join(process.cwd(), '.env.server.example'), 'utf8')).toContain(
+    expect(readFileSync(join(process.cwd(), 'config/.env.server.example'), 'utf8')).toContain(
       'CHATLUNA_ARCHIVE_DIR=/opt/qqbot/data/chatluna/archive',
     );
-    expect(readFileSync(join(process.cwd(), '.env.server.example'), 'utf8')).toContain(
+    expect(readFileSync(join(process.cwd(), 'config/.env.server.example'), 'utf8')).toContain(
       'CHATLUNA_SEARCH_SERVICE_ARTIFACT_DIR=/opt/qqbot/data/chatluna/web-artifacts',
     );
 

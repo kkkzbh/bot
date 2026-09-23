@@ -1557,7 +1557,7 @@ describe('task automation tools and execution', () => {
         goal: '请发一个表情包庆祝任务完成',
       })],
     }, {}, {
-      stickerDir: './.tmp/test-missing-sticker-catalog',
+      stickerDir: './.runtime/tmp/test-missing-sticker-catalog',
     });
     harness.ctx.chatluna.chat.mockResolvedValueOnce({
       content: nativeStructuredReplyContent({

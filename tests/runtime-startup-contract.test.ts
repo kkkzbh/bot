@@ -103,7 +103,7 @@ describe('runtime startup contract', () => {
     const viteConfig = readRepoFile('apps/admin-web/vite.config.ts');
 
     expect(buildScript).toContain('mktemp -d "${TMP_ROOT}/runtime-build-XXXXXX"');
-    expect(buildScript).toContain('pnpm exec tsc -p tsconfig.build.json --outDir "$STAGE_DIST"');
+    expect(buildScript).toContain('pnpm exec tsc -p config/tsconfig.build.json --outDir "$STAGE_DIST"');
     expect(buildScript).toContain('QQBOT_ADMIN_OUT_DIR="$STAGE_ADMIN_DIR" pnpm admin:build');
     expect(buildScript).toContain('node ./scripts/verify-runtime-artifacts.mjs --config koishi.yml --dist "$STAGE_DIST"');
     expect(buildScript).toContain('mv "$STAGE_DIST" "$NEXT_DIST"');

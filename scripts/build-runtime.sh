@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TMP_ROOT="${ROOT_DIR}/.tmp"
+TMP_ROOT="${ROOT_DIR}/.runtime/tmp"
 DIST_DIR="${ROOT_DIR}/dist"
 
 mkdir -p "$TMP_ROOT"
@@ -29,7 +29,7 @@ trap cleanup EXIT
 cd "$ROOT_DIR"
 
 ./scripts/ensure-chatluna-build.sh
-pnpm exec tsc -p tsconfig.build.json --outDir "$STAGE_DIST"
+pnpm exec tsc -p config/tsconfig.build.json --outDir "$STAGE_DIST"
 QQBOT_ADMIN_OUT_DIR="$STAGE_ADMIN_DIR" pnpm admin:build
 mkdir -p "$STAGE_DIST/plugins/genshin/assets"
 cp -R "$ROOT_DIR/src/plugins/genshin/assets/." "$STAGE_DIST/plugins/genshin/assets/"

@@ -5,7 +5,6 @@ node_modules
 .venv-voice-tts
 .runtime/
 .playwright-cli/
-.tmp/
 .tmp-llbot-*.png
 .pnpm-store
 coverage
@@ -16,7 +15,7 @@ dist
 koishi-runtime.log
 *.log
 CLAUDE.md
-zpix.ttf
+/data/fonts/zpix.ttf
 __pycache__/
 *.pyc
 data/llonebot
@@ -30,7 +29,6 @@ data/chathub/stickers/images/embarrassed.gif
 data/chathub/stickers/images/piano.gif
 data/voice/tts-local/
 data/koishi.db
-downloads/
 test.png
 data/chathub/presets/*.yml
 !data/chathub/presets/catgirl.yml

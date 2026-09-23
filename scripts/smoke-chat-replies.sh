@@ -33,7 +33,7 @@ fi
 
 ROOT_DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROBE_SCRIPT="$ROOT_DIR/scripts/probe-local-bot.sh"
-MANIFEST_FILE="$ROOT_DIR/scripts/chat-reply-probe-cases.json"
+MANIFEST_FILE="$ROOT_DIR/scripts/lib/chat-reply-probe-cases.json"
 PROBE_JSON_FILE=""
 cd "$ROOT_DIR"
 

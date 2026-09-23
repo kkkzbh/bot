@@ -64,30 +64,8 @@ describe('qq voice config wiring', () => {
     expect(plugins['chatluna-agent:computer-agent']).toEqual({});
   });
 
-  it('keeps the local compose health contract for pmhq and voice-asr', () => {
-    const content = readFileSync(resolve(process.cwd(), 'compose.yaml'), 'utf8');
-
-    expect(content).toContain('"${PMHQ_BIND_HOST:-127.0.0.1}:${PMHQ_PORT:-13000}:13000"');
-    expect(content).toContain('restart: "no"');
-    expect(content).not.toContain('network_mode: "pasta:');
-    expect(content).toContain('voice-asr:');
-    expect(content).toContain('"127.0.0.1:${VOICE_ASR_PORT:-5161}:8080"');
-    expect(content).toContain('ENABLE_HEADLESS: "${ENABLE_HEADLESS:-false}"');
-    expect(content).toContain('VOICE_ASR_PORT: "8080"');
-    expect(content).toContain('VOICE_ASR_MAX_SECONDS: "${QQ_VOICE_INPUT_MAX_SECONDS:-60}"');
-    expect(content).not.toContain('ENABLE_HEADLESS: ${ENABLE_HEADLESS:-false}');
-    expect(content).not.toContain('VOICE_ASR_PORT: 8080');
-    expect(content).toContain('./data/voice/asr:/data/voice/asr:Z');
-    expect(content).not.toContain('\n  llbot:\n');
-    expect(content).not.toContain('qqbot-stack_app_network');
-    expect(content).not.toContain('pmhq_host:');
-    expect(content).not.toContain('LLBOT_IMAGE');
-    expect(content).not.toContain('LLBOT_TAG');
-    expect(content).not.toContain('command: ["/startup.sh"]');
-  });
-
-  it('documents local host-llbot env vars in .env.example', () => {
-    const content = readFileSync(resolve(process.cwd(), '.env.example'), 'utf8');
+  it('documents local host-llbot env vars in config/.env.example', () => {
+    const content = readFileSync(resolve(process.cwd(), 'config/.env.example'), 'utf8');
 
     expect(content).toContain('QQ_VOICE_ASR_BASE_URL=http://127.0.0.1:5161');
     expect(content).toContain('QQ_VOICE_TTS_BASE_URL=http://127.0.0.1:5162');
@@ -110,7 +88,7 @@ describe('qq voice config wiring', () => {
   });
 
   it('ships a server env template with host llbot defaults', () => {
-    const content = readFileSync(resolve(process.cwd(), '.env.server.example'), 'utf8');
+    const content = readFileSync(resolve(process.cwd(), 'config/.env.server.example'), 'utf8');
 
     expect(content).toContain('QQ_VOICE_INPUT_ENABLED=false');
     expect(content).toContain('QQ_VOICE_OUTPUT_ENABLED=false');

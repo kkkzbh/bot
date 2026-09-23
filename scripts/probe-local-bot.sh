@@ -138,13 +138,13 @@ temp_user_prefix="$(
 probe_lock_relative="$(
   node -e "const shared=require('./scripts/lib/probe-local-bot-shared.cjs'); process.stdout.write(shared.PROBE_LOCK_FILE)"
 )"
-if [[ "$probe_lock_relative" != .tmp/probe-runtime/* ]]; then
+if [[ "$probe_lock_relative" != .runtime/tmp/probe-runtime/* ]]; then
   echo "[error] Probe lock must live in the controlled workspace runtime directory." >&2
   exit 2
 fi
 probe_lock_file="$repo_root/$probe_lock_relative"
 probe_lock_parent="$(dirname "$probe_lock_file")"
-if [[ -L "$repo_root/.tmp" || -L "$probe_lock_parent" ]]; then
+if [[ -L "$repo_root/.runtime" || -L "$repo_root/.runtime/tmp" || -L "$probe_lock_parent" ]]; then
   echo "[error] Probe runtime directory must not be a symbolic link." >&2
   exit 2
 fi
@@ -202,7 +202,7 @@ cleanup_probe_lock() {
 }
 trap cleanup_probe_lock EXIT
 
-probe_ownership_dir="$repo_root/.tmp/probe-ownership"
+probe_ownership_dir="$repo_root/.runtime/tmp/probe-ownership"
 mkdir -p "$probe_ownership_dir"
 
 for stale_journal in "$probe_ownership_dir"/*.json; do

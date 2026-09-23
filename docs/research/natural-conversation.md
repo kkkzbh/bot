@@ -101,7 +101,7 @@
 
 长对话风险可参考研究：https://arxiv.org/html/2512.12775v2 。论文研究长期交互中的人格与指令遵循变化，其结论不能直接证明本项目的故障原因。
 
-原始检索文件：`.tmp/humanlike-parallel.json`、`.tmp/xhs-human.json`、`.tmp/xhs-note-5.json`、`.tmp/xhs-retry.json`、`.tmp/xhs-note-2.json`。这些文件保留检索与读取结果，部分来源仅为候选，未用于结论。
+原始检索文件：`.runtime/tmp/humanlike-parallel.json`、`.runtime/tmp/xhs-human.json`、`.runtime/tmp/xhs-note-5.json`、`.runtime/tmp/xhs-retry.json`、`.runtime/tmp/xhs-note-2.json`。这些文件保留检索与读取结果，部分来源仅为候选，未用于结论。
 
 ## 实现验证
 

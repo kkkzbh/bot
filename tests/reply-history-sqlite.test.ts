@@ -16,8 +16,8 @@ import { createChatLunaHistoryWriter } from '../src/plugins/shared/chatluna-hist
 const require = createRequire(join(process.cwd(), 'package.json'));
 
 it('recovers an old delivery through SQLite while preserving successor fields and replay identity', async () => {
-  await mkdir(join(process.cwd(), '.tmp'), { recursive: true });
-  const directory = await mkdtemp(join(process.cwd(), '.tmp/reply-history-sqlite-'));
+  await mkdir(join(process.cwd(), '.runtime/tmp'), { recursive: true });
+  const directory = await mkdtemp(join(process.cwd(), '.runtime/tmp/reply-history-sqlite-'));
   const path = join(directory, 'history.db');
   const { Context: KoishiContext } = require('koishi') as { Context: new () => Context };
   const driver = (require('@koishijs/plugin-database-sqlite') as { default: typeof SQLiteDriver }).default;

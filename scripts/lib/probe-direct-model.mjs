@@ -4,8 +4,8 @@ import { resolve } from 'node:path'
 
 const require = createRequire(import.meta.url)
 const WebSocket = require('ws')
-const { loadProbeManifest, selectProbeCases } = require('./lib/chat-reply-probe-corpus.cjs')
-const { INTERNAL_METADATA_TOKENS } = require('./lib/probe-visible-output.cjs')
+const { loadProbeManifest, selectProbeCases } = require('./chat-reply-probe-corpus.cjs')
+const { INTERNAL_METADATA_TOKENS } = require('./probe-visible-output.cjs')
 
 function positiveInteger(name, rawValue, maximum) {
   const value = Number(rawValue)
@@ -33,7 +33,7 @@ function getJson(url) {
   })
 }
 
-const manifestPath = resolve(process.env.PROBE_MANIFEST_FILE || 'scripts/chat-reply-probe-cases.json')
+const manifestPath = resolve(process.env.PROBE_MANIFEST_FILE || 'scripts/lib/chat-reply-probe-cases.json')
 const manifest = loadProbeManifest(manifestPath)
 const cases = selectProbeCases(manifest, process.env.PROBE_CASE_IDS)
 const repetitions = positiveInteger('PROBE_REPETITIONS', process.env.PROBE_REPETITIONS || '1', 50)

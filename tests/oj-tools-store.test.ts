@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import type { Context } from 'koishi';
@@ -11,7 +11,8 @@ const { Context: KoishiContext } = require('koishi') as { Context: new () => Con
 const driver = (require('@koishijs/plugin-database-sqlite') as { default: typeof SQLiteDriver }).default;
 
 it('persists query snapshots across SQLite restarts and ranks latest distinct users with ties and pagination', async () => {
-  const directory = await mkdtemp(join(process.cwd(), '.tmp/cf-store-'));
+  await mkdir(join(process.cwd(), '.runtime/tmp'), { recursive: true });
+  const directory = await mkdtemp(join(process.cwd(), '.runtime/tmp/cf-store-'));
   let ctx = new KoishiContext();
   const start = async () => {
     ctx.plugin(driver, { path: join(directory, 'queries.db') });
