@@ -22,7 +22,9 @@ export async function reconcileNativeHistory(ctx: Context, room: Record<string, 
     const reply = [...turn].reverse().find(m => m.additional_kwargs.qqbot_delivery_request === requestId);
     if (!reply) return { requestBoundaryFound: true };
     const meta = reply.response_metadata.chatluna as { recordId: string };
-    reply.content = text || '[本轮没有确认送达的回复。]';
+    const deliveredContent = text || '[本轮没有确认送达的回复。]';
+    if (reply.content === deliveredContent) return { requestBoundaryFound: true };
+    reply.content = deliveredContent;
     const bytes = gzipSync(JSON.stringify(reply.content));
     await ctx.database.set('chatluna_message', { id: meta.recordId }, {
       content: Uint8Array.from(bytes).buffer,
