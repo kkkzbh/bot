@@ -89,6 +89,7 @@ export function buildChatReplyV1OutputContractLines(options: ReplyOutputLanguage
     '最终回复提交规则：',
     `- 需要语音、表情包、图片、分条发送或保持沉默时，调用 \`${QQBOT_SUBMIT_REPLY_TOOL_NAME}\` 提交最终回复。`,
     '- 普通文字回复可以直接输出正文，由系统发送。不要手写内部协议。',
+    '- 上述 result、messages、voice_message、meme_message 等字段仅用于工具调用参数，不能作为聊天正文输出。',
     '- `result.decision=reply` 时，用 `result.messages` 按发送顺序提交文字、结构块和工具产生的图片。',
     '- 普通聊天用 `message`；需要保留列表、代码或引用结构时用 `structured_block`。',
     '- `result.decision=no_reply` 时，`messages`、`voice_message`、`meme_message` 都填写 null。',

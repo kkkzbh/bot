@@ -776,6 +776,20 @@ async function main() {
             writeOwnershipJournal({ phase: 'installed' })
           }
 
+          const { ChainMiddlewareRunStatus } = process.mainModule.require('koishi-plugin-chatluna/chains')
+          const probeRoute = this.app.plugin({
+            name: 'owned-group-probe-route',
+            apply: (scope) => {
+              this.app.chatluna.chatChain.middleware('owned_probe_' + ownershipToken, async (session, context) => {
+                if (String(session.channelId) === fakeChannelId && String(session.userId) === String(fakeUserId)) {
+                  context.options.presetLane = isolatedRoom.preset
+                  context.options.conversation = { conversationId: isolatedRoom.conversationId }
+                }
+                return ChainMiddlewareRunStatus.CONTINUE
+              }, scope).after('allow_reply').after('read_chat_message').before('resolve_conversation')
+            },
+          })
+
           const originalSendMessage = bot.sendMessage
           let ReplyOrchestratorService = null
           let ReplyRuntime = null
@@ -809,6 +823,9 @@ async function main() {
                 String(session.channelId ?? '') === fakeChannelId
               )
               try {
+                if (ownsCapture && turnInput.conversationId !== isolatedRoom.conversationId) {
+                  throw new Error('probe escaped its owned conversation')
+                }
                 const result = await originalOrchestratorHandle.call(this, turnInput, session, context)
                 if (ownsCapture) {
                   turnCapture.orchestrations.push({
@@ -1028,6 +1045,7 @@ async function main() {
                   : null,
               modelConfigRevision: modelSnapshot.revision,
               isolated: shouldUseIsolatedRoom,
+              conversationId: isolatedRoom ? isolatedRoom.conversationId : null,
               roomId: isolatedRoom ? isolatedRoom.roomId : null,
               roomName: isolatedRoom ? isolatedRoom.roomName : null,
               effectivePreset,
@@ -1072,6 +1090,7 @@ async function main() {
               completedProbeResult = result
             }
           } finally {
+            await probeRoute.dispose()
             activeTurnCapture = null
             if (originalOrchestratorHandle) {
               ReplyOrchestratorService.prototype.handle = originalOrchestratorHandle

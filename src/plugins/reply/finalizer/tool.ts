@@ -109,10 +109,10 @@ export class ReplyFinalizerTool extends StructuredTool {
 
   description = [
     'Submit the final user-visible QQ reply after all required research and actions are complete.',
-    'Every main Agent reply must end by calling this tool exactly once.',
+    'Use this tool for voice, stickers, images, separate messages, or choosing no reply. Ordinary text replies may be written directly.',
     'Use result.messages for ordered text, structured blocks, and tool-produced images.',
     'Set voice_message or meme_message only when the current turn contract permits it.',
-    'Do not emit final prose outside this tool.',
+    'Submit these fields as tool arguments. Never print the argument JSON as the user-visible answer.',
   ].join(' ');
 
   schema = FINAL_REPLY_SCHEMA;
