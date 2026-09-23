@@ -101,7 +101,7 @@ restore_early_environment() {
   deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-auth" "${SHARED_DIR}/model-auth" || restore_failed=1
   local auth_name
   for auth_name in codex-chatgpt.oauth.json codex-release-metadata.json github-copilot.oauth.json github-copilot.session.json codex-oauth.bridge-secret github-copilot.bridge-secret; do
-    deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "auth-${auth_name}" "${SHARED_DIR}/${auth_name}" || restore_failed=1
+    deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "auth-${auth_name//./-}" "${SHARED_DIR}/${auth_name}" || restore_failed=1
   done
   [[ "${restore_failed}" == "0" ]]
 }
@@ -439,7 +439,7 @@ chmod 700 \
   "${DATA_DIR}/chatluna/web-artifacts"
 chown qqbot:qqbot "${DATA_DIR}" "${DATA_DIR}/qqbot-home"
 chown root:qqbot "${SHARED_DIR}"
-chmod 750 "${SHARED_DIR}"
+chmod 1770 "${SHARED_DIR}"
 exec 9>"${SHARED_DIR}/deployment-installer.lock"
 chmod 600 "${SHARED_DIR}/deployment-installer.lock"
 if ! flock -n 9; then
@@ -601,7 +601,7 @@ deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-pmhq" "${SH
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-open-terminal" "${SHARED_DIR}/.env.open-terminal"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-auth" "${SHARED_DIR}/model-auth"
 for auth_name in codex-chatgpt.oauth.json codex-release-metadata.json github-copilot.oauth.json github-copilot.session.json codex-oauth.bridge-secret github-copilot.bridge-secret; do
-  deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "auth-${auth_name}" "${SHARED_DIR}/${auth_name}"
+  deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "auth-${auth_name//./-}" "${SHARED_DIR}/${auth_name}"
 done
 TRANSACTION_BACKUP_CREATED=1
 
