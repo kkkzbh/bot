@@ -135,6 +135,7 @@ export async function prepareNativeInput(ctx: Context, session: Session, id: str
   await service.conversationRuntime.withConversationLock(id, async () => {
     const conversation = await service.conversation.getConversation(id);
     const chat = await service.conversationRuntime.ensureChatInterface(conversation);
+    await chat.getChatLunaLLMChainWrapper();
     const model = (await service.createChatModel(conversation.model)).value;
     if (!model) throw new Error('Conversation model is unavailable.');
     await ctx.realtimeWindow!.consume({

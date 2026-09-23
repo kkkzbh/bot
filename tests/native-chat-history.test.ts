@@ -31,8 +31,9 @@ it('uses native chat persistence for five turns and exposes only confirmed final
     const history = new KoishiChatMessageHistory(ctx, 'native', 100, service);
     await history.loadConversation();
     chat._chatHistory = history;
-    service.conversationRuntime.ensureChatInterface = async () => chat;
+    service.conversationRuntime.ensureChatInterface = async () => { throw new Error('Recovery must not initialize a model or agent chain.'); };
     registerNativeChat(ctx, { say: async () => true, file: async () => true, observe: () => {} });
+    await expect(reconcileNativeHistory(ctx, { conversationId: 'native', requestId: 'absent' }, 'unused')).resolves.toEqual({ requestBoundaryFound: false });
     const boundaries = vi.fn();
     const session = { platform: 'onebot', state: { qqReplyTransport: { handleRequestBoundaryPersisted: boundaries } } };
     for (let i = 0; i < 5; i++) {

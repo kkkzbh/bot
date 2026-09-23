@@ -1,3 +1,5 @@
+import '../shared/chatluna-init.js';
+const { KoishiChatMessageHistory } = require('koishi-plugin-chatluna/llm-core/memory/message') as typeof import('koishi-plugin-chatluna/llm-core/memory/message');
 import { gzipSync } from 'node:zlib';
 import type { Context } from 'koishi';
 import type { ChatLunaService } from 'koishi-plugin-chatluna/services/chat';
@@ -10,8 +12,9 @@ export async function reconcileNativeHistory(ctx: Context, room: Record<string, 
   return service.conversationRuntime.withConversationLock(id, async () => {
     const [conversation] = await ctx.database.get('chatluna_conversation', { id });
     if (!conversation) return { requestBoundaryFound: false };
-    const chat = await service.conversationRuntime.ensureChatInterface(conversation);
-    const messages = await chat.chatHistory.getMessages();
+    const history = new KoishiChatMessageHistory(ctx, id, 10000, service);
+    await history.loadConversation();
+    const messages = await history.getMessages();
     const start = messages.findIndex(m => m.additional_kwargs.qqbot_request_id === requestId);
     if (start < 0) return { requestBoundaryFound: false };
     const end = messages.findIndex((m, i) => i > start && Boolean(m.additional_kwargs.qqbot_request_id));
@@ -23,6 +26,9 @@ export async function reconcileNativeHistory(ctx: Context, room: Record<string, 
     const bytes = gzipSync(JSON.stringify(reply.content));
     await ctx.database.set('chatluna_message', { id: meta.recordId }, {
       content: Uint8Array.from(bytes).buffer,
+    });
+    await ctx.database.set('chatluna_conversation', { id }, {
+      updatedAt: new Date(Math.max(Date.now(), new Date(conversation.updatedAt).getTime() + 1)),
     });
     return { requestBoundaryFound: true };
   });
