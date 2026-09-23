@@ -97,6 +97,7 @@ restore_early_environment() {
   deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-server" "${ENV_SERVER}" || restore_failed=1
   deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-runtime" "${ENV_RUNTIME}" || restore_failed=1
   deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-pmhq" "${SHARED_DIR}/.env.pmhq" || restore_failed=1
+  deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-open-terminal" "${SHARED_DIR}/.env.open-terminal" || restore_failed=1
   [[ "${restore_failed}" == "0" ]]
 }
 
@@ -148,6 +149,7 @@ restore_offline_transaction() {
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "natural-trigger-config" "${DATA_DIR}/natural-trigger.json" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-kek" "${SHARED_DIR}/model-config.kek" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-pmhq-container" "${QUADLET_DIR}/qqbot-pmhq.container" || restore_failed=1
+      deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-open-terminal" "${QUADLET_DIR}/qqbot-open-terminal.container" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-llbot" "${SYSTEMD_DIR}/qqbot-llbot.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-control" "${SYSTEMD_DIR}/qqbot-control.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-koishi" "${SYSTEMD_DIR}/qqbot-koishi.service" || restore_failed=1
@@ -309,31 +311,6 @@ ensure_qqbot_account() {
 }
 ensure_qqbot_account
 
-run_qqbot_podman() {
-  (
-    cd "${DATA_DIR}/qqbot-home"
-    runuser -u qqbot -- env \
-      HOME="${DATA_DIR}/qqbot-home" \
-      XDG_RUNTIME_DIR=/run/qqbot \
-      podman --cgroup-manager=cgroupfs "$@"
-  )
-}
-
-remove_agent_workspace_containers() {
-  install -d -o qqbot -g qqbot -m 700 /run/qqbot
-  local listed
-  listed="$(run_qqbot_podman ps -aq --filter label=io.qqbot.agent-workspace=true)"
-  if [[ -n "${listed}" ]]; then
-    local containers=()
-    mapfile -t containers <<< "${listed}"
-    run_qqbot_podman rm -f -- "${containers[@]}"
-  fi
-  if [[ -n "$(run_qqbot_podman ps -aq --filter label=io.qqbot.agent-workspace=true)" ]]; then
-    echo "[installer] Agent workspace containers remain after shutdown" >&2
-    return 1
-  fi
-}
-
 adopt_runtime_data_ownership() {
   chown qqbot:qqbot "${DATA_DIR}" "${DATA_DIR}/qqbot-home"
   local runtime_path
@@ -434,7 +411,6 @@ mkdir -p \
   "${DATA_DIR}/chathub/context-presets" \
   "${DATA_DIR}/chathub/role-presets" \
   "${DATA_DIR}/chathub/stickers" \
-  "${DATA_DIR}/cache/yarn" \
   "${DATA_DIR}/cache/pnpm-store" \
   "${DATA_DIR}/qqbot-home" \
   "${SHARED_DIR}" \
@@ -605,6 +581,7 @@ sync -f "${TRANSACTION_BACKUP_DIR}"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-server" "${ENV_SERVER}"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-runtime" "${ENV_RUNTIME}"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-pmhq" "${SHARED_DIR}/.env.pmhq"
+deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-open-terminal" "${SHARED_DIR}/.env.open-terminal"
 TRANSACTION_BACKUP_CREATED=1
 
 ensure_server_env_defaults() {
@@ -673,10 +650,7 @@ require_bundle_catalog "qqbot/data/chathub/role-presets"
 require_bundle_entry "qqbot/deploy/deployment-transaction.sh"
 require_bundle_entry "qqbot/deploy/render-systemd.mjs"
 require_bundle_entry "qqbot/deploy/install-service-control.sh"
-require_bundle_entry "qqbot/scripts/stop-agent-workspace-containers.sh"
 require_bundle_entry "qqbot/scripts/wait-pmhq-login-network.sh"
-require_bundle_entry "qqbot/docker/agent-workspace/Dockerfile"
-require_bundle_entry "chatluna/packages/core/package.json"
 
 clear_managed_dir() {
   local target="$1"
@@ -693,7 +667,6 @@ mkdir -p "${WORK_DIR}"
 tar -xzf "${BUNDLE_PATH}" -C "${WORK_DIR}"
 
 STAGE_QQBOT="${WORK_DIR}/qqbot"
-STAGE_CHATLUNA="${WORK_DIR}/chatluna"
 if [[ ! -d "${STAGE_QQBOT}/dist" ]]; then
   echo "[installer] missing built dist in staging" >&2
   exit 2
@@ -770,7 +743,6 @@ write_runtime_env() {
   printf '%s\n' "QQBOT_MODEL_CONFIG_PATH=${DATA_DIR}/model-config.json" >> "${tmp}"
   printf '%s\n' "QQBOT_MODEL_CONFIG_KEK_PATH=${SHARED_DIR}/model-config.kek" >> "${tmp}"
   printf '%s\n' "QQBOT_NATURAL_TRIGGER_CONFIG_PATH=${DATA_DIR}/natural-trigger.json" >> "${tmp}"
-  printf '%s\n' "CHATLUNA_AGENT_DATA_DIR=${AGENT_DATA_ROOT}" >> "${tmp}"
   printf '%s\n' "PMHQ_QQ_CONFIG_DIR=${DATA_DIR}/pmhq/QQ" >> "${tmp}"
   printf '%s\n' "QQBOT_QQ_CONFIG_MOUNT_SOURCE=${DATA_DIR}/pmhq/QQ" >> "${tmp}"
   printf '%s\n' "PMHQ_BIND_HOST=127.0.0.1" >> "${tmp}"
@@ -891,10 +863,6 @@ if [[ -z "$(find "${DATA_DIR}/chathub/stickers" -mindepth 1 -maxdepth 1 -print -
   cp -a "${STAGE_QQBOT}/data/chathub/stickers/." "${DATA_DIR}/chathub/stickers/"
 fi
 
-source "${STAGE_QQBOT}/scripts/lib/chatluna-package-manager.sh"
-YARN_CACHE_FOLDER="${DATA_DIR}/cache/yarn" chatluna_yarn_install_immutable "${STAGE_CHATLUNA}"
-CHATLUNA_ROOT_DIR="${STAGE_CHATLUNA}" bash "${STAGE_QQBOT}/scripts/ensure-chatluna-build.sh" --check
-
 (
   cd "${STAGE_QQBOT}"
   pnpm install --frozen-lockfile --store-dir "${DATA_DIR}/cache/pnpm-store"
@@ -951,7 +919,6 @@ deployment_transaction_begin_offline_activation \
 if systemctl cat qqbot.target >/dev/null 2>&1; then
   stop_deployment_stack
 fi
-remove_agent_workspace_containers
 
 deployment_transaction_snapshot_database "${TRANSACTION_PATHS_DIR}" "${DATA_DIR}/koishi.db"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "persistent-agents" "${PERSISTENT_AGENT_DIR}"
@@ -965,6 +932,7 @@ deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-config" "
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "natural-trigger-config" "${DATA_DIR}/natural-trigger.json"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-kek" "${SHARED_DIR}/model-config.kek"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-pmhq-container" "${QUADLET_DIR}/qqbot-pmhq.container"
+deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-open-terminal" "${QUADLET_DIR}/qqbot-open-terminal.container"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-llbot" "${SYSTEMD_DIR}/qqbot-llbot.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-control" "${SYSTEMD_DIR}/qqbot-control.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-koishi" "${SYSTEMD_DIR}/qqbot-koishi.service"
@@ -974,6 +942,15 @@ deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-target" "$
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "journald-retention" "${JOURNALD_RETENTION_FILE}"
 TRANSACTION_SNAPSHOT_COMPLETE=1
 deployment_transaction_mark_snapshot_complete
+
+# Keep the task service credential out of application config and logs.
+node --input-type=module - "${SHARED_DIR}/.env.open-terminal" <<'NODE'
+import { existsSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+const file = process.argv[2];
+if (!existsSync(file)) writeFileSync(file, `OPEN_TERMINAL_API_KEY=${randomBytes(32).toString('hex')}\n`, { mode: 0o600, flag: 'wx' });
+NODE
+install -d -m 700 "${DATA_DIR}/open-terminal"
 
 (
   set -a
@@ -1011,6 +988,10 @@ chown root:qqbot "${SHARED_DIR}"
 chmod 1770 "${SHARED_DIR}"
 prepare_model_auth_runtime_ownership
 prepare_koishi_kek_ownership
+install -d -o qqbot -g qqbot -m 700 "${AGENT_DATA_ROOT}"
+node "${WORK_DIR}/qqbot/scripts/migrate-native-agent.mjs" "${PERSISTENT_AGENT_DIR}/config.json"
+if [[ -f "${PERSISTENT_AGENT_DIR}/config.json" ]]; then chown qqbot:qqbot "${PERSISTENT_AGENT_DIR}/config.json"; fi
+ln -s "${AGENT_DATA_ROOT}" "${WORK_DIR}/qqbot/data/chatluna"
 deployment_transaction_fsync_tree "${WORK_DIR}"
 deployment_transaction_swap_application \
   "${APP_ROOT}" \
@@ -1019,10 +1000,6 @@ deployment_transaction_swap_application \
 APP_SWAPPED=1
 chmod 755 "${APP_ROOT}" "${APP_DIR}"
 install -d -o qqbot -g qqbot -m 700 /run/qqbot
-run_qqbot_podman info --format '{{.Host.Security.Rootless}}' | grep -qx true
-run_qqbot_podman build \
-  --tag localhost/qqbot-agent-workspace:latest \
-  "${APP_DIR}/docker/agent-workspace"
 if [[ "${ACTIVATION_MODE}" == "start" ]]; then
   deployment_transaction_transfer_runtime_ownership
   run_runtime_gates

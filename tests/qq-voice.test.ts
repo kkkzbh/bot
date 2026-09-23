@@ -1,5 +1,17 @@
+vi.mock('../src/plugins/reply/delivery/migrate-native-history.js', () => ({ migrateDeliveryMarkers: async () => {} }));
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { awaitAllCallbacks } from '@langchain/core/callbacks/promises';
+
+vi.mock('../src/plugins/reply/native-chat.js', () => ({
+  prepareNativeInput: async () => {},
+  registerNativeChat: (ctx: any, delivery: any) => { ctx.nativeDelivery = delivery; return () => {}; },
+}));
+vi.mock('../src/plugins/reply/native-history.js', () => ({
+  reconcileNativeHistory: (ctx: any, room: any, text: string) => ctx.chatluna.reconcileDeliveredHistory(room, text),
+}));
+vi.mock('../src/plugins/reply/native-tools.js', () => ({
+  resolveNativeToolMask: async () => ({ mode: 'all', allow: [], deny: [] }),
+}));
 
 vi.mock('koishi-plugin-chatluna/chains', () => ({
   ChainMiddlewareRunStatus: { STOP: 1, CONTINUE: 0 },
@@ -348,8 +360,8 @@ function createHarness(overrides: {
   databaseUpsertImpl?: (table: string, rows: Record<string, unknown>[]) => Promise<unknown>;
   databaseRemoveImpl?: (table: string, query: Record<string, unknown>) => Promise<unknown>;
   featureResolverImpl?: (session: Record<string, any>, featureKey: string) => Promise<boolean> | boolean;
-  normalizeResearchReplyHistory?: boolean;
-  normalizeResearchReplyHistoryImpl?: (room: Record<string, unknown>, finalVisibleText: string) => Promise<unknown>;
+  reconcileDeliveredHistory?: boolean;
+  reconcileDeliveredHistoryImpl?: (room: Record<string, unknown>, finalVisibleText: string) => Promise<unknown>;
   registerProgressCallbacks?: boolean;
   chatChainInitially?: boolean;
   contextManager?: boolean;
@@ -361,7 +373,6 @@ function createHarness(overrides: {
   const chainMiddlewares = new Map<string, ChainMiddleware>();
   const chainConstraints: ChainConstraint[] = [];
   const progressCallbacksProviders: Array<(input: Record<string, unknown>) => unknown> = [];
-  let dialogueBackend: { say: (arg: any, text: string) => Promise<boolean> } | undefined;
   const registeredTools = new Map<string, unknown>();
   const inject = vi.fn();
   const defaultConversations: Record<string, unknown>[] = [{ id: 'conv-1', latestMessageId: 'msg-tool-1' }];
@@ -467,35 +478,13 @@ function createHarness(overrides: {
         })),
     })),
     conversationRuntime: {
-      registerBackend: vi.fn((backend) => {
-        backend.store.archiveDelivery = vi.fn(async () => {});
-        dialogueBackend = backend;
-        return () => {};
-      }),
       clearConversationCache: vi.fn(async () => true),
     },
   };
-  if (overrides.registerProgressCallbacks !== false) {
-    chatluna.registerAgentEventProvider = vi.fn((eventProvider: (input: Record<string, any>) => unknown) => {
-      const provider = (input: Record<string, any>) => ({
-        handleCustomEvent: async (_name: string, payload: Record<string, any>) => eventProvider({
-          session: input.session,
-          conversation: input.conversation,
-          requestId: input.requestId,
-          event: payload.event,
-        }),
-      });
-      progressCallbacksProviders.push(provider);
-      return () => {
-        const index = progressCallbacksProviders.indexOf(provider);
-        if (index >= 0) progressCallbacksProviders.splice(index, 1);
-      };
-    });
-  }
-  if (overrides.normalizeResearchReplyHistory !== false) {
-    chatluna.normalizeResearchReplyHistory = vi.fn(async (room: Record<string, unknown>, finalVisibleText: string) => {
-      if (overrides.normalizeResearchReplyHistoryImpl) {
-        return overrides.normalizeResearchReplyHistoryImpl(room, finalVisibleText);
+  if (overrides.reconcileDeliveredHistory !== false) {
+    chatluna.reconcileDeliveredHistory = vi.fn(async (room: Record<string, unknown>, finalVisibleText: string) => {
+      if (overrides.reconcileDeliveredHistoryImpl) {
+        return overrides.reconcileDeliveredHistoryImpl(room, finalVisibleText);
       }
       return {
         deletedMessageIds: ['msg-tool-1', 'msg-ai-1'],
@@ -516,6 +505,8 @@ function createHarness(overrides: {
   overrides.mutateModelSnapshot?.(models.snapshot);
 
   const ctx = {
+    parallel: vi.fn(async () => []),
+    nativeDelivery: undefined as any,
     baseDir: process.cwd(),
     bots: [bot],
     chatluna,
@@ -593,8 +584,10 @@ function createHarness(overrides: {
     getPromptCompiler: () => chainMiddlewares.get('qqbot_reply_prompt_compiler'),
     getExecutor: () => chainMiddlewares.get('qqbot_reply_plan_executor'),
     getChainConstraints: () => chainConstraints,
-    getProgressCallbacksProvider: () => progressCallbacksProviders[0],
-    speak: (session: Record<string, any>, text = '这件事听起来确实让人难受。') => dialogueBackend!.say({ session, requestId: session.state.qqReplyTransport.runId }, text),
+    getProgressCallbacksProvider: () => (input: any) => ({ handleCustomEvent: async (_name: string, payload: any) => {
+      for (const step of payload.event.steps ?? []) ctx.nativeDelivery.observe(input.session.state.qqReplyTransport.runId, step.action.tool, step.observation);
+    } }),
+    speak: (session: Record<string, any>, text = '这件事听起来确实让人难受。') => ctx.nativeDelivery.say({ session, requestId: session.state.qqReplyTransport.runId }, text),
     registeredTools,
     chatChain,
     chatChainAdded: (events.get('chatluna/chat-chain-added') ?? [])[0],
@@ -1496,11 +1489,10 @@ describe('qq voice plugin', () => {
       expect.any(String),
       'conv-copilot-quota',
       '103',
-      'Error when calling responses',
+      'responses',
       '402',
       'quota_exceeded',
-      'Model openai/auto has exceeded its monthly quota',
-      'false',
+      'You have exceeded your monthly quota',
     );
   });
 
@@ -1550,7 +1542,7 @@ describe('qq voice plugin', () => {
 
     expect(userMessage).toBe('刚才那条没整理好。你再发一次，我重新来。');
     expect(userMessage).not.toMatch(/tool|协议|错误码|103/iu);
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-terminal-failure' }),
       '这件事听起来确实让人难受。',
     );
@@ -1559,7 +1551,7 @@ describe('qq voice plugin', () => {
   it('fails request settlement when a persisted history boundary cannot be reconciled', async () => {
     const { ready, getPrepare, bot } = createHarness({
       replyInterruptEnabled: true,
-      normalizeResearchReplyHistoryImpl: async () => ({
+      reconcileDeliveredHistoryImpl: async () => ({
         requestBoundaryFound: false,
       }),
     });
@@ -1834,7 +1826,7 @@ describe('qq voice plugin', () => {
     });
     const harness = createHarness({
       ...persistence,
-      normalizeResearchReplyHistoryImpl: async () => normalizationGate,
+      reconcileDeliveredHistoryImpl: async () => normalizationGate,
     });
     const store = new ReplyDeliveryCheckpointStore(harness.database as never, () => 100);
     const checkpoint = await store.beginRequest('request-startup-recovery', 'conv-startup-recovery');
@@ -1858,13 +1850,6 @@ describe('qq voice plugin', () => {
     await readyPromise;
     expect(harness.getPrepare()).toBeTypeOf('function');
     expect(persistence.rows.size).toBe(0);
-  });
-
-  it('fails fast when ChatLuna cannot provide agent progress callbacks', async () => {
-    const { ready } = createHarness({ registerProgressCallbacks: false });
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
-
-    await expect(ready()).rejects.toThrow('dialogue requires chatluna.registerAgentEventProvider.');
   });
 
   it('sends model-authored speech through the active delivery checkpoint', async () => {
@@ -1951,7 +1936,7 @@ describe('qq voice plugin', () => {
       '这件事听起来确实让人难受。',
       '刚才没整理好，麻烦你再问我一次。',
     ]);
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-progress-invalid' }),
       '这件事听起来确实让人难受。\n刚才没整理好，麻烦你再问我一次。',
     );
@@ -1968,7 +1953,7 @@ describe('qq voice plugin', () => {
       database,
     } = createHarness({
       ...persistence,
-      normalizeResearchReplyHistoryImpl: async () => {
+      reconcileDeliveredHistoryImpl: async () => {
         throw new Error('history commit interrupted');
       },
     });
@@ -2019,7 +2004,7 @@ describe('qq voice plugin', () => {
     let normalizationFails = true;
     const harness = createHarness({
       ...persistence,
-      normalizeResearchReplyHistoryImpl: async (_room, finalVisibleText) => {
+      reconcileDeliveredHistoryImpl: async (_room, finalVisibleText) => {
         if (normalizationFails) throw new Error('history database unavailable');
         return {
           requestBoundaryFound: true,
@@ -2104,7 +2089,7 @@ describe('qq voice plugin', () => {
     expect(extractSentMessagePayloads(bot)).toEqual([
       '这件事听起来确实让人难受。',
     ]);
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-progress-no-reply' }),
       '这件事听起来确实让人难受。',
     );
@@ -2135,7 +2120,7 @@ describe('qq voice plugin', () => {
 
     expect(session.send).not.toHaveBeenCalled();
     expect(bot.sendMessage).not.toHaveBeenCalled();
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-no-progress-no-reply' }),
       '',
     );
@@ -2284,13 +2269,6 @@ describe('qq voice plugin', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
 
     await expect(ready()).rejects.toThrow('reply runtime requires chatluna.contextManager.');
-  });
-
-  it('fails fast when ChatLuna exposes a chain without reply history normalization', async () => {
-    const { ready } = createHarness({ normalizeResearchReplyHistory: false });
-    vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
-
-    await expect(ready()).rejects.toThrow('reply runtime requires chatluna.normalizeResearchReplyHistory.');
   });
 
   it('delays the initial tts health probe until after startup grace period', async () => {
@@ -2514,8 +2492,6 @@ describe('qq voice plugin', () => {
           terminalTool: 'qqbot_submit_reply',
         }),
         overrideRequestParams: expect.objectContaining({
-          tool_choice: 'required',
-          parallel_tool_calls: false,
         }),
       }),
     );
@@ -2800,7 +2776,7 @@ describe('qq voice plugin', () => {
     expect(typeof result).toBe('number');
     expect(extractSentMessagePayloads(bot)).toEqual(['今晚先这样吧']);
     expect(context.options.responseMessage).toBeNull();
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-text' }),
       expectedVisibleAssistantHistory('今晚先这样吧'),
     );
@@ -2893,7 +2869,7 @@ describe('qq voice plugin', () => {
     expect(typeof result).toBe('number');
     expect(extractSentMessagePayloads(bot)).toEqual(['今晚先这样吧']);
     expect(context.options.responseMessage).toBeNull();
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-chat-reply-v1' }),
       '今晚先这样吧',
     );
@@ -2988,9 +2964,9 @@ describe('qq voice plugin', () => {
     }
 
     expect(extractSentMessagePayloads(bot)).toEqual(turnResponses.map((turn) => turn.visible));
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledTimes(5);
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledTimes(5);
     for (let turn = 1; turn <= 5; turn += 1) {
-      expect(chatluna.normalizeResearchReplyHistory).toHaveBeenNthCalledWith(
+      expect(chatluna.reconcileDeliveredHistory).toHaveBeenNthCalledWith(
         turn,
         expect.objectContaining({ conversationId: 'conv-five-executor-chat-reply-v1-turns' }),
         turnResponses[turn - 1]!.visible,
@@ -3034,7 +3010,7 @@ describe('qq voice plugin', () => {
     expect(result).toBe(1);
     expect(bot.sendMessage).toHaveBeenCalledTimes(1);
     expect(context.options.responseMessage).toBeNull();
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({
         conversationId: 'conv-transport-down',
         requestId: expect.stringMatching(/^qqreply:/u),
@@ -3083,7 +3059,7 @@ describe('qq voice plugin', () => {
     expect(result).toBe(1);
     expect(bot.sendMessage).toHaveBeenCalledTimes(1);
     expect(context.options.responseMessage).toBeNull();
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-send-failed-before-delivery' }),
       '',
     );
@@ -3144,7 +3120,7 @@ describe('qq voice plugin', () => {
       expect.objectContaining({ type: 'text', attrs: expect.objectContaining({ content: ' 先问下这件事。' }) }),
     ]);
     expect(context.options.responseMessage).toBeNull();
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-mention' }),
       expectedVisibleAssistantHistory('先问下这件事。'),
     );
@@ -3193,7 +3169,7 @@ describe('qq voice plugin', () => {
     expect(bot.sendMessage).toHaveBeenCalledTimes(1);
     const calls = bot.sendMessage.mock.calls as any[][];
     expect(extractVisibleMessageText(calls[0]?.[1])).toBe('@小祥 先问下这件事。');
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-handwritten-mention' }),
       expectedVisibleAssistantHistory('@小祥 先问下这件事。'),
     );
@@ -3242,7 +3218,7 @@ describe('qq voice plugin', () => {
     expect(bot.sendMessage).toHaveBeenCalledTimes(1);
     const calls = bot.sendMessage.mock.calls as any[][];
     expect(extractVisibleMessageText(calls[0]?.[1])).toBe('先问下这件事。');
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-mention-only' }),
       expectedVisibleAssistantHistory('先问下这件事。'),
     );
@@ -3285,7 +3261,7 @@ describe('qq voice plugin', () => {
     expect(typeof result).toBe('number');
     expect(bot.sendMessage).not.toHaveBeenCalled();
     expect(context.options.responseMessage).toBeNull();
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-empty-reply' }),
       '',
     );
@@ -3418,7 +3394,7 @@ describe('qq voice plugin', () => {
     const sendCalls = bot.sendMessage.mock.calls as unknown[][];
     expect(extractVisibleMessageText(sendCalls[1]?.[1])).toBe('这个话题我不方便在群里展开，换个别的吧。');
     expect(context.options.responseMessage).toBeNull();
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-sensitive' }),
       expectedVisibleAssistantHistory('这个话题我不方便在群里展开，换个别的吧。'),
     );
@@ -3475,7 +3451,7 @@ describe('qq voice plugin', () => {
     const voiceCalls = bot.sendMessage.mock.calls as any[][];
     expect(String(voiceCalls[0]?.[1] ?? '')).toContain('<audio src="data:audio/wav;base64,');
     expect(context.options.responseMessage).toBeNull();
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-voice' }),
       expectedVisibleAssistantHistory('（发送语音：收到。）'),
     );
@@ -3529,7 +3505,7 @@ describe('qq voice plugin', () => {
     expect(bot.sendMessage).toHaveBeenCalledTimes(1);
     expect(extractVisibleMessageText((bot.sendMessage.mock.calls as any[][])[0]?.[1]))
       .toBe('刚才的语音没合成出来（tts.synthesize，HTTP 503，error_code=TTS_BUSY）。');
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-explicit-voice-failure' }),
       '刚才的语音没合成出来（tts.synthesize，HTTP 503，error_code=TTS_BUSY）。',
     );
@@ -3583,7 +3559,7 @@ describe('qq voice plugin', () => {
     expect(extractSentMessagePayloads(bot)).toEqual([
       '语音服务刚才返回的音频有问题（tts.synthesize_response）。',
     ]);
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-explicit-voice-invalid-wav' }),
       '语音服务刚才返回的音频有问题（tts.synthesize_response）。',
     );
@@ -3628,7 +3604,7 @@ describe('qq voice plugin', () => {
     expect(extractSentMessagePayloads(bot)).toEqual([
       'QQ 这边现在不让我发语音（onebot.can_send_record=false）。',
     ]);
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-explicit-voice-unavailable' }),
       'QQ 这边现在不让我发语音（onebot.can_send_record=false）。',
     );
@@ -3682,7 +3658,7 @@ describe('qq voice plugin', () => {
     expect(extractSentMessagePayloads(bot)).toEqual([
       '我刚才漏了语音。你再叫我一次，我重新发。',
     ]);
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: `conv-explicit-voice-${label}` }),
       '我刚才漏了语音。你再叫我一次，我重新发。',
     );
@@ -3770,7 +3746,7 @@ describe('qq voice plugin', () => {
       '资料链接：https://example.com/result',
       'QQ 这边现在不让我发语音（onebot.can_send_record=false）。',
     ]);
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-mixed-voice-unavailable' }),
       '资料链接：https://example.com/result\nQQ 这边现在不让我发语音（onebot.can_send_record=false）。',
     );
@@ -3881,7 +3857,7 @@ describe('qq voice plugin', () => {
     expect(extractSentMessagePayloads(bot)).toEqual([
       '语音服务还没准备好，过一会儿再叫我试试。',
     ]);
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-voice-fallback' }),
       '语音服务还没准备好，过一会儿再叫我试试。',
     );
@@ -3933,7 +3909,7 @@ describe('qq voice plugin', () => {
     expect(extractVisibleMessageText(stickerCalls[0]?.[1])).toBe('……随你');
     expect(String(stickerCalls[1]?.[1] ?? '')).toContain('<img src="data:image/png;base64,');
     expect(context.options.responseMessage).toBeNull();
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-sticker' }),
       expectedVisibleAssistantHistory('……随你\n（发送表情包：无语少女）'),
     );
@@ -3974,7 +3950,7 @@ describe('qq voice plugin', () => {
     await getExecutor()?.(session, context);
 
     expect(extractSentMessagePayloads(bot)).toEqual(['这次没找到合适的表情，我先不乱发。']);
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-sticker-no-match' }),
       '这次没找到合适的表情，我先不乱发。',
     );
@@ -4014,7 +3990,7 @@ describe('qq voice plugin', () => {
     await getExecutor()?.(session, context);
 
     expect(extractSentMessagePayloads(bot)).toEqual(['这次没找到合适的表情，我先不乱发。']);
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-sticker-unavailable' }),
       '这次没找到合适的表情，我先不乱发。',
     );
@@ -4080,7 +4056,7 @@ describe('qq voice plugin', () => {
       '语音发出去时被 QQ 拒绝了（onebot.send_record，retcode=1001）。',
     );
     expect(String(calls[2]?.[1] ?? '')).toContain('<img src="data:image/png;base64,');
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-voice-failure-then-sticker' }),
       '语音发出去时被 QQ 拒绝了（onebot.send_record，retcode=1001）。\n（发送表情包：无语少女）',
     );
@@ -4144,7 +4120,7 @@ describe('qq voice plugin', () => {
     await getExecutor()?.(session, context);
 
     expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-voice-timeout' }),
       '',
     );
@@ -4251,7 +4227,7 @@ describe('qq voice plugin', () => {
       '还是先说正事。',
       '这次没找到合适的表情，我先不乱发。',
     ]);
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-sticker-drop' }),
       '还是先说正事。\n这次没找到合适的表情，我先不乱发。',
     );
@@ -4296,7 +4272,7 @@ describe('qq voice plugin', () => {
     expect(typeof result).toBe('number');
     expect(extractSentMessagePayloads(bot)).toEqual(['echo hi\npwd']);
     expect(context.options.responseMessage).toBeNull();
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-1' }),
       expectedVisibleAssistantHistory('echo hi\npwd'),
     );
@@ -4350,7 +4326,7 @@ describe('qq voice plugin', () => {
       '照着买。',
     ]);
     expect(context.options.responseMessage).toBeNull();
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-structured-multiline' }),
       expectedVisibleAssistantHistory('先看这个清单。\n- 牛奶\n- 面包\n照着买。'),
     );
@@ -4358,7 +4334,7 @@ describe('qq voice plugin', () => {
 
   it('surfaces history normalization failures after send without sending a second user-visible reply', async () => {
     const { ready, getExecutor, bot } = createHarness({
-      normalizeResearchReplyHistoryImpl: async () => {
+      reconcileDeliveredHistoryImpl: async () => {
         throw new Error('research reply history normalization failed: latest message missing (conv-broken)');
       },
     });
@@ -4467,7 +4443,7 @@ describe('qq voice plugin', () => {
     expect(typeof result).toBe('number');
     expect(bot.sendMessage).not.toHaveBeenCalled();
     expect(context.options.responseMessage).toBeNull();
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-rerun' }),
       '',
     );
@@ -4524,7 +4500,7 @@ describe('qq voice plugin', () => {
     expect(typeof result).toBe('number');
     expect(bot.sendMessage).not.toHaveBeenCalled();
     expect(context.options.responseMessage).toBeNull();
-    expect(chatluna.normalizeResearchReplyHistory).toHaveBeenCalledWith(
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-chat-reply-v1-plain-text' }),
       '',
     );

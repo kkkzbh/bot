@@ -1,3 +1,4 @@
+import '../shared/chatluna-init.js';
 import {
   AIMessage,
   HumanMessage,

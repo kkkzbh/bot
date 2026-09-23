@@ -1,3 +1,4 @@
+import './chatluna-init.js';
 import { randomUUID } from 'node:crypto';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { Logger } from 'koishi';
@@ -16,7 +17,7 @@ export type ChatLunaHistoryServiceLike = {
     defaultChatMode?: unknown;
   };
   conversationRuntime?: {
-    refreshConversationHistory: (conversationId: string) => Promise<unknown>;
+    clearConversationCache: (conversationId: string) => Promise<unknown>;
     withConversationLock: <T>(
       conversationId: string,
       callback: () => Promise<T>,
@@ -53,9 +54,9 @@ export async function createChatLunaHistoryWriter(args: {
 }): Promise<ChatLunaHistoryWriter> {
   const { KoishiChatMessageHistory } = ChatLunaHistory;
   const conversationRuntime = args.chatluna.conversationRuntime;
-  const refreshConversationHistory = conversationRuntime?.refreshConversationHistory;
-  if (typeof refreshConversationHistory !== 'function') {
-    throw new Error('ChatLuna history writer requires conversationRuntime.refreshConversationHistory.');
+  const clearConversationCache = conversationRuntime?.clearConversationCache;
+  if (typeof clearConversationCache !== 'function') {
+    throw new Error('ChatLuna history writer requires conversationRuntime.clearConversationCache.');
   }
   const withConversationLock = conversationRuntime?.withConversationLock;
   if (typeof withConversationLock !== 'function') {
@@ -99,7 +100,7 @@ export async function createChatLunaHistoryWriter(args: {
       args.chatluna,
     );
     await history.addMessages(pendingMessages);
-    await refreshConversationHistory.call(conversationRuntime, args.conversationId);
+    await clearConversationCache.call(conversationRuntime, args.conversationId);
   };
 
   return {

@@ -14,7 +14,6 @@ export interface AutomationJob {
   guildId: string;
   platform: string;
   botSelfId: string;
-  sourceRoomId: number;
   sourceConversationId: string | null;
   kind: TaskKind;
   runAt: number | null;

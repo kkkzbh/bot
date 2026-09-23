@@ -167,12 +167,18 @@ plugins:
       isNickname: false
       isNickNameWithContent: false
       sendThinkingMessage: false
+      messageQueue: false
+      defaultChatMode: plugin
+      defaultPreset: sakiko
+      rawOnCensor: false
+      infiniteContext: true
+      archiveDir: ${{ env.CHATLUNA_ARCHIVE_DIR }}
+      isLog: true
+    ./dist/plugins/presets:presets:
       bundledContextPresetDir: ${{ env.CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR }}
       runtimeContextPresetDir: ${{ env.CHATLUNA_RUNTIME_CONTEXT_PRESET_DIR }}
       bundledRolePresetDir: ${{ env.CHATLUNA_BUNDLED_ROLE_PRESET_DIR }}
       runtimeRolePresetDir: ${{ env.CHATLUNA_RUNTIME_ROLE_PRESET_DIR }}
-      archiveDir: ${{ env.CHATLUNA_ARCHIVE_DIR }}
-      isLog: true
     chatluna-storage-service:attachment-storage:
       storageBackend: local
       serverPath: ${{ env.CHATLUNA_STORAGE_SERVER_PATH || 'http://127.0.0.1:5140' }}
@@ -183,7 +189,7 @@ plugins:
       maxStorageCount: ${{ +env.CHATLUNA_STORAGE_MAX_FILES || 2000 }}
     puppeteer:0vx5c7:
       executablePath: ${{ env.PUPPETEER_EXECUTABLE_PATH || '' }}
-    chatluna-web-run-service:web:
+    ./dist/plugins/web-run:web:
       enabled: ${{ env.CHATLUNA_SEARCH_SERVICE_ENABLED !== 'false' }}
       mode: ${{ env.CHATLUNA_SEARCH_SERVICE_MODE || 'live' }}
       requiredCapabilities:
@@ -228,5 +234,10 @@ plugins:
       actions: false
       draw: false
       music: false
+    chatluna-multimodal-service:multimodal:
+      enableImageReadTool: true
+      enableGifReadTool: true
+      enableFileReadTool: true
+      imageModel: 无
     chatluna-agent:computer-agent: {}
     ./dist/plugins/model-guard:mjddgg: {}

@@ -1,10 +1,12 @@
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,93 +28,72 @@ function createTempDir(): string {
   return dir;
 }
 
-function readRepoFile(path: string): string {
-  return readFileSync(resolve(process.cwd(), path), 'utf8');
-}
-
 describe('runtime startup contract', () => {
-  it('keeps service startup on preflight-only no-build path', () => {
-    const packageJson = JSON.parse(readRepoFile('package.json'));
-    const runScript = readRepoFile('scripts/run-koishi-with-env.sh');
-    const smokeScript = readRepoFile('scripts/smoke-koishi-start.sh');
-    const hostVerifier = readRepoFile('scripts/verify-qqbot-host-runtime.sh');
-    const koishi = readRepoFile('koishi.yml');
-    const ci = readRepoFile('.github/workflows/ci.yml');
-
-    expect(packageJson.scripts.build).toBe('bash ./scripts/build-runtime.sh');
-    expect(packageJson.scripts['build:runtime']).toBe('bash ./scripts/build-runtime.sh');
-    expect(packageJson.scripts['runtime:check']).toContain('ensure-chatluna-build.sh --check');
-    expect(packageJson.scripts['runtime:check']).toContain('verify-runtime-artifacts.mjs --config koishi.yml');
-    expect(packageJson.scripts.start).toBe('bash ./scripts/run-koishi-with-env.sh');
-    expect(packageJson.scripts['start:local']).toBe('QQBOT_ENV_FILE=.env.local bash ./scripts/run-koishi-with-env.sh');
-    expect(packageJson.scripts['start:server']).toBe('QQBOT_ENV_FILE=.env.server bash ./scripts/run-koishi-with-env.sh');
-    expect(packageJson.dependencies['@koishijs/plugin-console']).toBe('5.30.11');
-
-    expect(runScript).toContain('./scripts/ensure-chatluna-build.sh --check');
-    expect(runScript).toContain('node ./scripts/verify-runtime-artifacts.mjs --config koishi.yml');
-    expect(runScript).toContain('exec pnpm exec koishi start koishi.yml');
-    expect(runScript).not.toContain('sync-chatluna-agent-config');
-    expect(runScript).not.toContain('pnpm build');
-    expect(runScript).not.toContain('./scripts/ensure-chatluna-build.sh\npnpm');
-    expect(smokeScript).toContain('./scripts/ensure-chatluna-build.sh --check');
-    expect(smokeScript).toContain('node ./scripts/verify-runtime-artifacts.mjs --config koishi.yml');
-    expect(smokeScript).toContain('export QQBOT_MODEL_CONFIG_PATH=');
-    expect(smokeScript).toContain('export QQBOT_MODEL_CONFIG_KEK_PATH=');
-    expect(smokeScript).toContain('export QQBOT_NATURAL_TRIGGER_CONFIG_PATH=');
-    expect(smokeScript).toContain('export QQ_VOICE_OUTPUT_LANGUAGE=');
-    expect(smokeScript).toContain('ModelConfigService.fromEnvironment()');
-    expect(smokeScript).toContain('await modelConfig.createInitial({');
-    expect(smokeScript).toContain('writeNaturalTriggerConfigDocumentAtomic');
-    expect(smokeScript).toContain("'./dist/plugins/model-runtime:model-runtime'");
-    expect(smokeScript).toContain("'./dist/plugins/prompt-fragment-policy:prompt-fragment-policy'");
-    expect(smokeScript).toContain("'./dist/plugins/console-access:agent-console-access'");
-    expect(smokeScript).toContain("'console:agent-console'");
-    expect(smokeScript).toContain("'chatluna-agent:computer-agent'");
-    expect(smokeScript).toContain("join(process.env.CHATLUNA_AGENT_DATA_DIR, 'agents/config.json')");
-    expect(smokeScript).toContain("const requiredTools = ['skill', 'file_read', 'bash'];");
-    expect(smokeScript).toContain('public Console WebSocket remained open');
-    expect(smokeScript).not.toMatch(/export CHATLUNA_(?:ACTIVE_TAB|PLATFORM|BASE_URL|API_KEY|DEFAULT_MODEL|[A-Z]+_DEFAULT_MODEL|SEARCH_SERVICE_SUMMARY_MODEL)=/u);
-    expect(ci).not.toContain('OPENAI_API_KEY');
-    expect(ci).not.toContain('OPENAI_MODEL');
-    expect(existsSync(resolve(process.cwd(), 'scripts/deepseek-json-probe.mjs'))).toBe(false);
-    expect(koishi).toContain('./dist/plugins/model-runtime:model-runtime:');
-    expect(koishi).toContain('./dist/plugins/natural-trigger-config:natural-trigger-config:');
-    expect(koishi).toContain('./dist/plugins/console-access:agent-console-access:');
-    expect(koishi).toContain('console:agent-console:');
-    expect(koishi).toContain('uiPath: /koishi-console');
-    expect(koishi).toContain('apiPath: /koishi-console/status');
-    expect(koishi).toContain('open: false');
-    expect(koishi.indexOf('./dist/plugins/console-access:agent-console-access:'))
-      .toBeLessThan(koishi.indexOf('console:agent-console:'));
-    expect(koishi).toContain("configPath: ${{ env.QQBOT_MODEL_CONFIG_PATH || './.runtime/model-config.json' }}");
-    expect(koishi).toContain("kekPath: ${{ env.QQBOT_MODEL_CONFIG_KEK_PATH || './.runtime/model-config.kek' }}");
-    expect(koishi).toContain('bundledContextPresetDir: ${{ env.CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR }}');
-    expect(koishi).toContain('runtimeContextPresetDir: ${{ env.CHATLUNA_RUNTIME_CONTEXT_PRESET_DIR }}');
-    expect(koishi).toContain('bundledRolePresetDir: ${{ env.CHATLUNA_BUNDLED_ROLE_PRESET_DIR }}');
-    expect(koishi).toContain('runtimeRolePresetDir: ${{ env.CHATLUNA_RUNTIME_ROLE_PRESET_DIR }}');
-    expect(koishi).toContain('archiveDir: ${{ env.CHATLUNA_ARCHIVE_DIR }}');
-    expect(koishi).not.toContain('CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR ||');
-    expect(koishi).not.toContain('CHATLUNA_RUNTIME_CONTEXT_PRESET_DIR ||');
-    expect(koishi).not.toContain('CHATLUNA_ARCHIVE_DIR ||');
-    expect(hostVerifier).toContain('cd "${QQBOT_DATA_DIR}/qqbot-home"');
-    expect(hostVerifier).toContain('podman --cgroup-manager=cgroupfs image exists');
+  it.each(['ready', 'artifacts-failed'])('starts only after artifact verification: %s', (scenario) => {
+    const dir = createTempDir();
+    mkdirSync(join(dir, 'scripts'), { recursive: true });
+    mkdirSync(join(dir, 'bin'));
+    copyFileSync(resolve('scripts/run-koishi-with-env.sh'), join(dir, 'scripts/run-koishi-with-env.sh'));
+    writeFileSync(join(dir, '.env.local'), 'QQBOT_TEST_SETTING=loaded\n');
+    const executable = (file: string, content: string) => {
+      writeFileSync(join(dir, file), `#!/usr/bin/env bash\nset -eu\n${content}\n`);
+      chmodSync(join(dir, file), 0o755);
+    };
+    executable('bin/node', `
+      printf 'artifacts:%s\\n' "$*" >> "$TEST_TRACE"
+      [[ "$TEST_SCENARIO" != artifacts-failed ]] || exit 32
+    `);
+    executable('bin/pnpm', `
+      printf 'runtime:%s:%s\\n' "$*" "$QQBOT_TEST_SETTING" >> "$TEST_TRACE"
+    `);
+    const trace = join(dir, 'trace');
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+      TEST_TRACE: trace, TEST_SCENARIO: scenario };
+    for (const key of ['QQBOT_ENV_FILE', 'QQBOT_ENV_BASE_FILE', 'QQBOT_ENV_OVERRIDE_FILE']) delete env[key];
+    const result = spawnSync('bash', [join(dir, 'scripts/run-koishi-with-env.sh')], { env, encoding: 'utf8' });
+    const calls = readFileSync(trace, 'utf8').trim().split('\n');
+    expect(calls[0]).toBe('artifacts:./scripts/verify-runtime-artifacts.mjs --config koishi.yml');
+    expect(result.status).toBe(scenario === 'ready' ? 0 : 32);
+    expect(calls.slice(1)).toEqual(scenario === 'ready' ? ['runtime:exec koishi start koishi.yml:loaded'] : []);
   });
 
-  it('builds runtime artifacts in a staging directory before replacing dist', () => {
-    const buildScript = readRepoFile('scripts/build-runtime.sh');
-    const viteConfig = readRepoFile('apps/admin-web/vite.config.ts');
-
-    expect(buildScript).toContain('mktemp -d "${TMP_ROOT}/runtime-build-XXXXXX"');
-    expect(buildScript).toContain('pnpm exec tsc -p config/tsconfig.build.json --outDir "$STAGE_DIST"');
-    expect(buildScript).toContain('QQBOT_ADMIN_OUT_DIR="$STAGE_ADMIN_DIR" pnpm admin:build');
-    expect(buildScript).toContain('node ./scripts/verify-runtime-artifacts.mjs --config koishi.yml --dist "$STAGE_DIST"');
-    expect(buildScript).toContain('mv "$STAGE_DIST" "$NEXT_DIST"');
-    expect(buildScript).toContain('mv "$NEXT_DIST" "$DIST_DIR"');
-    expect(buildScript).not.toMatch(/rm -rf\s+dist\b/);
-    expect(buildScript).not.toMatch(/rm -rf\s+"\$DIST_DIR"/);
-
-    expect(viteConfig).toContain('process.env.QQBOT_ADMIN_OUT_DIR');
-    expect(viteConfig).toContain("base: '/'");
+  it.each([false, true])('publishes staged artifacts only after a successful build (failure=%s)', (failBuild) => {
+    const dir = createTempDir();
+    for (const path of ['scripts', 'bin', 'dist', 'src/plugins/genshin/assets', 'src/plugins/hbu-jw/assets']) {
+      mkdirSync(join(dir, path), { recursive: true });
+    }
+    writeFileSync(join(dir, 'dist/previous.txt'), 'previous build');
+    copyFileSync(resolve('scripts/build-runtime.sh'), join(dir, 'scripts/build-runtime.sh'));
+    const executable = (file: string, content: string) => {
+      writeFileSync(join(dir, file), `#!/usr/bin/env bash\nset -eu\n${content}\n`);
+      chmodSync(join(dir, file), 0o755);
+    };
+    executable('bin/pnpm', `
+      test -f "$TEST_ROOT/dist/previous.txt"
+      if [[ "$1" == exec ]]; then
+        [[ "$TEST_FAIL_BUILD" == false ]] || exit 33
+        if [[ "$*" == *--noEmit* ]]; then exit 0; fi
+        while [[ "$1" != --outDir ]]; do shift; done
+        mkdir -p "$2"
+        printf 'compiled' > "$2/current.txt"
+      else
+        mkdir -p "$QQBOT_ADMIN_OUT_DIR"
+        printf '<html></html>' > "$QQBOT_ADMIN_OUT_DIR/index.html"
+      fi
+    `);
+    executable('bin/node', `
+      test -f "$TEST_ROOT/dist/previous.txt"
+      while [[ "$1" != --dist ]]; do shift; done
+      test -f "$2/current.txt"
+      test -f "$2/admin-web/index.html"
+    `);
+    const result = spawnSync('bash', [join(dir, 'scripts/build-runtime.sh')], {
+      encoding: 'utf8', env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+        TEST_ROOT: dir, TEST_FAIL_BUILD: String(failBuild) },
+    });
+    expect(result.status).toBe(failBuild ? 33 : 0);
+    expect(existsSync(join(dir, 'dist/previous.txt'))).toBe(failBuild);
+    if (!failBuild) expect(readFileSync(join(dir, 'dist/current.txt'), 'utf8')).toBe('compiled');
   });
 
   it('verifies local dist plugin artifacts and independent admin SPA assets', () => {
@@ -132,6 +113,8 @@ describe('runtime startup contract', () => {
       'utf8',
     );
 
+    mkdirSync(join(distDir, 'plugins/shared/presets'), { recursive: true });
+    symlinkSync(resolve(process.cwd(), 'dist/plugins/shared/presets/schema.js'), join(distDir, 'plugins/shared/presets/schema.js'));
     mkdirSync(join(distDir, 'plugins/admin-api'), { recursive: true });
     mkdirSync(join(distDir, 'plugins/reply'), { recursive: true });
     writeFileSync(join(distDir, 'plugins/admin-api/index.js'), 'export {}\n', 'utf8');

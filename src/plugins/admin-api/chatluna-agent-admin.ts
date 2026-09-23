@@ -5,7 +5,7 @@ import type {
   AgentMcpServerPut,
   AgentMcpServerStatus,
   AgentMcpToolAdmin,
-  AgentPodmanWorkspace,
+  AgentWorkspaceSession,
   AgentSecretEntry,
   AgentSecretUpdate,
   AgentSkillAdmin,
@@ -134,11 +134,10 @@ export interface ChatLunaAgentRuntimeService {
   };
   computer: {
     testBackend(
-      type: 'podman' | 'e2b' | 'open-terminal',
+      type: 'local' | 'e2b' | 'open-terminal',
     ): Promise<AgentComputerBackendStatus>;
-    listWorkspaces(): Promise<AgentPodmanWorkspace[]>;
-    stopWorkspace(id: string): Promise<void>;
-    resetWorkspace(id: string): Promise<void>;
+    listSessionInfos(): AgentWorkspaceSession[];
+    destroySession(id: string): Promise<void>;
   };
 }
 
@@ -223,7 +222,7 @@ function computerAdminConfig(config: RuntimeComputerConfig) {
   return {
     defaultProvider: config.defaultProvider,
     idleTimeoutMs: config.idleTimeoutMs,
-    podman: structuredClone(config.podman),
+    local: structuredClone(config.local),
     e2b: {
       enabled: config.e2b.enabled,
       apiKeyConfigured: Boolean(config.e2b.apiKey),
@@ -498,11 +497,11 @@ export class ChatLunaAgentAdminService {
 
     const computer = structuredClone(data.config.computer);
     if (!enabled) {
-      computer.podman.enabled = false;
+      computer.local.enabled = false;
       computer.e2b.enabled = false;
       computer.openTerminal.enabled = false;
-    } else if (computer.defaultProvider === 'podman') {
-      computer.podman.enabled = true;
+    } else if (computer.defaultProvider === 'local') {
+      computer.local.enabled = true;
     } else if (computer.defaultProvider === 'e2b') {
       computer.e2b.enabled = true;
     } else {
@@ -592,19 +591,17 @@ export class ChatLunaAgentAdminService {
     await this.runtime.saveComputerConfig(computer);
   }
 
-  async probeComputerBackend(type: 'podman' | 'e2b' | 'open-terminal') {
+  async probeComputerBackend(type: 'local' | 'e2b' | 'open-terminal') {
     return await this.runtime.computer.testBackend(type);
   }
 
-  async listWorkspaces(): Promise<AgentPodmanWorkspace[]> {
-    return await this.runtime.computer.listWorkspaces();
+  async listWorkspaces(): Promise<AgentWorkspaceSession[]> {
+    return await this.runtime.computer.listSessionInfos();
   }
 
   async stopWorkspace(id: string): Promise<void> {
-    await this.runtime.computer.stopWorkspace(id);
+    await this.runtime.computer.destroySession(id);
   }
 
-  async resetWorkspace(id: string): Promise<void> {
-    await this.runtime.computer.resetWorkspace(id);
-  }
+
 }

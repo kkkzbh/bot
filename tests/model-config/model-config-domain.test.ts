@@ -202,23 +202,23 @@ describe('CanonicalModelBindingResolver', () => {
       workload: 'main.chat',
       sourceWorkload: 'main.chat',
       mode: 'dedicated',
-      model: 'qqbot-primary/primary-chat',
+      model: 'qqbot-primary.primary-chat/provider-chat-model-medium-thinking',
       revision: 7,
     });
     expect(resolver.resolve('groupSummary.generate')).toMatchObject({
       workload: 'groupSummary.generate',
       sourceWorkload: 'main.chat',
       mode: 'inheritMain',
-      model: 'qqbot-primary/primary-chat',
+      model: 'qqbot-primary.primary-chat/provider-chat-model-medium-thinking',
     });
 
   });
 
   it('round-trips only the new canonical model syntax', () => {
-    expect(canonicalModelName({ id: 'primary' }, { id: 'primary-chat' })).toBe(
-      'qqbot-primary/primary-chat',
+    expect(canonicalModelName({ id: 'primary' }, { id: 'primary-chat', transportModel: 'provider-chat-model', requestDefaults: { reasoningEffort: 'medium' } })).toBe(
+      'qqbot-primary.primary-chat/provider-chat-model-medium-thinking',
     );
-    expect(parseCanonicalModelName('qqbot-primary/primary-chat')).toEqual({
+    expect(parseCanonicalModelName('qqbot-primary.primary-chat/provider-chat-model-medium-thinking')).toEqual({
       connectionId: 'primary',
       modelId: 'primary-chat',
     });
@@ -227,7 +227,7 @@ describe('CanonicalModelBindingResolver', () => {
       'primary/primary-chat',
       'qqbot-primary/PrimaryChat',
       'qqbot-primary_bad/primary-chat',
-      'qqbot-primary/primary-chat/extra',
+      'qqbot-primary.primary-chat/',
     ]) {
       expect(() => parseCanonicalModelName(legacy)).toThrowError(ModelConfigError);
     }

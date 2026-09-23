@@ -1,3 +1,4 @@
+vi.mock('../src/plugins/reply/native-tools.js', () => ({ resolveNativeToolMask: (ctx: any, session: any, route: any, room: any) => ctx.toolPolicy.resolveToolMask(session, route, room) }));
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('cron-parser', () => ({
@@ -202,10 +203,10 @@ function createHarness(
   }
   const resolvedSeed = {
     ...seed,
-    chatluna_conversation: seed.chatluna_conversation ?? [...sourceConversationIds].map((id) => ({
-      id,
-      latestMessageId: null,
-    })),
+    chatluna_conversation: (seed.chatluna_conversation ?? [...sourceConversationIds].map(id => ({ id, latestMessageId: null }))).map(row => {
+      const room = (seed.chathub_room ?? []).find(room => room.conversationId === row.id);
+      return { model: room?.model, preset: room?.preset, chatMode: room?.chatMode, title: room?.roomName, createdBy: room?.roomMasterId, legacyRoomId: room?.roomId, ...row };
+    }),
     chatluna_message: seed.chatluna_message ?? [],
   };
   const database = createDatabase(resolvedSeed);
@@ -251,6 +252,9 @@ function createHarness(
     middleware: vi.fn(),
     command: vi.fn(),
     chatluna: {
+      conversation: { prepareInvocation: vi.fn(async (_session: any, input: any) => ({ conversation: {
+        id: 'ephemeral-' + input.requestId, bindingKey: 'ephemeral', model: input.model, preset: input.preset, chatMode: 'plugin',
+      } })) },
       conversationRuntime: {
         clearConversationCache: vi.fn(async () => true),
         withConversationLock: vi.fn(async (_conversationId: string, task: () => Promise<unknown>) => task()),
@@ -367,6 +371,7 @@ function createHarness(
 
 async function callTool(toolEntry: any, input: Record<string, any>, config: Record<string, any>) {
   const tool = toolEntry.createTool({ embeddings: {} });
+  config.configurable.agentContext = { kind: 'main', conversationId: config.configurable.conversationId };
   return (tool as any)._call(input, null, config);
 }
 
@@ -414,7 +419,7 @@ function createJob(overrides: Record<string, any> = {}) {
     guildId: '100',
     platform: 'onebot',
     botSelfId: 'bot-1',
-    sourceRoomId: 7,
+
     sourceConversationId: 'conv-1',
     kind: 'once',
     runAt: Date.now() + 3600_000,
@@ -503,7 +508,7 @@ describe('task automation tools and execution', () => {
     expect(await harness.database.get('automation_job', { id: 1 })).toEqual([
       expect.objectContaining({
         id: 1,
-        sourceRoomId: 7,
+
         goal: '到点后搜索今天的天气并简短回复',
         kind: 'once',
         runAt: Date.parse('2026-04-03T23:45:00+08:00'),
@@ -603,7 +608,7 @@ describe('task automation tools and execution', () => {
         id: 1,
         scope: 'private',
         channelId: 'private:u1',
-        sourceRoomId: 8,
+
         kind: 'cron',
         cronExpr: '0 9 * * 1',
         mentionCreator: 0,
@@ -630,7 +635,7 @@ describe('task automation tools and execution', () => {
           guildId: '100',
           platform: 'onebot',
           botSelfId: 'bot-1',
-          sourceRoomId: 7,
+
           sourceConversationId: 'conv-1',
           kind: 'once',
           runAt: Date.now() - 1,
@@ -1110,8 +1115,6 @@ describe('task automation tools and execution', () => {
           terminalTool: 'qqbot_submit_reply',
         }),
         overrideRequestParams: expect.objectContaining({
-          tool_choice: 'required',
-          parallel_tool_calls: false,
         }),
       }),
     );
@@ -1146,7 +1149,7 @@ describe('task automation tools and execution', () => {
           guildId: '',
           platform: 'onebot',
           botSelfId: 'bot-1',
-          sourceRoomId: 8,
+
           sourceConversationId: 'conv-private-1',
           kind: 'once',
           runAt: Date.now() - 1,
@@ -1594,7 +1597,7 @@ describe('task automation tools and execution', () => {
           guildId: '100',
           platform: 'onebot',
           botSelfId: 'bot-1',
-          sourceRoomId: 7,
+
           sourceConversationId: 'conv-1',
           kind: 'once',
           runAt: Date.now() - 1,
@@ -1611,7 +1614,7 @@ describe('task automation tools and execution', () => {
     });
     await harness.runReady();
 
-    await harness.database.set('chathub_room', { roomId: 7 }, {
+    await harness.database.set('chatluna_conversation', { id: 'conv-1' }, {
       model: 'qqbot-primary/main-chat',
       preset: 'new-preset',
     });
@@ -1632,7 +1635,7 @@ describe('task automation tools and execution', () => {
     const [, tempRoom, modelMessage] = harness.ctx.chatluna.chat.mock.calls[0]!;
     expect(tempRoom).toEqual(
       expect.objectContaining({
-        model: 'qqbot-primary/alternate-chat',
+        model: 'qqbot-primary.alternate-chat/provider-alternate-chat',
         preset: 'new-preset',
       }),
     );
@@ -1735,7 +1738,7 @@ describe('task automation tools and execution', () => {
           scope: 'private',
           channelId: 'private:u1',
           guildId: '',
-          sourceRoomId: 8,
+
           sourceConversationId: 'conv-private-1',
           mentionCreator: 0,
         }),
@@ -1891,7 +1894,7 @@ describe('task automation tools and execution', () => {
           guildId: '100',
           platform: 'onebot',
           botSelfId: 'bot-1',
-          sourceRoomId: 999,
+
           sourceConversationId: 'conv-missing',
           kind: 'once',
           runAt: Date.now() - 1,
@@ -1906,6 +1909,7 @@ describe('task automation tools and execution', () => {
         },
       ],
     });
+    await harness.database.remove('chatluna_conversation', { id: 'conv-missing' });
     await harness.runReady();
 
     await vi.advanceTimersByTimeAsync(5000);
@@ -1914,7 +1918,7 @@ describe('task automation tools and execution', () => {
     expect(await harness.database.get('automation_job_run', { jobId: 1 })).toEqual([
       expect.objectContaining({
         status: 'failed',
-        error: expect.stringContaining('source room #999 no longer exists'),
+        error: expect.stringContaining('source conversation conv-missing no longer exists'),
       }),
     ]);
   });

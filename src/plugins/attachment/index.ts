@@ -1,3 +1,4 @@
+import '../shared/chatluna-init.js';
 import { createAttachmentImportTool, createGroupFilesTool } from './workspace-tools.js';
 import {
   type BaseMessage,
@@ -392,7 +393,7 @@ function createToolEntry(name: string, description: string, createTool: () => St
 
 function resolveProviderName(config: ChatLunaToolRunnable): string {
   const model = config.configurable.model;
-  const modelInfo = model?.modelInfo as Record<string, unknown> | undefined;
+  const modelInfo = model?.modelInfo as unknown as Record<string, unknown> | undefined;
   const platform = typeof modelInfo?.platform === 'string' ? modelInfo.platform : null;
   if (platform) {
     return platform;

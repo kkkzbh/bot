@@ -1,3 +1,7 @@
+import { nativeOutputForDelivery } from '../native-output.js';
+import '../../shared/chatluna-init.js';
+import { readReplyProviderHttpFailure } from '../provider-failure.js';
+import { resolveNativeToolMask } from '../native-tools.js';
 import { fileUploadReceipt } from '../delivery/file-receipt.js';
 import { randomUUID } from 'node:crypto';
 import { Context, h, Logger, Schema, type Session, type Universal } from 'koishi';
@@ -109,11 +113,11 @@ import {
   type ExplicitReplyModality,
 } from '../modality/explicit-invariant.js';
 import {
-  type AgentEvent,
   type ChatCallbacksProviderLike,
 } from '../dialogue/events.js';
-import type { ChatLunaService } from 'koishi-plugin-chatluna/dialogue';
-import { DialogueBackend } from '../dialogue/backend.js';
+import { migrateDeliveryMarkers } from '../delivery/migrate-native-history.js';
+import { registerNativeChat, prepareNativeInput } from '../native-chat.js';
+import { reconcileNativeHistory } from '../native-history.js';
 import {
   replyFinalizerRequestRegistry,
 } from '../finalizer/tool.js';
@@ -253,6 +257,7 @@ export interface ReplyCapabilitySnapshot {
 }
 
 interface ReplyTransportState {
+  nativeContext?: MiddlewareContextLike;
   capabilitySnapshot?: ReplyCapabilitySnapshot;
   runId?: string;
   suppressErrorNotice?: boolean;
@@ -312,6 +317,8 @@ export type ReplyOutputContractApplyOptions = {
 
 type MiddlewareContextLike = {
   options?: QqbotChatLunaContextOptionsLike & {
+    invocation?: { toolMask?: import('../../../types/tool-policy.js').ToolMask; requestId: string; delivery: 'capture'; source: { kind: string }; variables: Record<string, unknown>; signal?: AbortSignal; persist: boolean };
+    finalResponseMessage?: { content?: unknown; [key: string]: unknown } | null;
     messageId?: string;
     inputMessage?: ReplyInputMessageLike;
     responseMessage?: {
@@ -413,18 +420,6 @@ type ChatLunaLike = {
       stage?: string;
     }) => void;
   };
-  normalizeResearchReplyHistory?: (
-    room: Record<string, unknown>,
-    finalVisibleText: string,
-    updatedAt?: Date,
-  ) => Promise<unknown>;
-  registerCallbacksProvider?: (provider: ChatCallbacksProviderLike) => () => void;
-  registerAgentEventProvider?: (provider: (input: {
-    session: Session;
-    conversation: { id?: unknown };
-    requestId: string;
-    event: AgentEvent;
-  }) => Promise<void> | void) => () => void;
   chatChain?: {
     middleware: (name: string, middleware: (session: unknown, context: unknown) => Promise<number>) => {
       after: (name: string) => { before: (name: string) => unknown };
@@ -1243,7 +1238,7 @@ async function normalizeResearchReplyHistory(
 ): Promise<void> {
   const chatluna = (ctx.get?.('chatluna') ?? (ctx as { chatluna?: any }).chatluna) as ChatLunaLike | undefined;
   const conversationId = typeof room?.conversationId === 'string' ? room.conversationId.trim() : '';
-  const normalizeHistory = requireReplyHistoryNormalizer(chatluna);
+  const normalizeHistory = requireReplyHistoryNormalizer(ctx);
   if (!conversationId) {
     throw new Error('reply runtime history normalization requires room.conversationId.');
   }
@@ -1263,13 +1258,8 @@ async function normalizeResearchReplyHistory(
   );
 }
 
-function requireReplyHistoryNormalizer(
-  chatluna: { normalizeResearchReplyHistory?: (room: Record<string, unknown>, visibleHistoryText: string) => Promise<unknown> } | undefined,
-): (room: Record<string, unknown>, visibleHistoryText: string) => Promise<unknown> {
-  if (typeof chatluna?.normalizeResearchReplyHistory !== 'function') {
-    throw new Error('reply runtime requires chatluna.normalizeResearchReplyHistory.');
-  }
-  return chatluna.normalizeResearchReplyHistory.bind(chatluna);
+function requireReplyHistoryNormalizer(ctx: Context) {
+  return (room: Record<string, unknown>, text: string) => reconcileNativeHistory(ctx, room, text);
 }
 
 function buildTextOnlyAssistantHistoryText(
@@ -1421,7 +1411,7 @@ function registerReplyRunRequestModelGuard(args: {
       const providerFailure = readReplyProviderHttpFailure(error);
       if (providerFailure) {
         logger.error(
-          'reply model upstream failure: runId=%s conversationId=%s chatlunaCode=%s operation=%s httpStatus=%s providerCode=%s providerMessage=%j retryable=%s',
+          'reply model upstream failure: runId=%s conversationId=%s chatlunaCode=%s operation=%s httpStatus=%s providerCode=%s providerMessage=%j',
           runId,
           conversationId ?? '<unknown>',
           String(providerFailure.chatlunaCode),
@@ -1429,7 +1419,6 @@ function registerReplyRunRequestModelGuard(args: {
           String(providerFailure.httpStatus),
           providerFailure.providerCode ?? '<none>',
           providerFailure.providerMessage ?? '<none>',
-          providerFailure.retryable ? 'true' : 'false',
         );
       }
       if (error instanceof Error && error.stack) {
@@ -1501,45 +1490,6 @@ function readAgentTerminalContractFailure(error: unknown): { code: string } | nu
   return null;
 }
 
-type ReplyProviderHttpFailure = {
-  chatlunaCode: number;
-  operation: string;
-  httpStatus: number;
-  providerCode: string | null;
-  providerMessage: string | null;
-  retryable: boolean;
-};
-
-function readReplyProviderHttpFailure(error: unknown): ReplyProviderHttpFailure | null {
-  if (!(error instanceof Error) || error.name !== 'ChatLunaError') return null;
-  const chatlunaError = error as Error & {
-    errorCode?: unknown;
-    originError?: unknown;
-    retryable?: unknown;
-  };
-  const origin = chatlunaError.originError;
-  if (!(origin instanceof Error) || origin.name !== 'ChatLunaHttpError') return null;
-  const httpError = origin as Error & {
-    operation?: unknown;
-    status?: unknown;
-    providerCode?: unknown;
-    providerMessage?: unknown;
-  };
-  if (typeof chatlunaError.errorCode !== 'number' || typeof httpError.status !== 'number') return null;
-  if (typeof httpError.operation !== 'string' || !httpError.operation.trim()) return null;
-  return {
-    chatlunaCode: chatlunaError.errorCode,
-    operation: httpError.operation,
-    httpStatus: httpError.status,
-    providerCode: typeof httpError.providerCode === 'string' && httpError.providerCode.trim()
-      ? httpError.providerCode.trim()
-      : null,
-    providerMessage: typeof httpError.providerMessage === 'string' && httpError.providerMessage.trim()
-      ? httpError.providerMessage.trim()
-      : null,
-    retryable: chatlunaError.retryable !== false,
-  };
-}
 
 function getReplyV2State(session: SessionWithVoiceState): ReplyV2State {
   const current = session.state ?? {};
@@ -2824,9 +2774,6 @@ export function apply(ctx: Context, config: Config = {}): void {
   const replyDeliveryCheckpointStore = new ReplyDeliveryCheckpointStore(
     services.database,
     Date.now,
-    async (record) => {
-      if (dialogueBackend) await dialogueBackend.store.archiveDelivery(record);
-    },
   );
   const replyDeliveryCheckpointByRunId = new Map<string, ReplyDeliveryCheckpointRecord>();
   const replyDeliveryCheckpointStrand = createKeyedStrandRunner();
@@ -2840,7 +2787,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   const recoverPersistedReplyDeliveries = async (
     conversationId?: string,
   ) => {
-    const normalizeHistory = requireReplyHistoryNormalizer(resolveChatLunaService());
+    const normalizeHistory = requireReplyHistoryNormalizer(ctx);
     return recoverReplyDeliveryCheckpoints({
       store: replyDeliveryCheckpointStore,
       conversationId,
@@ -2993,16 +2940,8 @@ export function apply(ctx: Context, config: Config = {}): void {
     return context;
   };
 
-  let dialogueBackend: DialogueBackend | undefined;
-  let dialogueDispose: (() => void) | null = null;
-  const ensureDialogueBackendRegistered = (): boolean => {
-    if (dialogueDispose) return true;
-    const chatluna = resolveChatLunaService();
-    if (!chatluna) return false;
-    if (typeof chatluna.registerAgentEventProvider !== 'function') {
-      throw new Error('dialogue requires chatluna.registerAgentEventProvider.');
-    }
-    const backend = new DialogueBackend(ctx as Context & { chatluna: ChatLunaService }, async (arg, text) => {
+  const disposeNativeChat = registerNativeChat(ctx, {
+    say: async (arg, text) => {
         const rawSession = arg.session;
         const replyRunId = arg.requestId;
         const session = rawSession as SessionWithVoiceState;
@@ -3043,7 +2982,8 @@ export function apply(ctx: Context, config: Config = {}): void {
           }
           return true;
         });
-      }, undefined, async (arg, file) => {
+    },
+    file: async (arg, file) => {
         const session = arg.session as SessionWithVoiceState;
         const runId = arg.requestId;
         const run = replyRuntime.getRun(runId);
@@ -3070,20 +3010,9 @@ export function apply(ctx: Context, config: Config = {}): void {
           if (!replyRuntime.recordProgressVisibleLine(runId, historyText)) throw new Error('File upload completed after the active turn ended.');
           return true;
         });
-      });
-    dialogueBackend = backend;
-    ctx.on('chatluna/after-conversation-clear-history', (payload) => backend.clear(payload.conversation.id, false));
-    ctx.on('chatluna/after-conversation-delete', (payload) => backend.clear(payload.conversation.id, true));
-    const unregisterBackend = (ctx as Context & { chatluna: ChatLunaService }).chatluna.conversationRuntime.registerBackend(backend);
-    const unregisterEvents = chatluna.registerAgentEventProvider(async (input) => {
-      if (input.event.type !== 'tool-result') return;
-      for (const step of input.event.steps) {
-        artifactRegistry.registerObservation(getReplyRunId(input.session as SessionWithVoiceState) ?? input.requestId, step.action.tool, step.observation);
-      }
-    });
-    dialogueDispose = () => { unregisterBackend(); unregisterEvents(); };
-    return true;
-  };
+    },
+    observe: (runId, tool, output) => artifactRegistry.registerObservation(runId, tool, output),
+  });
 
   ctx.middleware(
     async (rawSession, next) => {
@@ -3165,7 +3094,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (!chatluna.contextManager) {
       throw new Error('reply runtime requires chatluna.contextManager.');
     }
-    requireReplyHistoryNormalizer(chatluna);
+    requireReplyHistoryNormalizer(ctx);
 
     const prepareBuilder = chain.middleware('qqbot_reply_runtime_prepare', async (rawSession, rawContext) => {
         const session = rawSession as SessionWithVoiceState;
@@ -3175,6 +3104,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
         }
         suppressReplyErrorNotice(session);
+        getReplyTransportState(session).nativeContext = context;
 
         const room = resolveChatLunaRoomLike(context.options) as ReplyRuntimeRoomLike | undefined;
         const conversationId = room?.conversationId?.trim();
@@ -3250,7 +3180,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     prepareBuilder.after('read_chat_message');
     prepareBuilder.after('resolve_conversation');
     prepareBuilder.after('chatluna_model_guard');
-    prepareBuilder.before('message_delay');
+    prepareBuilder.after('message_delay');
     prepareBuilder.before('qqbot_turn_context');
     prepareBuilder.before('qqbot_reply_transport_policy');
 
@@ -3370,11 +3300,20 @@ export function apply(ctx: Context, config: Config = {}): void {
             },
             outputProtocol: replyOutputContract.protocol,
           });
+          if (context.options) {
+            context.options.invocation = {
+              requestId: runId, delivery: 'capture', source: { kind: 'qqbot' },
+              variables: {}, signal: replyRuntime.getRequestSignal(runId) ?? undefined, persist: true,
+              toolMask: await resolveNativeToolMask(ctx, session, route, { conversationId, chatMode: 'plugin' }),
+            };
+            context.options.messageId = runId;
+          }
           applyReplyOutputContract(context.options?.inputMessage, {
             modelTarget: mainModelTarget,
             capabilitySnapshot: schemaCapabilitySnapshot,
             replyOutputContract,
           });
+          await prepareNativeInput(ctx, session, conversationId, context.options!.inputMessage as never, runId);
           return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
         } catch (error) {
           finishReplyRun(session, runId);
@@ -3414,7 +3353,9 @@ export function apply(ctx: Context, config: Config = {}): void {
         }
         suppressReplyErrorNotice(session);
 
-        const responseMessage = context.options?.responseMessage;
+        const responseMessage = context.options?.finalResponseMessage
+          ? nativeOutputForDelivery(context.options.finalResponseMessage)
+          : context.options?.responseMessage;
         if (!responseMessage) {
           const unfinishedRunId = getReplyRunId(session);
           if (unfinishedRunId) {
@@ -3429,6 +3370,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           }
           return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
         }
+        await ctx.parallel('qqbot/validate-final-reply', session);
         let runId = getReplyRunId(session);
         let room: ReplyRuntimeRoomLike | undefined;
         let conversationId: string | undefined;
@@ -3727,7 +3669,7 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   ctx.on('ready', async () => {
     ensureReplyRuntimeMiddlewaresRegistered();
-    ensureDialogueBackendRegistered();
+    await migrateDeliveryMarkers(ctx);
     const recovery = await recoverPersistedReplyDeliveries();
     if (recovery.scanned > 0) {
       logger.warn(
@@ -3738,7 +3680,6 @@ export function apply(ctx: Context, config: Config = {}): void {
       );
     }
 
-    dialogueBackend?.start();
 
     if (isVoiceOutputConfigured(runtime)) {
       const ttsState = getTtsCapabilityState(runtime, sharedReplyTransportTtsCapabilityStates);
@@ -3754,7 +3695,6 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   ctx.on('chatluna/chat-chain-added', () => {
     ensureReplyRuntimeMiddlewaresRegistered();
-    ensureDialogueBackendRegistered();
   });
 
   ctx.on('dispose', async () => {
@@ -3762,8 +3702,6 @@ export function apply(ctx: Context, config: Config = {}): void {
       clearTimeout(initialTtsProbeTimer);
       initialTtsProbeTimer = null;
     }
-    await dialogueBackend?.dispose();
-    dialogueDispose?.();
-    dialogueDispose = null;
+    disposeNativeChat();
   });
 }

@@ -264,11 +264,11 @@ describe('chatluna model guard runtime shape', () => {
     };
 
     await expect(guard?.({ stripped: { content: 'hi' } }, context)).resolves.not.toBe(1);
-    expect(conversation.model).toBe('qqbot-primary/main-chat');
+    expect(conversation.model).toBe('qqbot-primary.main-chat/provider-main-chat');
     expect(harness.database.set).toHaveBeenCalledWith(
       'chatluna_conversation',
       { id: 'conv-1' },
-      { model: 'qqbot-primary/main-chat' },
+      { model: 'qqbot-primary.main-chat/provider-main-chat' },
     );
     expect(harness.chatluna.awaitLoadPlatform).toHaveBeenCalledWith(
       'qqbot-primary',
@@ -348,12 +348,12 @@ describe('chatluna model guard runtime shape', () => {
     expect(harness.chatluna.conversation.createConversation).toHaveBeenCalledWith(session, {
       bindingKey: 'shared:onebot:guild:829573670',
       title: 'New Conversation',
-      model: 'qqbot-primary/main-chat',
+      model: 'qqbot-primary.main-chat/provider-main-chat',
       preset: 'saki',
       chatMode: 'plugin',
     });
     expect(context.options.conversation.conversation?.model).toBe(
-      'qqbot-primary/main-chat',
+      'qqbot-primary.main-chat/provider-main-chat',
     );
     expect(harness.database.set).not.toHaveBeenCalled();
   });

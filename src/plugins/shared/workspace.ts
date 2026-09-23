@@ -2,7 +2,7 @@ import type { Context } from 'koishi';
 import type { ChatLunaToolRunnable } from 'koishi-plugin-chatluna/llm-core/platform/types';
 
 interface WorkspaceComputer {
-  getToolSession(config: ChatLunaToolRunnable): Promise<{ writeFile(path: string, content: Uint8Array): Promise<void> }>;
+  getToolSession(config: ChatLunaToolRunnable): Promise<{ readonly cwd: string; writeFile(path: string, content: Uint8Array): Promise<unknown> }>;
   publishFile(paths: string[], config: ChatLunaToolRunnable): Promise<Array<{ url: string; name: string }>>;
 }
 export function requireWorkspaceComputer(ctx: Context): WorkspaceComputer {

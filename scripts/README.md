@@ -5,15 +5,14 @@
 | 用途 | 入口 | 使用方式或调用方 |
 | --- | --- | --- |
 | 构建运行产物 | `build-runtime.sh` | `pnpm build` |
-| 构建 / 检查相邻 ChatLuna | `ensure-chatluna-build.sh` | `pnpm chatluna:build` / `pnpm runtime:check` |
-| 启动前检查产物 | `verify-runtime-artifacts.mjs` | 构建、启动和部署调用 |
+| 验证运行产物 | `verify-runtime-artifacts.mjs` | `pnpm runtime:check`；构建、启动和部署调用 |
+| 迁移原生 Agent 配置 | `migrate-native-agent.mjs <config.json>` | 部署安装器离线调用，执行前备份配置 |
 | 验证最小 Koishi 启动 | `smoke-koishi-start.sh` | `pnpm smoke:start` |
 | 加载环境并启动 Koishi | `run-koishi-with-env.sh` | package.json 启动入口 |
 | 启动 LLBot | `run-llbot-host.sh` | 生产 systemd 调用 |
 | 等待登录网络就绪 | `wait-pmhq-login-network.sh` | 生产 systemd 调用 |
 | 检查服务健康 | `verify-qqbot-host-runtime.sh` | 部署验证和登录恢复调用 |
 | QQ 登录恢复 | `server-recover-qq-login.sh` | 在服务器执行 `prepare` / `restore`，见部署说明 |
-| 停止 Agent 工作区容器 | `stop-agent-workspace-containers.sh` | 部署和服务生命周期调用 |
 | 验证管理端 Origin | `validate-admin-config.mjs` | 安装和部署验证调用 |
 | 验证服务器语音配置 | `validate-server-voice-env.mjs` | 手动运行，检查目标 env 文件 |
 | 完整聊天链路探针 | `probe-local-bot.sh` | 先看 `--help`；隔离身份、拦截发送、清理会话 |

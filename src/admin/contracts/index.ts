@@ -4,7 +4,7 @@ import {
   ContextPresetBlockSchema,
   PresetIdSchema,
   RolePresetDefinitionV1Schema,
-} from 'koishi-plugin-chatluna/preset-schema';
+} from '../../plugins/shared/presets/schema.js';
 import {
   connectionIdSchema,
   modelConfigAggregateSchema,
@@ -482,7 +482,7 @@ export const contextSnapshotSchema = z.object({
   transportModel: z.string().min(1).nullable().optional(),
   requestMode: z.enum(['chat_completions', 'responses']).nullable().optional(),
   stream: z.boolean(),
-  semanticStage: z.literal('before_provider_serialization'),
+  semanticStage: z.literal('before_model_invoke'),
   effectivePresetId: presetIdSchema.nullable().optional(),
   presetResolution: presetResolutionSchema,
   presetRevision: z.string().min(1).nullable().optional(),

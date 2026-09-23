@@ -1,92 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { readReplyProviderHttpFailure } from '../src/plugins/reply/provider-failure.js';
 
-vi.mock('koishi-plugin-chatluna', () => ({
-  logger: {
-    error: vi.fn(),
-  },
-}));
-vi.mock('koishi-plugin-chatluna/llm-core/utils/count_tokens', () => ({
-  getModelContextSize: vi.fn(),
-}));
-vi.mock('koishi-plugin-chatluna/utils/sse', () => ({
-  sseIterable: vi.fn(),
-}));
-vi.mock('koishi-plugin-chatluna/utils/string', () => ({
-  getImageMimeType: vi.fn(),
-  getMessageContent: vi.fn(),
-  getMimeTypeFromSource: vi.fn(),
-  isMessageContentImageUrl: vi.fn(),
-}));
-vi.mock('koishi-plugin-chatluna/utils/langchain', () => ({
-  isChatLunaUserMessage: vi.fn(),
-  isMessageContentAudio: vi.fn(),
-}));
-vi.mock('koishi-plugin-chatluna/utils/logger', () => ({
-  logger: undefined,
-  trackLogToLocal: vi.fn(),
-}));
-vi.mock('koishi-plugin-chatluna/utils/object', () => ({
-  deepAssign: vi.fn(),
-}));
-
-import {
-  ChatLunaError,
-  ChatLunaHttpError,
-  isRetryableModelError,
-} from 'koishi-plugin-chatluna/utils/error';
-import { resolveChatlunaSiblingPackageRoot } from './helpers/chatluna-paths.js';
-
-async function captureResponseError(status: number, body: unknown): Promise<ChatLunaError> {
-  const sharedAdapterUrl = pathToFileURL(
-    join(resolveChatlunaSiblingPackageRoot('shared-adapter'), 'lib/index.mjs'),
-  ).href;
-  const { processResponseApiResponse } = await import(sharedAdapterUrl) as {
-    processResponseApiResponse: (response: Response) => Promise<unknown>;
-  };
-  try {
-    await processResponseApiResponse(new Response(JSON.stringify(body), {
-      status,
-      headers: { 'content-type': 'application/json' },
-    }));
-  } catch (error) {
-    if (error instanceof ChatLunaError) return error;
-    throw error;
-  }
-  throw new Error(`expected HTTP ${status} to reject`);
-}
-
-describe('ChatLuna provider HTTP diagnostics', () => {
-  it('preserves quota status, provider code, and non-retryable classification', async () => {
-    const error = await captureResponseError(402, {
-      error: {
-        message: 'You have exceeded your monthly quota',
-        code: 'quota_exceeded',
-      },
+describe('native provider error diagnostics', () => {
+  it.each([402, 502])('retains HTTP %i and provider details through nested native errors', status => {
+    const origin = new Error(`Error when calling responses, Status: ${status} Gateway, Response: {"error":{"code":"quota_exceeded","message":"quota exhausted"}}`);
+    const native = Object.assign(new Error('ChatLuna request failed'), { errorCode: 103, originError: origin });
+    expect(readReplyProviderHttpFailure(new Error('outer', { cause: native }))).toEqual({
+      chatlunaCode: 103, operation: 'responses', httpStatus: status,
+      providerCode: 'quota_exceeded', providerMessage: 'quota exhausted',
     });
-
-    expect(error.originError).toBeInstanceOf(ChatLunaHttpError);
-    expect(error.originError).toMatchObject({
-      status: 402,
-      providerCode: 'quota_exceeded',
-      providerMessage: 'You have exceeded your monthly quota',
-    });
-    expect(isRetryableModelError(error)).toBe(false);
   });
-
-  it('keeps gateway failures retryable', async () => {
-    const error = await captureResponseError(502, {
-      error: {
-        message: 'Copilot Auto router transport failed',
-        code: 'upstream_transport_error',
-      },
-    });
-
-    expect(error.originError).toMatchObject({
-      status: 502,
-      providerCode: 'upstream_transport_error',
-    });
-    expect(isRetryableModelError(error)).toBe(true);
+  it('retains non-JSON upstream failure status without inventing a provider code', () => {
+    const error = Object.assign(new Error('request failed'), { originError: new Error('Error when calling completion, Status: 502 Bad Gateway, Response: <html>gateway failure</html>') });
+    expect(readReplyProviderHttpFailure(error)).toMatchObject({ httpStatus: 502, providerCode: null });
   });
 });

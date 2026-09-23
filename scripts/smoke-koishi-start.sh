@@ -4,7 +4,6 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-./scripts/ensure-chatluna-build.sh --check
 node ./scripts/verify-runtime-artifacts.mjs --config koishi.yml
 
 mkdir -p "$ROOT_DIR/.runtime"
@@ -15,7 +14,7 @@ export QQBOT_MODEL_CONFIG_PATH="$SMOKE_RUNTIME_DIR/model-config.json"
 export QQBOT_MODEL_CONFIG_KEK_PATH="$SMOKE_RUNTIME_DIR/model-config.kek"
 export QQBOT_NATURAL_TRIGGER_CONFIG_PATH="$SMOKE_RUNTIME_DIR/natural-trigger.json"
 export SQLITE_PATH="$SMOKE_RUNTIME_DIR/koishi.db"
-export CHATLUNA_AGENT_DATA_DIR="$SMOKE_RUNTIME_DIR/chatluna"
+export SMOKE_AGENT_DATA_DIR="$SMOKE_RUNTIME_DIR/data/chatluna"
 export CHATLUNA_COMMON_FS=true
 export CHATLUNA_COMMON_FS_SCOPE_PATH="$SMOKE_RUNTIME_DIR/computer"
 
@@ -58,24 +57,26 @@ export QQ_VOICE_OUTPUT_LANGUAGE="${QQ_VOICE_OUTPUT_LANGUAGE:-zh}"
 export QQBOT_ADMIN_ORIGIN="${QQBOT_ADMIN_ORIGIN:-http://127.0.0.1:${KOISHI_PORT}}"
 export QQBOT_ADMIN_SSH_ORIGIN="${QQBOT_ADMIN_SSH_ORIGIN:-http://127.0.0.1:${KOISHI_PORT}}"
 mkdir -p "$CHATLUNA_COMMON_FS_SCOPE_PATH"
-mkdir -p "$CHATLUNA_AGENT_DATA_DIR/agents"
+mkdir -p "$SMOKE_AGENT_DATA_DIR/agents"
 
 node --input-type=module <<'NODE'
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 await writeFile(
-  join(process.env.CHATLUNA_AGENT_DATA_DIR, 'agents/config.json'),
+  join(process.env.SMOKE_AGENT_DATA_DIR, 'agents/config.json'),
   `${JSON.stringify({
     version: 4,
     computer: {
-      defaultProvider: 'podman',
-      podman: {
+      defaultProvider: 'local',
+      local: {
         enabled: true,
-        image: 'localhost/qqbot-agent-workspace:latest',
-        memoryMb: 1024,
-        pidsLimit: 256,
+        sandboxMode: 'workspace-write',
+        approvalMode: 'never',
+        dangerouslySkipPermissions: false,
+        scopePath: process.env.CHATLUNA_COMMON_FS_SCOPE_PATH,
         commandTimeoutMs: 30_000,
+        networkPolicy: 'block',
       },
     },
   }, null, 2)}\n`,
@@ -154,6 +155,7 @@ await modelConfig.createInitial({
         connectionId: 'smoke',
         modelId: 'chat',
       },
+      { workload: 'groupSummary.generate', mode: 'inheritMain' },
       { workload: 'naturalTrigger.decision', mode: 'disabled' },
       { workload: 'agent.subagent.default', mode: 'inheritInvocation' },
       { workload: 'sticker.index', mode: 'disabled' },
@@ -199,6 +201,9 @@ await writeNaturalTriggerConfigDocumentAtomic(
 );
 NODE
 
+ln -s "$ROOT_DIR/dist" "$SMOKE_RUNTIME_DIR/dist"
+ln -s "$ROOT_DIR/node_modules" "$SMOKE_RUNTIME_DIR/node_modules"
+cp "$ROOT_DIR/package.json" "$SMOKE_RUNTIME_DIR/package.json"
 cp koishi.yml "$TMP_KOISHI_YML"
 
 node --input-type=module - "$TMP_KOISHI_YML" <<'NODE'
@@ -230,9 +235,11 @@ const keep = new Set([
   './dist/plugins/automation:automation',
   './dist/plugins/reply:voice',
   'chatluna:0qm1bk',
+  './dist/plugins/presets:presets',
   'chatluna-agent:computer-agent',
+  'chatluna-multimodal-service:multimodal',
   'puppeteer:0vx5c7',
-  'chatluna-web-run-service:web',
+  './dist/plugins/web-run:web',
   './dist/plugins/sticker:sticker',
   './dist/plugins/model-guard:mjddgg',
 ]);
@@ -259,7 +266,7 @@ writeFileSync(filePath, YAML.stringify(config), 'utf8');
 NODE
 
 set +e
-timeout 25s pnpm exec koishi start "$TMP_KOISHI_YML" >"$LOG_FILE" 2>&1 &
+(cd "$SMOKE_RUNTIME_DIR" && timeout "${QQBOT_SMOKE_SECONDS:-25}s" "$ROOT_DIR/node_modules/.bin/koishi" start "$TMP_KOISHI_YML") >"$LOG_FILE" 2>&1 &
 koishi_pid=$!
 set -e
 
@@ -269,7 +276,7 @@ import { request } from 'node:http';
 import WebSocket from 'ws';
 
 const baseUrl = `http://127.0.0.1:${process.env.KOISHI_PORT}`;
-const requiredTools = ['skill', 'file_read', 'bash'];
+const requiredTools = ['skill', 'file_read', 'bash', 'read_files'];
 let lastDetail = 'Koishi HTTP server did not become ready';
 
 function requestStatusWithHost(path, host) {
@@ -290,12 +297,12 @@ function requestStatusWithHost(path, host) {
 
 for (let attempt = 0; attempt < 60; attempt += 1) {
   try {
-    const policiesResponse = await fetch(`${baseUrl}/api/admin/v1/policies`);
+    const policiesResponse = await fetch(`${baseUrl}/api/admin/v1/agent/tools/policy`);
     if (!policiesResponse.ok) {
       lastDetail = `policies endpoint returned HTTP ${policiesResponse.status}`;
     } else {
       const policies = await policiesResponse.json();
-      const catalog = Array.isArray(policies?.tools?.catalog) ? policies.tools.catalog : [];
+      const catalog = Array.isArray(policies?.catalog) ? policies.catalog : [];
       const registered = new Map(catalog.map((tool) => [tool.toolName, tool.registered === true]));
       const missing = requiredTools.filter((name) => registered.get(name) !== true);
       if (missing.length === 0) {
@@ -379,7 +386,7 @@ if ! grep -F "dist/plugins/reply:voice" "$LOG_FILE" >/dev/null; then
   exit 1
 fi
 
-if ! grep -F "loader apply plugin chatluna-web-run-service:web" "$LOG_FILE" >/dev/null; then
+if ! grep -F "dist/plugins/web-run:web" "$LOG_FILE" >/dev/null; then
   echo "Koishi smoke startup did not load chatluna-web-run-service plugin." >&2
   exit 1
 fi
@@ -415,7 +422,7 @@ if ! grep -F "loader apply plugin chatluna-agent:computer-agent" "$LOG_FILE" >/d
   exit 1
 fi
 
-if ! grep -F "admin-api independent admin workspace registered at /" "$LOG_FILE" >/dev/null; then
+if ! grep -F "admin-api runtime admin API registered at /api/admin/v1" "$LOG_FILE" >/dev/null; then
   echo "Koishi smoke startup did not complete admin-api registration." >&2
   exit 1
 fi

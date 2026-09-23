@@ -13,7 +13,7 @@ Production is deployed as one clean instance on `km6`. The server runs the full 
   .staging/   install transaction area, cleared after deploy
 ```
 
-`app` contains the bundled `qqbot` and `chatluna` trees. `data` contains databases, QQ login state, LLBot runtime state, ChatLuna storage, runtime context and role preset catalogs, stickers, and caches. `shared` contains `.env.server` and the generated `.env.runtime`.
+`app` contains the bundled `qqbot` tree; official ChatLuna npm packages are installed from the lockfile. `data` contains databases, QQ login state, LLBot runtime state, ChatLuna storage, runtime context and role preset catalogs, stickers, and caches. `shared` contains `.env.server` and the generated `.env.runtime`.
 
 The deploy scripts may replace only `/opt/qqbot/app` and may clear only `/opt/qqbot/incoming` and `/opt/qqbot/.staging`. They must preserve `/opt/qqbot/data` and `/opt/qqbot/shared`.
 
@@ -71,11 +71,11 @@ cd ~/code/qqbot
 deploy/deploy.sh km6
 ```
 
-The local script first removes any stale partial upload at `/opt/qqbot/incoming/qqbot.tar.gz.upload`, then compares the current `qqbot` and `chatluna` commit SHAs with `/opt/qqbot/app/build-manifest.json`. If the server already has the same pair of commits, deploy exits without running typecheck, tests, build, upload, or install. Set `QQBOT_FORCE_DEPLOY=1` to force a full deploy.
+The local script first removes any stale partial upload at `/opt/qqbot/incoming/qqbot.tar.gz.upload`, then compares the current `qqbot` commit SHA with `/opt/qqbot/app/build-manifest.json`. If the server already has the same commit, deploy exits without running typecheck, tests, build, upload, or install. Set `QQBOT_FORCE_DEPLOY=1` to force a full deploy.
 
-The `qqbot` package is always built and bundled from the current `HEAD` commit. Local uncommitted `qqbot` changes may exist during deploy; they are ignored and are not copied into the deployment artifact. The temporary `HEAD` snapshot lives under `.runtime/tmp/deploy/<run-id>` and is removed when the deploy command exits.
+The `qqbot` package is always built and bundled from the current `HEAD` commit. The archived HEAD installs its own dependencies with `pnpm install --frozen-lockfile`. Local uncommitted `qqbot` changes may exist during deploy; they are ignored and are not copied into the deployment artifact. The temporary `HEAD` snapshot lives under `.runtime/tmp/deploy/<run-id>` and is removed when the deploy command exits.
 
-When a full deploy is required, the script runs typecheck, tests, build, packages `qqbot` with the sibling `../chatluna` checkout, uploads one tarball, and asks the server installer to replace the single active instance. LLBot release zips are cached locally under `.runtime/tmp/deploy-cache`.
+When a full deploy is required, the script runs typecheck, tests, build, packages `qqbot` with its npm lockfile, uploads one tarball, and asks the server installer to replace the single active instance. LLBot release zips are cached locally under `.runtime/tmp/deploy-cache`.
 
 Deployment accepts Model Config V4 and the current Context/Role and natural-trigger configuration. Initialize and validate these documents before installation.
 
@@ -152,3 +152,27 @@ Use `systemctl restart qqbot-pmhq.service` only for explicit QQ login recovery. 
 Before installing this release, stop Koishi, back up `/opt/qqbot/data/model-config.json`, and remove its top-level `migration` field and the `affinity.analysis` and `memory.extract` bindings. Keep all active bindings, connections, model profiles, and encrypted secrets. The installer validates the document against the shipped schema before activation.
 
 Finish any active deployment transaction with its original installer before updating. New transactions use schema version 2 and retain application/database snapshot recovery and runtime ownership checks.
+
+## Native ChatLuna and shared task workspace
+
+ChatLuna uses fixed official npm releases, installed with `pnpm install --frozen-lockfile`. The installer links
+`app/qqbot/data/chatluna` to `/opt/qqbot/data/chatluna`; Agent data survives
+application replacement without a custom ChatLuna environment variable.
+
+`qqbot-open-terminal.service` is a Quadlet-managed shared task container. It
+uses the official `ghcr.io/open-webui/open-terminal` image, listens only on
+`127.0.0.1:18890`, and persists `/home/user` under `data/open-terminal`.
+Its memory, CPU and process limits are declared in `render-systemd.mjs`.
+The installer creates `shared/.env.open-terminal` without printing its key;
+Koishi and the container read this file. Never mount the bot's data or a
+Podman/Docker socket into the task container.
+
+`scripts/migrate-native-agent.mjs` converts retired Podman configuration to
+native Open Terminal and disables native host execution. Existing configured
+remote services are preserved. All QQ groups share the container's files.
+Closing an Agent session preserves files. Old per-group volumes are preserved
+and are not automatically merged into the shared workspace.
+
+The first image pull can be large. A failed task service must be diagnosed with
+`systemctl status qqbot-open-terminal.service` and its journal before enabling
+workspace tasks. This service participates in `qqbot.target` start/stop/restart.

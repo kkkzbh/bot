@@ -1,5 +1,5 @@
 import { Context, Logger, Schema } from 'koishi';
-import type { PresetService } from 'koishi-plugin-chatluna/preset';
+import type { PresetService } from '../presets/index.js';
 import type { PlatformService } from 'koishi-plugin-chatluna/llm-core/platform/service';
 import type { ModelUsagePayload } from 'koishi-plugin-chatluna/llm-core/platform/usage';
 import type { CopilotOAuthBridgeService } from '../copilot-oauth/index.js';
@@ -32,6 +32,7 @@ export const inject = {
     'server',
     'database',
     'chatluna',
+    'qqbotPresets',
     'chatluna_agent',
     'modelConfig',
     'naturalTriggerConfig',
@@ -59,7 +60,6 @@ export const Config: Schema<Config> = Schema.object({
 
 type RuntimeContext = Context & {
   chatluna: {
-    preset: PresetService;
     platform: PlatformService;
   };
   chatluna_agent: ChatLunaAgentRuntimeService;
@@ -87,7 +87,7 @@ export function apply(ctx: Context, config: Config): void {
     (message) => logger.warn('%s', message),
   );
   ensureOperationalEventTables(ctx);
-  ctx.on('chatluna/model-context', async (payload: ModelContextPayload) => {
+  ctx.on('qqbot/model-context', async (payload: ModelContextPayload) => {
     contextSnapshots.ingestContext(payload);
   });
   ctx.on('chatluna/model-usage', async (payload: ModelUsagePayload) => {

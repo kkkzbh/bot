@@ -87,8 +87,8 @@ export function buildNativeJsonOutputContractLines(_options: ReplyOutputLanguage
 export function buildChatReplyV1OutputContractLines(options: ReplyOutputLanguageOptions = {}): string[] {
   return [
     '最终回复提交规则：',
-    `- 完成需要的查找、回忆或操作后，调用 \`${QQBOT_SUBMIT_REPLY_TOOL_NAME}\` 提交最终回复。`,
-    '- 最终回复只能通过这个工具提交；不要在工具调用外直接输出聊天正文。',
+    `- 需要语音、表情包、图片、分条发送或保持沉默时，调用 \`${QQBOT_SUBMIT_REPLY_TOOL_NAME}\` 提交最终回复。`,
+    '- 普通文字回复可以直接输出正文，由系统发送。不要手写内部协议。',
     '- `result.decision=reply` 时，用 `result.messages` 按发送顺序提交文字、结构块和工具产生的图片。',
     '- 普通聊天用 `message`；需要保留列表、代码或引用结构时用 `structured_block`。',
     '- `result.decision=no_reply` 时，`messages`、`voice_message`、`meme_message` 都填写 null。',
@@ -100,8 +100,8 @@ export function buildChatReplyV1OutputContractLines(options: ReplyOutputLanguage
 
 export function buildChatReplyV1FinalInstruction(options: ReplyOutputLanguageOptions = {}): string {
   return [
-    `完成本轮工作后，必须调用 \`${QQBOT_SUBMIT_REPLY_TOOL_NAME}\` 提交最终回复。`,
-    '不要直接输出普通文本、Markdown、JSON 或内部协议。',
+    `需要结构化发送时，调用 \`${QQBOT_SUBMIT_REPLY_TOOL_NAME}\` 提交最终回复。`,
+    '普通聊天可以直接输出文字；语音、表情包、图片和不回复决定通过工具提交，不要手写 JSON 或内部协议。',
     ...(options.canVoice === true
       ? ['当前允许 voice_message。']
       : ['当前不允许 voice_message，必须填 null。']),
@@ -150,13 +150,7 @@ export function createReplyOutputContract(args: {
       canMeme: args.canMeme,
       stickerIntentHints: args.stickerIntentHints,
     }),
-    overrideRequestParams: args.protocol === 'chat_reply_v1'
-      ? {
-          ...(args.overrideRequestParams ?? {}),
-          tool_choice: 'required',
-          parallel_tool_calls: false,
-        }
-      : args.overrideRequestParams,
+    overrideRequestParams: args.overrideRequestParams,
     terminalTool: args.protocol === 'chat_reply_v1'
       ? QQBOT_SUBMIT_REPLY_TOOL_NAME
       : null,

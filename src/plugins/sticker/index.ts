@@ -1,3 +1,4 @@
+import '../shared/chatluna-init.js';
 import { Context, Logger, Schema, type Session } from 'koishi';
 import {
   loadStickerCatalog,

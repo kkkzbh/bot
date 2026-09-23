@@ -1,9 +1,7 @@
+import { migrateNativeModelNames } from './migrate-model-names.js';
 import { isAbsolute, resolve } from 'node:path';
 import { Context, Logger, Schema } from 'koishi';
-import {
-  registerManagedOpenAIConnection,
-  type ManagedOpenAIRegistration,
-} from 'koishi-plugin-chatluna-openai-like-adapter';
+import { registerNativeModels, type NativeModelRegistration } from './native-adapter.js';
 import {
   CodexOAuthBridgeService,
 } from '../codex-oauth/index.js';
@@ -18,12 +16,11 @@ import {
   type ModelRuntimeSnapshot,
 } from '../model-config/index.js';
 import { createChatLunaResolver } from './binding-resolver.js';
-import { toManagedOpenAIModel } from './managed-model.js';
 
 export { createChatLunaResolver } from './binding-resolver.js';
 
 export const name = 'model-runtime';
-export const inject = { required: ['chatluna'] } as const;
+export const inject = { required: ['chatluna', 'database'] } as const;
 
 export interface Config {
   configPath: string;
@@ -35,11 +32,7 @@ export const Config: Schema<Config> = Schema.object({
   kekPath: Schema.string().required().description('Model credential KEK path.'),
 });
 
-type ChatLunaService = {
-  registerModelBindingResolver: (
-    resolver: ReturnType<typeof createChatLunaResolver>,
-  ) => () => void;
-};
+import type { ChatLunaService } from 'koishi-plugin-chatluna/services/chat';
 
 type RuntimeContext = Context & {
   chatluna: ChatLunaService;
@@ -49,8 +42,7 @@ interface PublishedRuntime {
   modelRuntime: ModelRuntimeClient;
   codexBridge: CodexOAuthBridgeService;
   copilotBridge: CopilotOAuthBridgeService;
-  disposeResolver: () => void;
-  registrations: ManagedOpenAIRegistration[];
+  registrations: NativeModelRegistration[];
 }
 
 const logger = new Logger(name);
@@ -92,6 +84,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     throw new Error('model runtime publish completed without a runtime snapshot.');
   }
   const activeRuntime = requirePublishedRuntime(published);
+  ctx.on('ready', () => migrateNativeModelNames(ctx, snapshot));
 
   provideService(ctx, 'modelConfig', modelConfig);
   provideService(ctx, 'modelRuntime', activeRuntime.modelRuntime);
@@ -118,9 +111,8 @@ async function publishRuntime(
   codexBridge: CodexOAuthBridgeService,
   copilotBridge: CopilotOAuthBridgeService,
 ): Promise<PublishedRuntime> {
-  const registrations: ManagedOpenAIRegistration[] = [];
+  const registrations: NativeModelRegistration[] = [];
   const executors = new Map<string, ModelConnectionExecutor>();
-  let disposeResolver: (() => void) | null = null;
 
   try {
     for (const connection of snapshot.connections) {
@@ -141,26 +133,21 @@ async function publishRuntime(
           apiKey: transport.apiKey,
         }),
       );
-      registrations.push(await registerManagedOpenAIConnection(ctx, {
-        id: connection.id,
-        baseUrl: transport.baseUrl,
-        apiKey: transport.apiKey ?? '',
-        models: models.map(toManagedOpenAIModel),
-      }));
+      registrations.push(registerNativeModels(ctx, connection.id, transport, models));
     }
 
-    disposeResolver = ctx.chatluna.registerModelBindingResolver(
-      createChatLunaResolver(snapshot),
-    );
+    const main = createChatLunaResolver(snapshot)({ workload: 'main.chat' });
+    if (main.mode !== 'dedicated') throw new Error('main.chat requires a dedicated model.');
+    ctx.chatluna.currentConfig.defaultModel = main.model;
+    ctx.chatluna.currentConfig.defaultEmbeddings = '无';
+
     return {
       modelRuntime: new ModelRuntimeClient(snapshot, executors),
       codexBridge,
       copilotBridge,
-      disposeResolver,
       registrations,
     };
   } catch (error) {
-    disposeResolver?.();
     for (const registration of [...registrations].reverse()) {
       await registration.dispose().catch(() => undefined);
     }
@@ -247,7 +234,6 @@ function requirePublishedRuntime(
 }
 
 async function disposePublishedRuntime(runtime: PublishedRuntime): Promise<void> {
-  runtime.disposeResolver();
   for (const registration of [...runtime.registrations].reverse()) {
     await registration.dispose();
   }

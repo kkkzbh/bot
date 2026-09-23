@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { serializeQqbotHumanMessageContent } from '../../chatluna/packages/core/src/utils/qqbot_speaker';
+import { serializeQqbotHumanMessageContent } from '../src/plugins/shared/speaker-format.js';
 
 describe('chatluna qqbot speaker serialization', () => {
   const speakerMeta = {

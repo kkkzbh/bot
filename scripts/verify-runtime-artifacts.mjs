@@ -7,11 +7,9 @@ import {
   statSync,
 } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
-import {
-  ContextPresetDefinitionV1Schema,
-  RolePresetDefinitionV1Schema,
-} from 'koishi-plugin-chatluna/preset-schema';
+let ContextPresetDefinitionV1Schema, RolePresetDefinitionV1Schema;
 import YAML from 'yaml';
+import { pathToFileURL } from 'node:url';
 
 function parseArgs(argv) {
   const options = {
@@ -111,16 +109,6 @@ async function main() {
   const distDir = resolveFromRoot(rootDir, options.dist);
   const config = YAML.parse(readFileSync(configPath, 'utf8'));
   const specs = [...collectLocalPluginSpecs(config)].sort();
-  validatePresetCatalog(
-    join(rootDir, 'data/chathub/role-presets'),
-    RolePresetDefinitionV1Schema,
-    'bundled role preset catalog',
-  );
-  validatePresetCatalog(
-    join(rootDir, 'data/chathub/context-presets'),
-    ContextPresetDefinitionV1Schema,
-    'bundled context preset catalog',
-  );
 
   if (specs.length === 0) {
     throw new Error(`no ./dist/plugins entries found in ${configPath}`);
@@ -158,10 +146,17 @@ async function main() {
     process.exit(1);
   }
 
-  if (specs.some((spec) => spec.split(':')[0] === './dist/plugins/reply')) {
-    const dialogue = await import('koishi-plugin-chatluna/dialogue');
-    if (typeof dialogue.ChatLunaChatPrompt !== 'function' || typeof dialogue.projectDialogueTurn !== 'function') throw new Error('Dialogue runtime entrypoint is incomplete.');
-  }
+  ({ ContextPresetDefinitionV1Schema, RolePresetDefinitionV1Schema } = await import(pathToFileURL(join(distDir, 'plugins/shared/presets/schema.js')).href));
+  validatePresetCatalog(
+    join(rootDir, 'data/chathub/role-presets'),
+    RolePresetDefinitionV1Schema,
+    'bundled role preset catalog',
+  );
+  validatePresetCatalog(
+    join(rootDir, 'data/chathub/context-presets'),
+    ContextPresetDefinitionV1Schema,
+    'bundled context preset catalog',
+  );
 
   console.log(`[info] Runtime artifacts verified: ${specs.length} local plugins from ${configPath}`);
 }

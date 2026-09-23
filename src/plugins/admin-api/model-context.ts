@@ -5,7 +5,7 @@ import {
   summarizeDataUrl,
   type ModelContextMessage,
   type ModelContextPayload,
-} from 'koishi-plugin-chatluna/context-trace';
+} from '../shared/presets/trace.js';
 import type { ModelUsagePayload } from 'koishi-plugin-chatluna/llm-core/platform/usage';
 import type {
   AdminJsonValue,

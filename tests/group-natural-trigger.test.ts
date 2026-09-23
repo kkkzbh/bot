@@ -354,20 +354,4 @@ describe('group natural trigger middleware', () => {
     expect(scheduler.stateSize).toBe(0);
   });
 
-  it('registers and disposes the ChatLuna allow resolver', async () => {
-    const harness = createHarness();
-    await harness.runReady();
-    const resolver = harness.registerAllowReplyResolver.mock.calls[0]?.[1] as
-      | AllowReplyResolver
-      | undefined;
-    expect(resolver).toBeTypeOf('function');
-    const session = createSession({ content: '祥子 在吗' });
-    let allowed: unknown;
-    await harness.middleware(session, async () => {
-      allowed = await resolver!({ session, context: {} });
-    });
-    expect(allowed).toBe(true);
-    await harness.runDispose();
-    expect(harness.disposeResolver).toHaveBeenCalledOnce();
-  });
 });

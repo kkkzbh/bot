@@ -39,12 +39,7 @@ node_modules/
 
 ## 本地开发
 
-当前 checkout 依赖相邻的 ChatLuna checkout：
-
-```text
-~/code/qqbot
-~/code/chatluna
-```
+ChatLuna 使用官方 npm 插件，版本固定在 `package.json` 与 `pnpm-lock.yaml` 中。开发和部署只需要 QQBot 仓库。
 
 在 `~/code/qqbot` 中安装依赖并验证：
 
@@ -55,7 +50,7 @@ pnpm test
 pnpm build
 ```
 
-`pnpm build` 会把运行产物写入 `dist/`。`dist/` 已被忽略，不应提交。
+`pnpm build` 先检查类型，再生成 Node.js 运行产物写入 `dist/`；不会编译或修改官方插件。`dist/` 已被忽略，不应提交。
 
 只修改独立管理端前端时，需要同时运行 `pnpm admin:typecheck` 与 `pnpm admin:build`。涉及 runtime backend、shared runtime types、Admin API contract，或 `koishi.yml` 使用的 managed env key 时，需要运行 `pnpm build`。
 
@@ -63,7 +58,7 @@ pnpm build
 
 生产服务在 `km6` 上通过 systemd 管理，操作见 [部署说明](deploy/README.md)。本地 `knix` 用于编辑、构建和测试。
 
-启动前只做 linked ChatLuna package 和 runtime artifacts 的 preflight check，不会隐式 build。
+启动前检查运行产物，不会隐式构建；官方插件由锁文件固定并在安装依赖时取得。
 
 ## 环境文件
 

@@ -6,36 +6,7 @@ import type {
 import {
   OpenAiConnectionExecutor,
 } from '../src/plugins/model-config/index.js';
-import {
-  toManagedOpenAIModel,
-} from '../src/plugins/model-runtime/managed-model.js';
-
 describe('managed OpenAI-compatible executor', () => {
-  it('passes every canonical request default to the managed ChatLuna profile', () => {
-    expect(toManagedOpenAIModel(createTarget().model)).toMatchObject({
-      requestMode: 'chatCompletions',
-      requestDefaults: {
-        temperature: 0.4,
-        topP: 0.9,
-        maxTokens: 2048,
-        reasoningEffort: 'medium',
-        thinkingMode: 'disabled',
-      },
-    });
-    expect(toManagedOpenAIModel(createTarget({
-      requestMode: 'responses',
-      structuredOutputProtocol: 'native_responses_json_schema',
-    }).model)).toMatchObject({
-      requestMode: 'responses',
-      requestDefaults: {
-        temperature: 0.4,
-        topP: 0.9,
-        maxTokens: 2048,
-        reasoningEffort: 'medium',
-        thinkingMode: 'disabled',
-      },
-    });
-  });
 
   it('serializes chat-completions vision and strict structured output requests', async () => {
     const fetchFn = mockFetch(async () => jsonResponse({

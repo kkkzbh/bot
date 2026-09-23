@@ -4001,7 +4001,7 @@ describe('hbu-jw plugin integration', () => {
     expect(server.post.mock.calls.some(([path]) => path === '/jw/automation/ingest/:token')).toBe(true);
   });
 
-  it('keeps guidance authorization on the triggering message and attaches the mandatory tool workflow', async () => {
+  it('keeps guidance authorization on the triggering message and requires validation before final delivery', async () => {
     vi.spyOn(HbuJwCourseGuidanceService.prototype, 'assertBound').mockResolvedValue(undefined);
     const dir = createTempDir();
     const database = createDatabase();
@@ -4012,7 +4012,7 @@ describe('hbu-jw plugin integration', () => {
       registeredTools.push(tool);
       return () => undefined;
     });
-    const eventHandlers = new Map<string, Array<() => unknown>>();
+    const eventHandlers = new Map<string, Array<(...args: any[]) => unknown>>();
     const on = vi.fn((event: string, handler: () => unknown) => {
       const handlers = eventHandlers.get(event) ?? [];
       handlers.push(handler);
@@ -4053,7 +4053,7 @@ describe('hbu-jw plugin integration', () => {
       naturalTriggerEnabled: true,
       naturalTriggerGroups: '100',
     });
-    for (const handler of eventHandlers.get('chatluna/chat-chain-added') ?? []) handler();
+
 
     const session = {
       platform: 'onebot',
@@ -4072,21 +4072,13 @@ describe('hbu-jw plugin integration', () => {
       expect(registeredTools.map((tool) => tool.authorization(session))).toEqual([true, true, true]);
       expect(registeredTools.map((tool) => tool.authorization({ ...session, messageId: 'message-2' })))
         .toEqual([false, false, false]);
-      await workflowMiddleware?.(session, { options: { inputMessage } });
+      const validate = eventHandlers.get('qqbot/validate-final-reply')![0];
+      expect(() => validate(session)).toThrow();
       return 'agent-result';
     });
 
     await expect(middleware.mock.calls[0]?.[0](session, next)).resolves.toBe('agent-result');
-    expect(workflowMiddleware).toBeTypeOf('function');
-    expect(inputMessage.additional_kwargs.overrideRequestParams).toEqual({
-      text: { format: { type: 'json_schema' } },
-      qqbot_required_tool_sequence: [
-        'hbu_jw_course_guidance_context',
-        'hbu_jw_course_offerings',
-        'hbu_jw_validate_course_recommendation',
-      ],
-      qqbot_required_tool_terminal: 'hbu_jw_validate_course_recommendation',
-    });
+
   });
 
   it('registers the three guidance tools and blocks an unbound guidance keyword before Agent handoff', async () => {
@@ -4122,7 +4114,6 @@ describe('hbu-jw plugin integration', () => {
       'hbu_jw_course_offerings',
       'hbu_jw_validate_course_recommendation',
     ]);
-    expect(registerAllowReplyResolver).toHaveBeenCalledWith('qqbot-hbu-jw-course-guidance', expect.any(Function));
 
     const next = vi.fn();
     const send = vi.fn();

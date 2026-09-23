@@ -1,3 +1,4 @@
+import { SystemMessage, HumanMessage } from '@langchain/core/messages';
 export type PromptFragmentAuthority = 'persona_core' | 'runtime_contract' | 'reference' | 'assistant_state';
 export type PromptFragmentTrust = 'trusted' | 'untrusted';
 export type PromptFragmentTtl = 'sticky' | 'turn';
@@ -487,7 +488,7 @@ export function injectPromptEnvelope(
   if (systemMessages.length > 0) {
     target.inject({
       name: `${options.name}_system`,
-      value: systemMessages,
+      value: systemMessages.map(message => Object.assign(new SystemMessage({ content: message.content, additional_kwargs: message.additional_kwargs }), { role: message.role, content: message.content })),
       once: options.once,
       conversationId: options.conversationId,
       stage: options.systemStage ?? 'injections',
@@ -496,7 +497,7 @@ export function injectPromptEnvelope(
   if (referenceMessages.length > 0) {
     target.inject({
       name: `${options.name}_reference`,
-      value: referenceMessages,
+      value: referenceMessages.map(message => Object.assign(new HumanMessage({ content: message.content, additional_kwargs: message.additional_kwargs }), { role: message.role, content: message.content })),
       once: options.once,
       conversationId: options.conversationId,
       stage: 'injections',

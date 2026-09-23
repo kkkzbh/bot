@@ -438,41 +438,6 @@ describe('deployment transaction ownership', () => {
 });
 
 describe('server runtime artifact rendering', () => {
-  it('removes labeled Agent containers while preserving their volumes', () => {
-    const root = createTempDir();
-    const binDir = join(root, 'bin');
-    const podman = join(binDir, 'podman');
-    const log = join(root, 'podman.log');
-    const removed = join(root, 'removed');
-    mkdirSync(binDir, { recursive: true });
-    writeFileSync(podman, [
-      '#!/usr/bin/env bash',
-      'set -euo pipefail',
-      'printf "%s\\n" "$*" >> "${PODMAN_LOG}"',
-      'if [[ "$*" == *" ps -aq "* ]]; then',
-      '  [[ -f "${PODMAN_REMOVED}" ]] || printf "agent-one\\nagent-two\\n"',
-      'elif [[ "$*" == *" rm -f -- agent-one agent-two"* ]]; then',
-      '  : > "${PODMAN_REMOVED}"',
-      'fi',
-    ].join('\n'));
-    chmodSync(podman, 0o755);
-
-    execFileSync('bash', [join(process.cwd(), 'scripts/stop-agent-workspace-containers.sh')], {
-      env: {
-        ...process.env,
-        HOME: root,
-        XDG_RUNTIME_DIR: join(root, 'run'),
-        PATH: `${binDir}:${process.env.PATH ?? ''}`,
-        PODMAN_LOG: log,
-        PODMAN_REMOVED: removed,
-      },
-    });
-
-    const calls = readFileSync(log, 'utf8');
-    expect(calls.match(/ps -aq/gu)).toHaveLength(2);
-    expect(calls).toContain('rm -f -- agent-one agent-two');
-    expect(calls).not.toContain('rm -v');
-  });
 
   it('renders PMHQ as a health-bound Quadlet service', () => {
     const root = createTempDir();
@@ -509,10 +474,19 @@ describe('server runtime artifact rendering', () => {
     expect(properties(control, 'PartOf')).toEqual([]);
     expect(properties(control, 'WantedBy')).toEqual(['multi-user.target']);
     expect(properties(target, 'Wants')[0].split(' ')).toEqual([
-      'qqbot-llbot.service', 'qqbot-koishi.service',
+      'qqbot-llbot.service', 'qqbot-koishi.service', 'qqbot-open-terminal.service',
       'cloudflared-qqbot-hbu-jw.service', 'cloudflared-qqbot-genshin.service',
     ]);
     expect(properties(koishi, 'PartOf')).toEqual(['qqbot.target']);
+    const terminal = readFileSync(join(quadletDir, 'qqbot-open-terminal.container'), 'utf8');
+    expect(properties(terminal, 'PublishPort')).toEqual(['127.0.0.1:18890:8000']);
+    expect(properties(terminal, 'Volume')).toEqual([`${dataDir}/open-terminal:/home/user:Z`]);
+    expect(properties(terminal, 'PartOf')).toEqual(['qqbot.target']);
+    expect(properties(terminal, 'WorkingDir')).toEqual(['/home/user']);
+    expect(properties(terminal, 'EnvironmentFile')).toEqual([`${sharedDir}/.env.open-terminal`]);
+    expect(properties(koishi, 'EnvironmentFile')).toContain(`${sharedDir}/.env.open-terminal`);
+    expect(properties(terminal, 'PodmanArgs')[0]).toMatch(/--memory=\S+ --cpus=\S+ --pids-limit=\d+/);
+
     expect(properties(koishi, 'Environment')).toContain('KOISHI_PORT=5141');
 
     expect(quadlet).toContain('ContainerName=pmhq');
@@ -522,7 +496,7 @@ describe('server runtime artifact rendering', () => {
     expect(quadlet).toContain('HealthOnFailure=kill');
     expect(quadlet).toContain('Restart=on-failure');
     expect(llbot).toContain('Wants=network-online.target qqbot-pmhq.service');
-    expect(koishi).toContain('Wants=network-online.target qqbot-llbot.service hbu-webvpn-agent.service');
+    expect(koishi).toContain('Wants=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service');
     expect(koishi).toContain('LoadCredentialEncrypted=hbu-webvpn-broker:/etc/credstore.encrypted/hbu-webvpn-broker.cred');
     expect(koishi).toContain('Environment=HBU_JW_WEBVPN_BROKER_TOKEN_FILE=%d/hbu-webvpn-broker');
     expect(koishi).toContain(`Environment=CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR=${appDir}/data/chathub/context-presets`);
@@ -533,7 +507,6 @@ describe('server runtime artifact rendering', () => {
     expect(koishi).toContain(
       `Environment=CHATLUNA_SEARCH_SERVICE_ARTIFACT_DIR=${dataDir}/chatluna/web-artifacts`,
     );
-    expect(koishi).toContain(`Environment=CHATLUNA_AGENT_DATA_DIR=${dataDir}/chatluna`);
     expect(koishi).toContain(`ExecStartPre=/usr/bin/install -d -m 700 ${dataDir}/chatluna/archive`);
     expect(koishi).toContain(
       `ExecStartPre=/usr/bin/install -d -m 700 ${dataDir}/chatluna/web-artifacts`,
@@ -546,7 +519,6 @@ describe('server runtime artifact rendering', () => {
     expect(koishi).toContain('SupplementaryGroups=systemd-journal');
     expect(koishi).toContain(`Environment=HOME=${dataDir}/qqbot-home`);
     expect(koishi).toContain('Environment=XDG_RUNTIME_DIR=/run/qqbot');
-    expect(koishi).toContain(`ExecStop=${appDir}/scripts/stop-agent-workspace-containers.sh`);
     expect(koishi).toContain('TimeoutStopSec=60');
     expect(journald).toContain('Storage=persistent');
     expect(journald).toContain('SystemMaxUse=4G');
@@ -588,7 +560,6 @@ describe('server runtime artifact rendering', () => {
     expect(installer).not.toContain('runtime-backfill');
     expect(installer).toContain('AGENT_DATA_ROOT="${DATA_DIR}/chatluna"');
     expect(installer).toContain('PERSISTENT_AGENT_DIR="${AGENT_DATA_ROOT}/agents"');
-    expect(installer).toContain('"CHATLUNA_AGENT_DATA_DIR=${AGENT_DATA_ROOT}"');
     expect(installer).toContain('trap rollback_after_failure EXIT');
     expect(installer).toContain('deployment_transaction_begin_offline_activation');
     expect(installer).toContain('deployment_transaction_transfer_runtime_ownership');
@@ -640,37 +611,21 @@ describe('server runtime artifact rendering', () => {
       '"CHATLUNA_SEARCH_SERVICE_ARTIFACT_DIR=${DATA_DIR}/chatluna/web-artifacts"',
     );
     expect(installer).toContain('node ./scripts/verify-runtime-artifacts.mjs --config koishi.yml');
-    expect(installer).toContain('run_qqbot_podman()');
-    expect(installer).toContain('cd "${DATA_DIR}/qqbot-home"');
-    expect(installer).toContain('podman --cgroup-manager=cgroupfs "$@"');
-    expect(installer).toContain('run_qqbot_podman info --format');
-    expect(installer).toContain('run_qqbot_podman build \\');
-    expect(installer).toContain('remove_agent_workspace_containers');
-    expect(installer).toContain('label=io.qqbot.agent-workspace=true');
     expect(installer).toContain('adopt_runtime_data_ownership');
     expect(installer).toContain('! -path "${DATA_DIR}/qqbot-home" -print0');
     expect(installer).not.toContain('chown -R qqbot:qqbot "${DATA_DIR}"');
-    expect(installer.indexOf('remove_agent_workspace_containers\n\n'))
-      .toBeGreaterThan(installer.indexOf('stop_deployment_stack\nfi'));
     expect(installer).toContain('prepare_koishi_kek_ownership');
     expect(installer).toContain('QQBOT_MODEL_CONFIG_KEK_PATH \\');
     expect(installer).toContain('CAMPUS_AUTH_CREDENTIAL_KEK_PATH \\');
     expect(installer).toContain('chown qqbot:qqbot "${resolved_path}"');
     expect(installer).toContain('chmod 600 "${resolved_path}"');
-    expect(installer.indexOf('prepare_koishi_kek_ownership\ndeployment_transaction_fsync_tree'))
+    expect(installer.indexOf('prepare_koishi_kek_ownership\ninstall -d'))
       .toBeGreaterThan(installer.indexOf('find "${SHARED_DIR}" -type f -exec chmod g+r {} +'));
     expect(installer).toContain('require_bundle_catalog "qqbot/data/chathub/context-presets"');
     expect(installer).toContain('require_bundle_catalog "qqbot/data/chathub/role-presets"');
     expect(deploy).toContain('require_bundle_catalog "qqbot/data/chathub/context-presets"');
     expect(deploy).toContain('require_bundle_catalog "qqbot/data/chathub/role-presets"');
-    expect(installer).toContain(
-      'require_bundle_entry "qqbot/scripts/stop-agent-workspace-containers.sh"',
-    );
-    expect(deploy).toContain(
-      'require_bundle_entry "qqbot/scripts/stop-agent-workspace-containers.sh"',
-    );
-    expect(deploy.indexOf('pnpm chatluna:build')).toBeGreaterThan(deploy.indexOf('pnpm typecheck'));
-    expect(deploy.indexOf('pnpm test -- --reporter=dot')).toBeGreaterThan(deploy.indexOf('pnpm chatluna:build'));
+    expect(deploy.indexOf('pnpm test -- --reporter=dot')).toBeGreaterThan(deploy.indexOf('pnpm typecheck'));
     expect(deploy).not.toContain('model-config-contract.mjs');
     expect(deploy).toContain(
       'require_bundle_entry "qqbot/deploy/deployment-transaction.sh"',

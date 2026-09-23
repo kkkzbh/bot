@@ -1,19 +1,11 @@
 name: Setup QQBot workspace
-description: Checkout qqbot and linked ChatLuna, then install deterministic Node dependencies.
+description: Install QQBot with locked official npm dependencies.
 
 inputs:
   qqbot-ref:
     description: QQBot ref to checkout. Empty uses the workflow event ref.
     required: false
     default: ''
-  chatluna-repository:
-    description: ChatLuna repository in owner/name form.
-    required: false
-    default: kkkzbh/chatluna
-  chatluna-ref:
-    description: ChatLuna ref or resolved commit SHA to checkout.
-    required: false
-    default: v1-dev
   node-version:
     description: Node.js version.
     required: false
@@ -22,16 +14,8 @@ inputs:
     description: pnpm version.
     required: false
     default: 9.15.4
-  yarn-version:
-    description: Yarn version used by linked ChatLuna when the checkout does not declare packageManager.
-    required: false
-    default: 1.22.22
   install:
-    description: Install qqbot and ChatLuna dependencies.
-    required: false
-    default: 'true'
-  build-chatluna:
-    description: Build linked ChatLuna runtime packages after install.
+    description: Install locked npm dependencies.
     required: false
     default: 'true'
 
@@ -39,9 +23,6 @@ outputs:
   qqbot-sha:
     description: Checked out QQBot commit SHA.
     value: ${{ steps.revisions.outputs.qqbot-sha }}
-  chatluna-sha:
-    description: Checked out ChatLuna commit SHA.
-    value: ${{ steps.revisions.outputs.chatluna-sha }}
 
 runs:
   using: composite
@@ -58,21 +39,6 @@ runs:
       uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
       with:
         persist-credentials: false
-
-    - name: Checkout linked ChatLuna
-      uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
-      with:
-        repository: ${{ inputs.chatluna-repository }}
-        ref: ${{ inputs.chatluna-ref }}
-        path: chatluna-src
-        persist-credentials: false
-
-    - name: Prepare linked ChatLuna workspace
-      shell: bash
-      run: |
-        set -euo pipefail
-        ln -sfn "${GITHUB_WORKSPACE}/chatluna-src" "${GITHUB_WORKSPACE}/../chatluna"
-        test -f "${GITHUB_WORKSPACE}/../chatluna/packages/core/package.json"
 
     - name: Setup pnpm
       uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
@@ -91,27 +57,9 @@ runs:
       shell: bash
       run: pnpm install --frozen-lockfile
 
-    - name: Install linked ChatLuna dependencies
-      if: inputs.install == 'true'
-      shell: bash
-      env:
-        CHATLUNA_YARN_VERSION: ${{ inputs.yarn-version }}
-      run: |
-        set -euo pipefail
-        source ./scripts/lib/chatluna-package-manager.sh
-        chatluna_yarn_install "${GITHUB_WORKSPACE}/chatluna-src"
-
-    - name: Ensure linked ChatLuna runtime builds
-      if: inputs.install == 'true' && inputs.build-chatluna == 'true'
-      shell: bash
-      env:
-        CHATLUNA_YARN_VERSION: ${{ inputs.yarn-version }}
-      run: bash ./scripts/ensure-chatluna-build.sh
-
     - name: Capture workspace revisions
       id: revisions
       shell: bash
       run: |
         set -euo pipefail
         echo "qqbot-sha=$(git rev-parse HEAD)" >> "${GITHUB_OUTPUT}"
-        echo "chatluna-sha=$(git -C chatluna-src rev-parse HEAD)" >> "${GITHUB_OUTPUT}"

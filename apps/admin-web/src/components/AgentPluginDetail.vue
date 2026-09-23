@@ -15,12 +15,12 @@ import {
 } from '@lucide/vue';
 import type {
   AgentComputerAdminConfig,
-  AgentPodmanWorkspace,
+  AgentWorkspaceSession,
   AgentPluginAdmin,
 } from '@contracts';
 
 type SecretDraft = { value: string; clear: boolean; configured: boolean };
-type ComputerBackend = 'podman' | 'e2b' | 'open-terminal';
+type ComputerBackend = 'local' | 'e2b' | 'open-terminal';
 type AgentSection = 'mcp' | 'tools' | 'skills';
 type PluginToolRow = {
   name: string;
@@ -42,7 +42,7 @@ const props = defineProps<{
   pending: string;
   dirty: boolean;
   saveDisabled: boolean;
-  workspaces: AgentPodmanWorkspace[];
+  workspaces: AgentWorkspaceSession[];
 }>();
 
 const emit = defineEmits<{
@@ -53,14 +53,13 @@ const emit = defineEmits<{
   navigate: [section: AgentSection];
   toggleTool: [name: string, enabled: boolean];
   openTool: [name: string];
-  stopWorkspace: [workspace: AgentPodmanWorkspace];
-  resetWorkspace: [workspace: AgentPodmanWorkspace];
+  stopWorkspace: [workspace: AgentWorkspaceSession];
 }>();
 
 const draft = defineModel<AgentComputerAdminConfig>('draft', { required: true });
 const e2bKey = defineModel<SecretDraft>('e2bKey', { required: true });
 const openTerminalKey = defineModel<SecretDraft>('openTerminalKey', { required: true });
-const expandedBackend = ref<ComputerBackend | null>('podman');
+const expandedBackend = ref<ComputerBackend | null>('local');
 
 const idleMinutes = computed({
   get: () => Math.max(1, Math.round(draft.value.idleTimeoutMs / 60_000)),
@@ -109,7 +108,7 @@ const contentSummary = computed(() => [
 
 function backendState(backend: ComputerBackend): string {
   const status = props.plugin.computer.status.backends[backend];
-  if (backend === 'podman' && !draft.value.podman.enabled) return '未启用';
+  if (backend === 'local' && !draft.value.local.enabled) return '未启用';
   if (backend === 'e2b' && !draft.value.e2b.enabled) return '未启用';
   if (backend === 'open-terminal' && !draft.value.openTerminal.enabled) return '未启用';
   if (status.state === 'connected') return '可用';
@@ -233,7 +232,7 @@ function toolState(tool: PluginToolRow): string {
         <div class="form-grid two">
           <el-form-item label="Default backend">
             <el-select v-model="draft.defaultProvider">
-              <el-option label="Podman" value="podman" />
+              <el-option label="本地沙箱" value="local" />
               <el-option label="E2B" value="e2b" />
               <el-option label="OpenTerminal" value="open-terminal" />
             </el-select>
@@ -248,35 +247,39 @@ function toolState(tool: PluginToolRow): string {
             <div class="backend-row">
               <div class="backend-main">
                 <span class="row-icon"><Laptop :size="17" /></span>
-                <span class="row-copy"><strong>Podman</strong><small>{{ backendState('podman') }}</small></span>
+                <span class="row-copy"><strong>本地沙箱</strong><small>{{ backendState('local') }}</small></span>
               </div>
               <div class="backend-actions">
-                <el-switch v-model="draft.podman.enabled" aria-label="启用 Podman backend" />
-                <el-button text @click="toggleBackend('podman')">
-                  {{ expandedBackend === 'podman' ? '收起' : '配置' }}
-                  <ChevronUp v-if="expandedBackend === 'podman'" :size="15" />
+                <el-switch v-model="draft.local.enabled" aria-label="启用 本地沙箱 backend" />
+                <el-button text @click="toggleBackend('local')">
+                  {{ expandedBackend === 'local' ? '收起' : '配置' }}
+                  <ChevronUp v-if="expandedBackend === 'local'" :size="15" />
                   <ChevronDown v-else :size="15" />
                 </el-button>
-                <el-button text :loading="pending === 'probe-podman'" @click="emit('probe', 'podman')">
+                <el-button text :loading="pending === 'probe-local'" @click="emit('probe', 'local')">
                   <RotateCw :size="15" />探测
                 </el-button>
               </div>
             </div>
             <transition name="detail-reveal">
-              <div v-if="expandedBackend === 'podman'" class="backend-fields">
-                <el-form-item label="Image">
-                  <el-input v-model="draft.podman.image" />
+              <div v-if="expandedBackend === 'local'" class="backend-fields">
+                <el-form-item label="工作目录">
+                  <el-input v-model="draft.local.scopePath" />
                 </el-form-item>
-                <div class="form-grid two">
-                  <el-form-item label="Memory（MiB）">
-                    <el-input-number v-model="draft.podman.memoryMb" :min="128" :max="65536" />
-                  </el-form-item>
-                  <el-form-item label="PID limit">
-                    <el-input-number v-model="draft.podman.pidsLimit" :min="16" :max="32768" />
-                  </el-form-item>
-                </div>
+                <el-form-item label="文件写入">
+                  <el-select v-model="draft.local.sandboxMode">
+                    <el-option label="工作区可写" value="workspace-write" />
+                    <el-option label="只读" value="read-only" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="网络">
+                  <el-select v-model="draft.local.networkPolicy">
+                    <el-option label="禁止联网" value="block" />
+                    <el-option label="允许联网" value="allow" />
+                  </el-select>
+                </el-form-item>
                 <el-form-item label="Command timeout（毫秒）">
-                  <el-input-number v-model="draft.podman.commandTimeoutMs" :min="1000" :max="3600000" />
+                  <el-input-number v-model="draft.local.commandTimeoutMs" :min="1000" :max="3600000" />
                 </el-form-item>
               </div>
             </transition>
@@ -360,19 +363,18 @@ function toolState(tool: PluginToolRow): string {
     <section class="detail-section">
       <div class="detail-section-head">
         <div>
-          <h2>Workspace 实例</h2>
-          <p>{{ workspaces.length }} 个群聊、私聊或控制台沙盒。清除会删除对应容器与持久卷。</p>
+          <h2>工作区会话</h2>
+          <p>{{ workspaces.length }} 个活动会话。关闭会话保留文件。</p>
         </div>
       </div>
       <div v-if="workspaces.length" class="workspace-instances">
         <article v-for="workspace in workspaces" :key="workspace.id" class="workspace-instance-row">
           <span class="row-copy">
-            <strong>{{ workspace.kind === 'group' ? '群聊' : workspace.kind === 'private' ? '私聊' : '控制台' }} · {{ workspace.subjectId }}</strong>
-            <small>{{ workspace.state }}</small>
+            <strong>{{ workspace.backend }} · {{ workspace.conversationId || workspace.userId }}</strong>
+            <small>{{ workspace.cwd }}</small>
           </span>
           <div class="backend-actions">
             <el-button text :loading="pending === `workspace-stop-${workspace.id}`" @click="emit('stopWorkspace', workspace)">停止</el-button>
-            <el-button text type="danger" :loading="pending === `workspace-reset-${workspace.id}`" @click="emit('resetWorkspace', workspace)">清除</el-button>
           </div>
         </article>
       </div>

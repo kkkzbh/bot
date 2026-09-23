@@ -6,7 +6,6 @@ BASE_DIR="${QQBOT_BASE_DIR:-/opt/qqbot}"
 DEPLOY_MODE="${QQBOT_DEPLOY_MODE:-install}"
 ACTIVATION_MODE="${QQBOT_DEPLOY_ACTIVATION_MODE:-start}"
 ROOT_DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CHATLUNA_SOURCE_DIR="${CHATLUNA_SOURCE_DIR:-${ROOT_DIR}/../chatluna}"
 LLBOT_VERSION="${LLBOT_VERSION:-7.12.15}"
 LLBOT_RELEASE_URL="https://github.com/LLOneBot/LuckyLilliaBot/releases/download/v${LLBOT_VERSION}/LLBot.zip"
 
@@ -57,10 +56,6 @@ if [[ ! -f "${ROOT_DIR}/package.json" ]]; then
   exit 2
 fi
 
-if [[ ! -f "${CHATLUNA_SOURCE_DIR}/packages/core/package.json" ]]; then
-  echo "[deploy] missing ChatLuna checkout: ${CHATLUNA_SOURCE_DIR}" >&2
-  exit 2
-fi
 
 remote_quote() {
   printf '%q' "$1"
@@ -72,13 +67,12 @@ clean_remote_upload() {
 
 remote_already_deployed() {
   local qqbot_sha="$1"
-  local chatluna_sha="$2"
 
   if [[ "${QQBOT_FORCE_DEPLOY:-}" == "1" ]]; then
     return 1
   fi
 
-  ssh "${HOST}" "! test -e $(remote_quote "${REMOTE_SHARED}/deployment-transaction.state") && test -f $(remote_quote "${REMOTE_MANIFEST}") && node -e 'const fs = require(\"node:fs\"); const manifest = JSON.parse(fs.readFileSync(process.argv[1], \"utf8\")); process.exit(manifest.qqbot?.sha === process.argv[2] && manifest.chatluna?.sha === process.argv[3] ? 0 : 1);' $(remote_quote "${REMOTE_MANIFEST}") $(remote_quote "${qqbot_sha}") $(remote_quote "${chatluna_sha}")"
+  ssh "${HOST}" "! test -e $(remote_quote "${REMOTE_SHARED}/deployment-transaction.state") && test -f $(remote_quote "${REMOTE_MANIFEST}") && node -e 'const fs = require(\"node:fs\"); const manifest = JSON.parse(fs.readFileSync(process.argv[1], \"utf8\")); process.exit(manifest.qqbot?.sha === process.argv[2] ? 0 : 1);' $(remote_quote "${REMOTE_MANIFEST}") $(remote_quote "${qqbot_sha}")"
 }
 
 ensure_llbot_release_zip() {
@@ -133,9 +127,6 @@ verify_bundle() {
   require_bundle_entry "qqbot/deploy/installer.sh"
   require_bundle_entry "qqbot/deploy/deployment-transaction.sh"
   require_bundle_entry "qqbot/deploy/render-systemd.mjs"
-  require_bundle_entry "qqbot/scripts/stop-agent-workspace-containers.sh"
-  require_bundle_entry "qqbot/docker/agent-workspace/Dockerfile"
-  require_bundle_entry "chatluna/packages/core/package.json"
 }
 
 ensure_server_env() {
@@ -157,44 +148,31 @@ ensure_server_env() {
 materialize_qqbot_head_source() {
   mkdir -p "${HEAD_SOURCE_DIR}"
   git archive --format=tar HEAD | tar -xf - -C "${HEAD_SOURCE_DIR}"
-  ln -s "${CHATLUNA_SOURCE_DIR}" "$(dirname "${HEAD_SOURCE_DIR}")/chatluna"
-  if [[ -e "${ROOT_DIR}/node_modules" ]]; then
-    ln -s "${ROOT_DIR}/node_modules" "${HEAD_SOURCE_DIR}/node_modules"
-  fi
+
 }
 
-mkdir -p "${ARTIFACT_DIR}" "${STAGING_DIR}/qqbot" "${STAGING_DIR}/chatluna"
+mkdir -p "${ARTIFACT_DIR}" "${STAGING_DIR}/qqbot"
 trap 'rm -rf "${RUN_DIR}"' EXIT
 cd "${ROOT_DIR}"
 
 clean_remote_upload
 
-if [[ -n "$(git -C "${CHATLUNA_SOURCE_DIR}" status --porcelain)" ]]; then
-  echo "[deploy] local ChatLuna worktree is not clean" >&2
-  git -C "${CHATLUNA_SOURCE_DIR}" status --short >&2
-  exit 2
-fi
-
 QQBOT_SHA="$(git rev-parse HEAD)"
-CHATLUNA_SHA="$(git -C "${CHATLUNA_SOURCE_DIR}" rev-parse HEAD)"
 if [[ -n "$(git status --porcelain)" ]]; then
   echo "[deploy] local qqbot worktree has uncommitted changes; deploying committed HEAD ${QQBOT_SHA}"
 fi
-if remote_already_deployed "${QQBOT_SHA}" "${CHATLUNA_SHA}"; then
-  echo "[deploy] remote already has qqbot ${QQBOT_SHA} and ChatLuna ${CHATLUNA_SHA}"
+if remote_already_deployed "${QQBOT_SHA}"; then
+  echo "[deploy] remote already has qqbot ${QQBOT_SHA}"
   echo "[deploy] nothing to deploy; set QQBOT_FORCE_DEPLOY=1 to force"
   exit 0
 fi
 
 materialize_qqbot_head_source
 cd "${HEAD_SOURCE_DIR}"
-export CHATLUNA_ROOT_DIR="${CHATLUNA_SOURCE_DIR}"
+pnpm install --frozen-lockfile
 
 echo "[deploy] typecheck"
 pnpm typecheck
-
-echo "[deploy] build ChatLuna linked packages"
-pnpm chatluna:build
 
 echo "[deploy] test"
 pnpm test -- --reporter=dot
@@ -205,8 +183,7 @@ pnpm build
 node ./deploy/write-build-manifest.mjs \
   --output "${MANIFEST_PATH}" \
   --qqbot-root "${ROOT_DIR}" \
-  --qqbot-package-root "${HEAD_SOURCE_DIR}" \
-  --chatluna-root "${CHATLUNA_SOURCE_DIR}"
+  --qqbot-package-root "${HEAD_SOURCE_DIR}"
 
 tar \
   --exclude='./node_modules' \
@@ -220,19 +197,9 @@ mkdir -p "${STAGING_DIR}/qqbot/vendor/llbot"
 ensure_llbot_release_zip
 cp "${LLBOT_CACHE_PATH}" "${STAGING_DIR}/qqbot/vendor/llbot/LLBot-${LLBOT_VERSION}.zip"
 
-tar \
-  --exclude='.git' \
-  --exclude='node_modules' \
-  --exclude='.idea' \
-  --exclude='.yarn-cache' \
-  --exclude='.yarn/install-state.gz' \
-  --exclude='.turbo' \
-  -cf - -C "${CHATLUNA_SOURCE_DIR}" . \
-  | tar -xf - -C "${STAGING_DIR}/chatluna"
-
 cp "${MANIFEST_PATH}" "${STAGING_DIR}/build-manifest.json"
 cp "${MANIFEST_PATH}" "${STAGING_DIR}/qqbot/build-manifest.json"
-tar -czf "${BUNDLE_PATH}" -C "${STAGING_DIR}" build-manifest.json qqbot chatluna
+tar -czf "${BUNDLE_PATH}" -C "${STAGING_DIR}" build-manifest.json qqbot
 verify_bundle
 
 ensure_server_env

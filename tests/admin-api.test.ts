@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ContextPresetCompileError,
   type ContextPresetDefinitionV1,
-} from 'koishi-plugin-chatluna/preset-schema';
+} from '../src/plugins/shared/presets/schema.js';
 
 vi.mock('koishi', () => {
   type Node = {
@@ -385,6 +385,7 @@ function createRuntime(dir: string, extra: Record<string, unknown> = {}) {
     any: () => ({ before: vi.fn() }),
     bots: {},
     chatluna: createChatLunaService(),
+    qqbotPresets: createChatLunaService().preset,
     modelConfig,
     naturalTriggerConfig,
     promptFragmentPolicy,
@@ -397,7 +398,7 @@ function createRuntime(dir: string, extra: Record<string, unknown> = {}) {
     ctx,
     server,
     database,
-    preset: ctx.chatluna.preset,
+    preset: ctx.qqbotPresets,
     modelConfig: ctx.modelConfig,
     naturalTriggerConfig: ctx.naturalTriggerConfig,
     promptFragmentPolicy: ctx.promptFragmentPolicy,
@@ -666,7 +667,6 @@ describe('independent admin API plugin', () => {
     expect(postPaths).toContain('/api/admin/v1/agent/skills/reload');
     expect(postPaths).toContain('/api/admin/v1/agent/plugins/workspace/backends/:type/probe');
     expect(postPaths).toContain('/api/admin/v1/agent/plugins/workspace/instances/:id/stop');
-    expect(postPaths).toContain('/api/admin/v1/agent/plugins/workspace/instances/:id/reset');
     expect(postPaths).not.toContain('/api/admin/v1/agent/sub-agents');
     expect(postPaths).not.toContain('/api/admin/v1/agent/trigger/tasks');
     expect(putPaths).toContain('/api/admin/v1/models');

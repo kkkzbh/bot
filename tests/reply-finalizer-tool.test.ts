@@ -46,8 +46,8 @@ describe('reply finalizer tool', () => {
 
     const result = await tool._call(textEnvelope('好，我知道了。'), undefined, runnableConfig('request-1'));
 
-    expect(result.lc_direct_tool_output).toBe(true);
-    expect(new ChatReplyV1Parser().parse(result.output)).toEqual({
+    expect(tool.returnDirect).toBe(true);
+    expect(new ChatReplyV1Parser().parse(result)).toEqual({
       decision: 'reply',
       outbound_messages: [{ type: 'message', content: '好，我知道了。' }],
     });
@@ -188,7 +188,7 @@ describe('reply finalizer tool', () => {
       undefined,
       runnableConfig('request-image-1'),
     );
-    expect(new ChatReplyV1Parser().parse(accepted.output)).toEqual({
+    expect(new ChatReplyV1Parser().parse(accepted)).toEqual({
       decision: 'reply',
       outbound_messages: [{
         type: 'image',

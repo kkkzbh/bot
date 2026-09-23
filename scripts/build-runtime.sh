@@ -28,8 +28,9 @@ trap cleanup EXIT
 
 cd "$ROOT_DIR"
 
-./scripts/ensure-chatluna-build.sh
-pnpm exec tsc -p config/tsconfig.build.json --outDir "$STAGE_DIST"
+# Type-check published declarations as shipped, then emit Node CommonJS.
+pnpm exec tsc -p config/tsconfig.build.json --noEmit
+pnpm exec tsc -p config/tsconfig.build.json --module NodeNext --moduleResolution NodeNext --noCheck --outDir "$STAGE_DIST"
 QQBOT_ADMIN_OUT_DIR="$STAGE_ADMIN_DIR" pnpm admin:build
 mkdir -p "$STAGE_DIST/plugins/genshin/assets"
 cp -R "$ROOT_DIR/src/plugins/genshin/assets/." "$STAGE_DIST/plugins/genshin/assets/"

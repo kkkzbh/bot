@@ -148,16 +148,6 @@ koishi_runs_as_qqbot() {
   [[ "$(systemctl show "${KOISHI_UNIT}" --property User --value)" == "qqbot" ]]
 }
 
-agent_workspace_image_available() {
-  (
-    cd "${QQBOT_DATA_DIR}/qqbot-home"
-    runuser -u qqbot -- env \
-      HOME="${QQBOT_DATA_DIR}/qqbot-home" \
-      XDG_RUNTIME_DIR=/run/qqbot \
-      podman --cgroup-manager=cgroupfs image exists localhost/qqbot-agent-workspace:latest
-  )
-}
-
 wait_until() {
   local description="$1"
   shift
@@ -179,6 +169,8 @@ wait_until() {
 }
 
 print_koishi_diagnostics() {
+  echo "== shared task container ==" >&2
+  systemctl status qqbot-open-terminal.service --no-pager >&2 || true
   echo "== ${KOISHI_UNIT} status ==" >&2
   systemctl status "${KOISHI_UNIT}" --no-pager >&2 || true
   echo "== ${KOISHI_UNIT} logs ==" >&2
@@ -219,7 +211,24 @@ wait_until "qqbot-control.service is active" systemd_unit_active qqbot-control.s
 wait_until "management application API is reachable" control_http_probe
 wait_until "${KOISHI_UNIT} is active" systemd_unit_active "${KOISHI_UNIT}"
 wait_until "${KOISHI_UNIT} runs as qqbot" koishi_runs_as_qqbot
-wait_until "rootless Agent Workspace image is available" agent_workspace_image_available
+wait_until "shared task container is active" systemd_unit_active qqbot-open-terminal.service
+open_terminal_ready() {
+  node --input-type=module - "${QQBOT_DATA_DIR}/../shared/.env.open-terminal" <<'NODE'
+import { readFile } from 'node:fs/promises';
+try {
+  const content = await readFile(process.argv[2], 'utf8');
+  const key = content.match(/^OPEN_TERMINAL_API_KEY=(.+)$/m)?.[1];
+  if (!key) throw new Error('task service credential is missing');
+  const response = await fetch('http://127.0.0.1:18890/files/cwd', {
+    headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw new Error(`task service returned HTTP ${response.status}`);
+  const body = await response.json();
+  if ((body.data ?? body).cwd !== '/home/user') throw new Error('task service workspace must be /home/user');
+} catch (error) { console.error(error.message); process.exitCode = 1; }
+NODE
+}
+wait_until "shared task API is ready" open_terminal_ready
 wait_until "koishi http endpoint is reachable" \
   node_http_probe "http://127.0.0.1:${KOISHI_PORT}/" "koishi http"
 dialogue_runtime_ready() {

@@ -1,3 +1,6 @@
+import { resolveNativeToolMask } from '../reply/index.js';
+import type { ConversationRecord } from 'koishi-plugin-chatluna';
+import type { ChatLunaService } from 'koishi-plugin-chatluna/services/chat';
 import { randomUUID } from 'node:crypto';
 import { parseExpression } from 'cron-parser';
 import { AIMessage } from '@langchain/core/messages';
@@ -30,6 +33,7 @@ import {
   type ModalityPolicySnapshot,
   type TurnContext,
   type ReplySessionLike,
+  nativeOutputForDelivery,
 } from '../reply/index.js';
 import { createOrderedCallbackManager } from '../shared/chatluna-callbacks.js';
 import {
@@ -113,12 +117,13 @@ type AutomationRoomRow = {
   visibility: 'public' | 'private' | 'template_clone';
   roomMasterId: string;
   roomName: string;
-  roomId: number;
+  roomId?: number | null;
+  record: ConversationRecord;
   preset: string;
   model: string;
   chatMode: string;
   password?: string | null;
-  conversationId?: string | null;
+  conversationId: string;
   autoUpdate?: boolean;
   updatedTime: Date;
 };
@@ -137,13 +142,14 @@ type ChatLunaBot = BotMessageSender & {
 type ChatLunaServiceLike = ChatLunaHistoryServiceLike & {
   chat: (
     session: ReplySessionLike,
-    room: AutomationRoomRow,
+    room: ConversationRecord,
     message: ChatLunaMessage,
     options: {
       event: Record<string, ((...args: any[]) => Promise<void>) | undefined>;
       stream: boolean;
       variables: Record<string, unknown>;
       requestId: string;
+      persist: boolean;
       toolMask: ToolMask;
     },
   ) => Promise<ChatLunaMessage>;
@@ -279,7 +285,6 @@ function ensureTaskTables(ctx: Context): void {
       guildId: 'string',
       platform: 'string',
       botSelfId: 'string',
-      sourceRoomId: 'unsigned',
       sourceConversationId: { type: 'char', length: 255, nullable: true },
       kind: 'string',
       runAt: { type: 'double', nullable: true },
@@ -298,7 +303,7 @@ function ensureTaskTables(ctx: Context): void {
         ['creatorId'],
         ['status', 'kind'],
         ['status', 'runAt'],
-        ['sourceRoomId'],
+        ['sourceConversationId'],
       ],
     },
   );
@@ -686,8 +691,12 @@ async function reconcileInterruptedAutomationRuns(ctx: ContextWithAutomation): P
 }
 
 async function resolveCurrentRoom(ctx: ContextWithAutomation, conversationId: string): Promise<AutomationRoomRow | null> {
-  const rows = await automationDatabase(ctx).get<AutomationRoomRow>('chathub_room', { conversationId });
-  return rows[0] ?? null;
+  const [record] = await automationDatabase(ctx).get<ConversationRecord>('chatluna_conversation', { id: conversationId });
+  if (!record) return null;
+  return { record, conversationId: record.id, roomId: record.legacyRoomId,
+    roomName: record.title, roomMasterId: record.createdBy, visibility: 'private',
+    preset: record.preset, model: record.model, chatMode: record.chatMode, updatedTime: record.updatedAt };
+
 }
 
 function assertPluginRoom(room: AutomationRoomRow): void {
@@ -702,7 +711,7 @@ async function resolveToolCurrentRoom(
   config: ChatLunaToolRunnable,
 ): Promise<ToolCurrentRoom> {
   const session = config.configurable.session as unknown as Session;
-  const conversationId = String(config.configurable.conversationId ?? '').trim();
+  const conversationId = String(config.configurable.agentContext?.conversationId ?? '').trim();
   if (!session?.userId || !conversationId) {
     throw new Error('automation tools require session.userId and conversationId.');
   }
@@ -756,7 +765,6 @@ async function createAutomationJob(
     guildId: args.session.guildId ?? '',
     platform: args.session.platform,
     botSelfId: args.session.bot.selfId,
-    sourceRoomId: args.room.roomId,
     sourceConversationId: args.room.conversationId?.trim() || null,
     kind: args.kind,
     runAt: args.kind === 'once' ? args.runAt ?? null : null,
@@ -777,18 +785,18 @@ async function createAutomationJob(
   return created;
 }
 
-async function getScopedJobs(ctx: ContextWithAutomation, roomId: number, userId: string): Promise<AutomationJob[]> {
+async function getScopedJobs(ctx: ContextWithAutomation, conversationId: string, userId: string): Promise<AutomationJob[]> {
   const jobs = await automationDatabase(ctx).get<AutomationJob>('automation_job', {
-    sourceRoomId: roomId,
+    sourceConversationId: conversationId,
     creatorId: userId,
   });
   return jobs.filter((job) => job.status !== 'deleted').sort((left, right) => left.id - right.id);
 }
 
-async function getScopedJob(ctx: ContextWithAutomation, roomId: number, userId: string, id: number): Promise<AutomationJob | null> {
+async function getScopedJob(ctx: ContextWithAutomation, conversationId: string, userId: string, id: number): Promise<AutomationJob | null> {
   const [job] = await automationDatabase(ctx).get<AutomationJob>('automation_job', {
     id,
-    sourceRoomId: roomId,
+    sourceConversationId: conversationId,
     creatorId: userId,
   });
   return job ?? null;
@@ -938,7 +946,7 @@ async function updateAutomationJob(
     mentionCreator?: boolean;
   },
 ): Promise<{ job: AutomationJob; schedule?: ResolvedSchedule }> {
-  const job = await getScopedJob(deps.ctx, current.room.roomId, current.session.userId!, input.taskId);
+  const job = await getScopedJob(deps.ctx, current.room.conversationId, current.session.userId!, input.taskId);
   if (!job) {
     throw new Error(`未找到自动化任务 #${input.taskId}。`);
   }
@@ -988,50 +996,10 @@ function parseDeliveryReceipt(raw: string): string[] {
   });
 }
 
-async function getNextRoomId(ctx: ContextWithAutomation): Promise<number> {
-  const rooms = await automationDatabase(ctx).get<AutomationRoomRow>('chathub_room', {} as Record<string, never>);
-  const maxRoomId = rooms.reduce((current, room) => Math.max(current, Number(room.roomId ?? 0)), 0);
-  return maxRoomId + 1;
-}
-
-async function createConversationRoomRecord(
-  ctx: ContextWithAutomation,
-  session: Session,
-  room: AutomationRoomRow,
-): Promise<void> {
-  const database = automationDatabase(ctx);
-  await database.create('chathub_room', room);
-  await database.create('chathub_room_member', {
-    userId: session.userId,
-    roomId: room.roomId,
-    roomPermission: session.userId === room.roomMasterId ? 'owner' : 'member',
-  });
-  await database.upsert?.('chathub_user', [
-    {
-      userId: session.userId,
-      defaultRoomId: room.roomId,
-      groupId: session.isDirect ? '0' : session.guildId,
-    },
-  ]);
-  if (!session.isDirect && session.guildId) {
-    await database.create('chathub_room_group_member', {
-      groupId: session.guildId,
-      roomId: room.roomId,
-      roomVisibility: room.visibility,
-    });
-  }
-}
-
 async function deleteConversationRoomRecord(ctx: ContextWithAutomation, room: AutomationRoomRow): Promise<void> {
-  const database = automationDatabase(ctx);
-  await database.remove('chathub_room_group_member', { roomId: room.roomId });
-  await database.remove('chathub_room_member', { roomId: room.roomId });
-  await database.remove('chathub_user', { defaultRoomId: room.roomId });
-  if (room.conversationId) {
-    await database.remove('chatluna_message', { conversationId: room.conversationId });
-    await database.remove('chatluna_conversation', { id: room.conversationId });
-  }
-  await database.remove('chathub_room', { roomId: room.roomId });
+  await automationChatLuna(ctx).conversationRuntime!.clearConversationCache(room.conversationId);
+  await automationDatabase(ctx).remove('chatluna_message', { conversationId: room.conversationId });
+  await automationDatabase(ctx).remove('chatluna_conversation', { id: room.conversationId });
 }
 
 export async function sendBotMessageByLines(
@@ -1107,9 +1075,9 @@ function createExecutionSession(bot: ChatLunaBot, job: AutomationJob): ReplySess
 }
 
 async function resolveSourceRoomContext(ctx: ContextWithAutomation, job: AutomationJob): Promise<SourceRoomContext> {
-  const room = (await getCurrentSourceRoom(ctx, job.sourceRoomId)) as AutomationRoomRow | null;
+  const room = (await resolveCurrentRoom(ctx, job.sourceConversationId!)) as AutomationRoomRow | null;
   if (!room) {
-    throw new Error(`source room #${job.sourceRoomId} no longer exists`);
+    throw new Error(`source conversation ${job.sourceConversationId} no longer exists`);
   }
   assertPluginRoom(room);
 
@@ -1124,31 +1092,16 @@ async function resolveSourceRoomContext(ctx: ContextWithAutomation, job: Automat
   };
 }
 
-async function getCurrentSourceRoom(ctx: ContextWithAutomation, roomId: number): Promise<AutomationRoomRow | null> {
-  const rows = await automationDatabase(ctx).get<AutomationRoomRow>('chathub_room', { roomId });
-  return rows[0] ?? null;
-}
-
 async function createTemporaryExecutionRoom(
-  ctx: ContextWithAutomation,
-  sourceRoom: AutomationRoomRow,
-  session: ReplySessionLike,
-  job: AutomationJob,
-  modelTarget: ResolvedModelTarget,
+  ctx: ContextWithAutomation, sourceRoom: AutomationRoomRow, session: ReplySessionLike,
+  job: AutomationJob, modelTarget: ResolvedModelTarget,
 ): Promise<AutomationRoomRow> {
-  const tempRoom: AutomationRoomRow = {
-    ...sourceRoom,
-    roomId: await getNextRoomId(ctx),
-    roomName: `automation-job-${job.id}`,
-    roomMasterId: job.creatorId,
-    conversationId: randomUUID(),
-    chatMode: 'plugin',
-    model: modelTarget.canonicalModel,
-    updatedTime: new Date(),
-    autoUpdate: false,
-  };
-  await createConversationRoomRecord(ctx, session, tempRoom);
-  return tempRoom;
+  const service = automationChatLuna(ctx) as unknown as ChatLunaService;
+  const resolved = await service.conversation.prepareInvocation(session, {
+    target: { type: 'ephemeral' }, requestId: `automation-job:${job.id}`,
+    model: modelTarget.canonicalModel, preset: sourceRoom.preset, persist: false,
+  });
+  return { ...sourceRoom, conversationId: resolved.conversation.id, record: resolved.conversation, model: modelTarget.canonicalModel };
 }
 
 async function resolveAutomationToolMask(
@@ -1156,15 +1109,11 @@ async function resolveAutomationToolMask(
   session: Session,
   sourceRoom: AutomationRoomRow,
 ): Promise<ToolMask> {
-  const mask = await automationToolPolicy(ctx).resolveToolMask(session, 'automation', {
+  return resolveNativeToolMask(ctx, session, 'automation', {
     roomId: sourceRoom.roomId,
-    conversationId: sourceRoom.conversationId?.trim() || null,
+    conversationId: sourceRoom.conversationId,
     groupId: session.guildId ?? null,
   });
-  if (!mask) {
-    throw new Error('automation requires an explicit tool mask for every Agent run.');
-  }
-  return mask;
 }
 
 async function loadRecentConversationTurns(
@@ -1382,6 +1331,13 @@ async function executeAutomationJobRun(ctx: ContextWithAutomation, job: Automati
       capabilitySnapshot,
     });
 
+    injectAutomationPromptFragments(ctx, tempRoom.conversationId, [createPromptTextFragment(
+      'qqbot_automation_output', 'Automation response contract', 'runtime_contract', 'turn', 'required',
+      replyOutputContract!.schema
+        ? `Return only a JSON object conforming to this schema after completing the task:\n${JSON.stringify(replyOutputContract!.schema)}`
+        : replyOutputContract!.instruction!,
+    )]);
+
     artifactCallbacksDispose = registerAutomationArtifactCallbacks(
       automationChatLuna(ctx),
       finalizerRequestId,
@@ -1396,13 +1352,14 @@ async function executeAutomationJobRun(ctx: ContextWithAutomation, job: Automati
     });
     const response = await automationChatLuna(ctx).chat(
       source.session,
-      tempRoom,
+      tempRoom.record,
       message,
       {
         event: createNoopChatEvents(),
         stream: false,
         variables: {},
         requestId: finalizerRequestId,
+        persist: false,
         toolMask,
       },
     );
@@ -1412,7 +1369,7 @@ async function executeAutomationJobRun(ctx: ContextWithAutomation, job: Automati
       imageAssetRefs: artifactRegistry.list(finalizerRequestId),
     };
     const orchestration = await automationReplyOrchestrator.handle(turnInput, source.session, {
-      responseMessage: response,
+      responseMessage: replyOutputContract?.protocol === 'chat_reply_v1' ? nativeOutputForDelivery(response) : response,
       outputProtocol: replyOutputContract?.protocol,
       capabilitySnapshot: deliveryCapabilitySnapshot,
       routeHint: 'automation',
@@ -1605,7 +1562,7 @@ async function executeAutomationJobRun(ctx: ContextWithAutomation, job: Automati
     artifactRegistry.finishRun(finalizerRequestId);
     if (tempRoom) {
       await deleteConversationRoomRecord(ctx, tempRoom).catch((error: unknown) => {
-        logger.warn('failed to delete temporary automation room #%s: %s', String(tempRoom!.roomId), (error as Error).message);
+        logger.warn('failed to delete temporary automation room #%s: %s', tempRoom!.conversationId, (error as Error).message);
       });
     }
   }
@@ -1698,7 +1655,7 @@ class AutomationListTool extends StructuredTool {
 
   async _call(_input: z.infer<typeof this.schema>, _runManager: unknown, config: ChatLunaToolRunnable): Promise<string> {
     const current = await resolveToolCurrentRoom(this.deps.ctx, config);
-    const jobs = await getScopedJobs(this.deps.ctx, current.room.roomId, current.session.userId!);
+    const jobs = await getScopedJobs(this.deps.ctx, current.room.conversationId, current.session.userId!);
     return buildListResult(jobs);
   }
 }
@@ -1748,7 +1705,7 @@ class AutomationPauseTool extends StructuredTool {
 
   async _call(input: z.infer<typeof AutomationManageSchema>, _runManager: unknown, config: ChatLunaToolRunnable): Promise<string> {
     const current = await resolveToolCurrentRoom(this.deps.ctx, config);
-    const job = await getScopedJob(this.deps.ctx, current.room.roomId, current.session.userId!, input.taskId);
+    const job = await getScopedJob(this.deps.ctx, current.room.conversationId, current.session.userId!, input.taskId);
     if (!job || job.status === 'deleted') {
       throw new Error(`未找到自动化任务 #${input.taskId}。`);
     }
@@ -1772,7 +1729,7 @@ class AutomationResumeTool extends StructuredTool {
 
   async _call(input: z.infer<typeof AutomationManageSchema>, _runManager: unknown, config: ChatLunaToolRunnable): Promise<string> {
     const current = await resolveToolCurrentRoom(this.deps.ctx, config);
-    const job = await getScopedJob(this.deps.ctx, current.room.roomId, current.session.userId!, input.taskId);
+    const job = await getScopedJob(this.deps.ctx, current.room.conversationId, current.session.userId!, input.taskId);
     if (!job || job.status === 'deleted') {
       throw new Error(`未找到自动化任务 #${input.taskId}。`);
     }
@@ -1799,7 +1756,7 @@ class AutomationDeleteTool extends StructuredTool {
 
   async _call(input: z.infer<typeof AutomationManageSchema>, _runManager: unknown, config: ChatLunaToolRunnable): Promise<string> {
     const current = await resolveToolCurrentRoom(this.deps.ctx, config);
-    const job = await getScopedJob(this.deps.ctx, current.room.roomId, current.session.userId!, input.taskId);
+    const job = await getScopedJob(this.deps.ctx, current.room.conversationId, current.session.userId!, input.taskId);
     if (!job || job.status === 'deleted') {
       throw new Error(`未找到自动化任务 #${input.taskId}。`);
     }

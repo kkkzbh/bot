@@ -35,13 +35,13 @@ function createRuntime(): ChatLunaAgentRuntimeService {
       registry: {},
     },
     computer: {
-      defaultProvider: 'podman' as const,
+      defaultProvider: 'local' as const,
       idleTimeoutMs: 600_000,
-      podman: {
+      local: {
         enabled: true,
-        image: 'localhost/qqbot-agent-workspace:latest',
-        memoryMb: 1024,
-        pidsLimit: 256,
+        sandboxMode: 'workspace-write' as const, approvalMode: 'never' as const, dangerouslySkipPermissions: false,
+        preferredShell: 'auto' as const, scopePath: '/workspace', readOnlyRoots: [], denyRoots: [], ignores: [],
+        allowedCommands: [], blockedCommands: [], networkPolicy: 'block' as const,
         commandTimeoutMs: 30_000,
       },
       e2b: {
@@ -83,10 +83,10 @@ function createRuntime(): ChatLunaAgentRuntimeService {
   });
   const computerStatus = {
     enabled: true,
-    defaultProvider: 'podman' as const,
+    defaultProvider: 'local' as const,
     backends: {
-      podman: {
-        type: 'podman' as const,
+      local: {
+        type: 'local' as const,
         state: 'connected' as const,
         capabilities: ['file_read' as const, 'bash' as const],
         sessionCount: 0,
@@ -179,9 +179,8 @@ function createRuntime(): ChatLunaAgentRuntimeService {
     },
     computer: {
       testBackend: vi.fn(),
-      listWorkspaces: vi.fn().mockResolvedValue([]),
-      stopWorkspace: vi.fn(),
-      resetWorkspace: vi.fn(),
+      listSessionInfos: vi.fn().mockReturnValue([]),
+      destroySession: vi.fn(),
     },
   };
 }
@@ -386,7 +385,7 @@ describe('ChatLuna Agent Admin boundary', () => {
 
     expect(runtime.saveConfig).toHaveBeenCalledWith(expect.objectContaining({
       computer: expect.objectContaining({
-        podman: expect.objectContaining({ enabled: false }),
+        local: expect.objectContaining({ enabled: false }),
         e2b: expect.objectContaining({ enabled: false }),
         openTerminal: expect.objectContaining({ enabled: false }),
       }),
@@ -407,11 +406,11 @@ describe('ChatLuna Agent Admin boundary', () => {
       config: {
         defaultProvider: 'e2b',
         idleTimeoutMs: 900_000,
-        podman: {
+        local: {
           enabled: false,
-          image: 'localhost/qqbot-agent-workspace:latest',
-          memoryMb: 2048,
-          pidsLimit: 512,
+          sandboxMode: 'workspace-write', approvalMode: 'never', dangerouslySkipPermissions: false,
+          preferredShell: 'auto', scopePath: '/workspace', readOnlyRoots: [], denyRoots: [], ignores: [],
+          allowedCommands: [], blockedCommands: [], networkPolicy: 'block',
           commandTimeoutMs: 45_000,
         },
         e2b: {
@@ -435,11 +434,11 @@ describe('ChatLuna Agent Admin boundary', () => {
     expect(runtime.saveComputerConfig).toHaveBeenCalledWith({
       defaultProvider: 'e2b',
       idleTimeoutMs: 900_000,
-      podman: {
+      local: {
         enabled: false,
-        image: 'localhost/qqbot-agent-workspace:latest',
-        memoryMb: 2048,
-        pidsLimit: 512,
+        sandboxMode: 'workspace-write' as const, approvalMode: 'never' as const, dangerouslySkipPermissions: false,
+        preferredShell: 'auto' as const, scopePath: '/workspace', readOnlyRoots: [], denyRoots: [], ignores: [],
+        allowedCommands: [], blockedCommands: [], networkPolicy: 'block' as const,
         commandTimeoutMs: 45_000,
       },
       e2b: {
@@ -462,20 +461,18 @@ describe('ChatLuna Agent Admin boundary', () => {
     expect(runtime.saveConfig).not.toHaveBeenCalled();
   });
 
-  it('lists, stops and resets Podman workspaces through the runtime boundary', async () => {
+  it('lists and closes native sessions through the runtime boundary', async () => {
     const runtime = createRuntime();
-    vi.mocked(runtime.computer.listWorkspaces).mockResolvedValue([
-      { id: '0123456789abcdef0123', kind: 'private', subjectId: '10001', state: 'running' },
+    vi.mocked(runtime.computer.listSessionInfos).mockReturnValue([
+      { id: '0123456789abcdef0123', backend: 'local', userId: '10001', cwd: '/workspace', createdAt: 0, lastActiveAt: 0 },
     ]);
     const service = new ChatLunaAgentAdminService(runtime);
 
     await expect(service.listWorkspaces()).resolves.toEqual([
-      { id: '0123456789abcdef0123', kind: 'private', subjectId: '10001', state: 'running' },
+      { id: '0123456789abcdef0123', backend: 'local', userId: '10001', cwd: '/workspace', createdAt: 0, lastActiveAt: 0 },
     ]);
     await service.stopWorkspace('0123456789abcdef0123');
-    await service.resetWorkspace('0123456789abcdef0123');
 
-    expect(runtime.computer.stopWorkspace).toHaveBeenCalledWith('0123456789abcdef0123');
-    expect(runtime.computer.resetWorkspace).toHaveBeenCalledWith('0123456789abcdef0123');
+    expect(runtime.computer.destroySession).toHaveBeenCalledWith('0123456789abcdef0123');
   });
 });

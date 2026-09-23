@@ -105,6 +105,7 @@ function requireMainRequestContext(
 
 export class ReplyFinalizerTool extends StructuredTool {
   name = QQBOT_SUBMIT_REPLY_TOOL_NAME;
+  returnDirect = true;
 
   description = [
     'Submit the final user-visible QQ reply after all required research and actions are complete.',
@@ -116,7 +117,7 @@ export class ReplyFinalizerTool extends StructuredTool {
 
   schema = FINAL_REPLY_SCHEMA;
 
-  constructor(private readonly registry: ReplyFinalizerRequestRegistry) {
+  constructor(private readonly registry: ReplyFinalizerRequestRegistry, private readonly validate?: (session: Session) => Promise<void>) {
     super({});
   }
 
@@ -124,8 +125,9 @@ export class ReplyFinalizerTool extends StructuredTool {
     input: z.infer<typeof FINAL_REPLY_SCHEMA>,
     _runManager: unknown,
     config: ChatLunaToolRunnable,
-  ): Promise<{ lc_direct_tool_output: true; output: string }> {
+  ): Promise<string> {
     const context = requireMainRequestContext(config, this.registry);
+    await this.validate?.(config.configurable.session!);
     const envelope = FINAL_REPLY_SCHEMA.parse(input);
     const voiceMessage = envelope.result.voice_message;
     const memeMessage = envelope.result.meme_message;
@@ -152,24 +154,21 @@ export class ReplyFinalizerTool extends StructuredTool {
     }
 
     const nonce = randomUUID().replaceAll('-', '').slice(0, 16);
-    return {
-      lc_direct_tool_output: true,
-      output: encodeChatReplyV1(reply, nonce),
-    };
+    return encodeChatReplyV1(reply, nonce);
   }
 }
 
 export function createReplyFinalizerToolEntry(
   registry: ReplyFinalizerRequestRegistry = replyFinalizerRequestRegistry,
+  validate?: (session: Session) => Promise<void>,
 ): ChatLunaTool {
   return {
     name: QQBOT_SUBMIT_REPLY_TOOL_NAME,
     description: 'Submit the validated final QQ reply. Internal main-Agent terminal tool.',
     selector: selectsTerminalReplyContract,
     authorization: (session: Session) => session.platform === 'onebot',
-    createTool: () => new ReplyFinalizerTool(registry),
+    createTool: () => new ReplyFinalizerTool(registry, validate),
     meta: {
-      internalContract: true,
       source: 'extension',
       group: 'qqbot-internal',
       tags: ['internal', 'terminal-reply'],

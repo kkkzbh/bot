@@ -2,6 +2,8 @@ export const QQBOT_SUBMIT_REPLY_TOOL_NAME = 'qqbot_submit_reply';
 
 export const QQBOT_INTERNAL_TOOL_NAMES = new Set<string>([
   QQBOT_SUBMIT_REPLY_TOOL_NAME,
+  'qqbot_say',
+  'qqbot_send_file',
 ]);
 
 export function isQqbotInternalToolName(toolName: string): boolean {

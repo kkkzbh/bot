@@ -1,3 +1,4 @@
+import { registerChatAdmission } from '../../shared/chat-admission.js';
 import { Context, Logger, Schema, Session } from 'koishi';
 import { buildGroupSessionScopeKey, normalizeGroupId } from '../../shared/group-id.js';
 import type { ModelRuntimeClient } from '../../model-config/index.js';
@@ -221,40 +222,14 @@ export function apply(ctx: Context): void {
   const configService = serviceCtx.naturalTriggerConfig;
   const modelRuntime = serviceCtx.modelRuntime;
   const chatluna = serviceCtx.chatluna;
-  const registerAllowReplyResolver = chatluna?.registerAllowReplyResolver;
   if (!configService) throw new Error('group-natural-trigger requires naturalTriggerConfig service.');
   if (!modelRuntime) throw new Error('group-natural-trigger requires modelRuntime service.');
-  if (!chatluna || typeof registerAllowReplyResolver !== 'function') {
-    throw new Error('group-natural-trigger requires chatluna.registerAllowReplyResolver.');
-  }
   const runtime = configService.getRuntimeSnapshot();
   const config = runtime.config;
   const focusExpires = new Map<string, number>();
   const spamStates = new Map<string, SpamState>();
   const scheduler = new GroupReplyScheduler();
-  let disposeAllowReplyResolver: (() => void) | null = null;
-
-  const ensureAllowReplyResolverRegistered = (): void => {
-    if (disposeAllowReplyResolver) return;
-    disposeAllowReplyResolver = registerAllowReplyResolver.call(
-      chatluna,
-      allowReplyResolverName,
-      ({ session }) => {
-        const naturalTrigger = getNaturalTriggerState(
-          session as unknown as Record<string, unknown>,
-        );
-        if (!naturalTrigger) return;
-        logger.info(
-          'natural trigger allow resolver hit: channel=%s user=%s reason=%s explicit=%s',
-          session.channelId,
-          session.userId,
-          naturalTrigger.reason,
-          String(naturalTrigger.explicit),
-        );
-        return true;
-      },
-    );
-  };
+  registerChatAdmission(ctx, allowReplyResolverName, session => Boolean(getNaturalTriggerState(session as unknown as Record<string, unknown>)));
 
   ctx.middleware(async (session, next) => {
     if (!session.userId || session.userId === session.bot?.selfId) return next();
@@ -365,16 +340,11 @@ export function apply(ctx: Context): void {
   }, STATE_CLEANUP_INTERVAL_MS);
 
   ctx.on('ready', () => {
-    ensureAllowReplyResolverRegistered();
     logger.info(
       'group natural trigger loaded: revision=%d groups=%d aliases=%d',
       runtime.revision,
       config.allowedGroupIds.length,
       config.mechanisms.alias.aliases.length,
     );
-  });
-  ctx.on('dispose', () => {
-    disposeAllowReplyResolver?.();
-    disposeAllowReplyResolver = null;
   });
 }

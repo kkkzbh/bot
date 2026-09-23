@@ -38,10 +38,11 @@ if (!outputPath) throw new Error('missing --output');
 
 const qqbotRoot = resolve(args.get('qqbot-root') || process.cwd());
 const qqbotPackageRoot = resolve(args.get('qqbot-package-root') || qqbotRoot);
-const chatlunaRoot = resolve(args.get('chatluna-root') || process.env.CHATLUNA_SOURCE_DIR || `${qqbotRoot}/../chatluna`);
+const dependencies = JSON.parse(readFileSync(`${qqbotPackageRoot}/package.json`, 'utf8')).dependencies;
+const chatlunaPackages = Object.fromEntries(Object.entries(dependencies).filter(([name]) => name.startsWith('koishi-plugin-chatluna')));
 
 const manifest = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   artifact: {
     layout: 'single-instance',
     createdAt: new Date().toISOString(),
@@ -51,11 +52,7 @@ const manifest = {
     sha: commandOutput('git', ['rev-parse', 'HEAD'], qqbotRoot),
     packageManager: readPackageManager(qqbotPackageRoot),
   },
-  chatluna: {
-    root: chatlunaRoot,
-    sha: commandOutput('git', ['rev-parse', 'HEAD'], chatlunaRoot),
-    packageManager: readPackageManager(chatlunaRoot),
-  },
+  chatlunaPackages,
   tools: {
     node: process.version,
     pnpm: commandOutput('pnpm', ['--version'], qqbotRoot),

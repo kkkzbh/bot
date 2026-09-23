@@ -337,11 +337,11 @@ describe('tool policy service', () => {
       }),
     ).resolves.toEqual({
       mode: 'allow',
-      allow: ['bash', 'file_edit', 'file_publish', 'file_read', 'file_write', 'glob', 'grep', 'web_run'],
+      allow: ['bash', 'file_edit', 'file_publish', 'file_read', 'file_write', 'glob', 'grep', 'web_run', QQBOT_SUBMIT_REPLY_TOOL_NAME],
       deny: [],
       toolCallMask: {
         mode: 'allow',
-        allow: ['bash', 'file_edit', 'file_publish', 'file_read', 'file_write', 'glob', 'grep', 'web_run'],
+        allow: ['bash', 'file_edit', 'file_publish', 'file_read', 'file_write', 'glob', 'grep', 'web_run', QQBOT_SUBMIT_REPLY_TOOL_NAME],
         deny: [],
       },
     });
@@ -353,11 +353,11 @@ describe('tool policy service', () => {
       }),
     ).resolves.toEqual({
       mode: 'allow',
-      allow: ['bash', 'file_edit', 'file_publish', 'file_read', 'file_write', 'glob', 'grep', 'web_run'],
+      allow: ['bash', 'file_edit', 'file_publish', 'file_read', 'file_write', 'glob', 'grep', 'web_run', QQBOT_SUBMIT_REPLY_TOOL_NAME],
       deny: [],
       toolCallMask: {
         mode: 'allow',
-        allow: ['bash', 'file_edit', 'file_publish', 'file_read', 'file_write', 'glob', 'grep', 'web_run'],
+        allow: ['bash', 'file_edit', 'file_publish', 'file_read', 'file_write', 'glob', 'grep', 'web_run', QQBOT_SUBMIT_REPLY_TOOL_NAME],
         deny: [],
       },
     });
@@ -369,11 +369,11 @@ describe('tool policy service', () => {
       }),
     ).resolves.toEqual({
       mode: 'allow',
-      allow: ['bash', 'file_edit', 'file_publish', 'file_read', 'file_write', 'glob', 'grep'],
+      allow: ['bash', 'file_edit', 'file_publish', 'file_read', 'file_write', 'glob', 'grep', QQBOT_SUBMIT_REPLY_TOOL_NAME],
       deny: [],
       toolCallMask: {
         mode: 'allow',
-        allow: ['bash', 'file_edit', 'file_publish', 'file_read', 'file_write', 'glob', 'grep'],
+        allow: ['bash', 'file_edit', 'file_publish', 'file_read', 'file_write', 'glob', 'grep', QQBOT_SUBMIT_REPLY_TOOL_NAME],
         deny: [],
       },
     });
@@ -418,6 +418,7 @@ describe('tool policy service', () => {
       'glob',
       'grep',
       'web_run',
+      QQBOT_SUBMIT_REPLY_TOOL_NAME,
     ]);
     expect(allowedGroupMask.toolCallMask?.allow).toEqual(allowedGroupMask.allow);
 
@@ -429,7 +430,7 @@ describe('tool policy service', () => {
       'agent',
       { roomId: 115, conversationId: 'conv-blocked' },
     );
-    expect(blockedGroupMask.allow).toEqual(['web_run']);
+    expect(blockedGroupMask.allow).toEqual(['web_run', QQBOT_SUBMIT_REPLY_TOOL_NAME]);
     for (const toolName of restrictedTools) {
       expect(blockedGroupMask.allow).not.toContain(toolName);
       expect(blockedGroupMask.toolCallMask?.allow).not.toContain(toolName);

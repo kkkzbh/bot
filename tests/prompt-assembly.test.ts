@@ -122,14 +122,14 @@ describe('prompt assembly', () => {
     expect(inject.mock.calls).toEqual([
       [{
         name: 'qqbot_reply_prompt_envelope_system',
-        value: [envelope?.messages[0]],
+        value: [expect.objectContaining(envelope!.messages[0])],
         once: true,
         conversationId: 'conv-1',
         stage: 'injections',
       }],
       [{
         name: 'qqbot_reply_prompt_envelope_reference',
-        value: [envelope?.messages[1]],
+        value: [expect.objectContaining(envelope!.messages[1])],
         once: true,
         conversationId: 'conv-1',
         stage: 'injections',
@@ -488,7 +488,7 @@ describe('prompt assembly', () => {
 
     const compiledContent = envelope?.fragments.map((fragment) => fragment.content).join('\n\n') ?? '';
     expect(compiledContent).toContain('调用 `qqbot_submit_reply` 提交最终回复');
-    expect(compiledContent).toContain('最终回复只能通过这个工具提交');
+    expect(compiledContent).toContain('普通文字回复可以直接输出正文');
     expect(compiledContent).toContain('result.messages');
     expect(compiledContent).not.toContain('CHAT_REPLY_V1 <nonce>');
     expect(compiledContent).toContain('只有工具为本轮答案返回了图片 `assetRef` 时才使用 `image`');

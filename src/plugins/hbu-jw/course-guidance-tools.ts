@@ -18,7 +18,7 @@ interface ChatLunaPlatformLike {
   registerTool(name: string, tool: ChatLunaTool): () => void;
 }
 
-export interface HbuJwCourseGuidanceToolsContext extends Context {
+export interface HbuJwCourseGuidanceToolsContext extends Omit<Context, 'chatluna'> {
   chatluna: {
     platform: ChatLunaPlatformLike;
   };

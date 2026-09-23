@@ -97,14 +97,19 @@ export const agentSkillGithubImportSchema = z.object({
 
 export const agentComputerConfigPutSchema = z.object({
   config: z.object({
-    defaultProvider: z.enum(['podman', 'e2b', 'open-terminal']),
+    defaultProvider: z.enum(['local', 'e2b', 'open-terminal']),
     idleTimeoutMs: z.number().int().min(10_000).max(86_400_000),
-    podman: z.object({
+    local: z.object({
       enabled: z.boolean(),
-      image: z.string().trim().min(1).max(1024),
-      memoryMb: z.number().int().min(128).max(65_536),
-      pidsLimit: z.number().int().min(16).max(32_768),
-      commandTimeoutMs: z.number().int().min(1_000).max(3_600_000),
+      sandboxMode: z.enum(['read-only', 'workspace-write']),
+      approvalMode: z.enum(['on-request', 'never']),
+      dangerouslySkipPermissions: z.boolean(),
+      preferredShell: z.enum(['git-bash', 'powershell', 'cmd', 'auto']),
+      scopePath: z.string().max(4096),
+      readOnlyRoots: stringListSchema, denyRoots: stringListSchema, ignores: stringListSchema,
+      allowedCommands: stringListSchema, blockedCommands: stringListSchema,
+      commandTimeoutMs: z.number().int().min(1000).max(3600000),
+      networkPolicy: z.enum(['block', 'allow']),
     }).strict(),
     e2b: z.object({
       enabled: z.boolean(),
@@ -244,13 +249,7 @@ export interface AgentSkillAdmin {
   diagnostics: string[];
 }
 
-export interface AgentPodmanComputerConfig {
-  enabled: boolean;
-  image: string;
-  memoryMb: number;
-  pidsLimit: number;
-  commandTimeoutMs: number;
-}
+export type AgentLocalComputerConfig = AgentComputerConfigPut['config']['local'];
 
 export type AgentComputerCapability =
   | 'file_read'
@@ -266,7 +265,7 @@ export type AgentComputerCapability =
   | 'desktop_action';
 
 export interface AgentComputerBackendStatus {
-  type: 'podman' | 'e2b' | 'open-terminal';
+  type: 'local' | 'e2b' | 'open-terminal';
   state: 'idle' | 'connecting' | 'connected' | 'error' | 'unsupported';
   error?: string;
   capabilities: AgentComputerCapability[];
@@ -275,15 +274,15 @@ export interface AgentComputerBackendStatus {
 
 export interface AgentComputerStatus {
   enabled: boolean;
-  defaultProvider: 'podman' | 'e2b' | 'open-terminal';
-  backends: Record<'podman' | 'e2b' | 'open-terminal', AgentComputerBackendStatus>;
+  defaultProvider: 'local' | 'e2b' | 'open-terminal';
+  backends: Record<'local' | 'e2b' | 'open-terminal', AgentComputerBackendStatus>;
   activeSessions: number;
 }
 
 export interface AgentComputerAdminConfig {
-  defaultProvider: 'podman' | 'e2b' | 'open-terminal';
+  defaultProvider: 'local' | 'e2b' | 'open-terminal';
   idleTimeoutMs: number;
-  podman: AgentPodmanComputerConfig;
+  local: AgentLocalComputerConfig;
   e2b: {
     enabled: boolean;
     template: string;
@@ -301,11 +300,14 @@ export interface AgentComputerAdminConfig {
   };
 }
 
-export interface AgentPodmanWorkspace {
+export interface AgentWorkspaceSession {
   id: string;
-  kind: 'group' | 'private' | 'console';
-  subjectId: string;
-  state: string;
+  backend: 'local' | 'e2b' | 'open-terminal';
+  userId?: string;
+  conversationId?: string;
+  createdAt: number;
+  lastActiveAt: number;
+  cwd: string;
 }
 
 export interface AgentToolAdmin {

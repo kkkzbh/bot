@@ -14,56 +14,10 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CHATLUNA_REPO: kkkzbh/chatluna
-  CHATLUNA_REF: v1-dev
-
 jobs:
-  resolve-revisions:
-    name: Resolve external revisions
-    runs-on: ubuntu-latest
-    outputs:
-      chatluna-sha: ${{ steps.chatluna.outputs.sha }}
-    steps:
-      - name: Resolve ChatLuna ref
-        id: chatluna
-        shell: bash
-        run: |
-          set -euo pipefail
-          repo_url="https://github.com/${CHATLUNA_REPO}.git"
-          ref="${CHATLUNA_REF}"
-
-          if [[ "${ref}" =~ ^[0-9a-fA-F]{40}$ ]]; then
-            sha="${ref}"
-          else
-            sha="$(git ls-remote --exit-code "${repo_url}" "refs/heads/${ref}" | awk '{print $1; exit}' || true)"
-            if [[ -z "${sha}" ]]; then
-              sha="$(git ls-remote --exit-code "${repo_url}" "refs/tags/${ref}^{}" | awk '{print $1; exit}' || true)"
-            fi
-            if [[ -z "${sha}" ]]; then
-              sha="$(git ls-remote --exit-code "${repo_url}" "refs/tags/${ref}" | awk '{print $1; exit}' || true)"
-            fi
-            if [[ -z "${sha}" ]]; then
-              sha="$(git ls-remote --exit-code "${repo_url}" "${ref}" | awk '{print $1; exit}' || true)"
-            fi
-          fi
-
-          if [[ -z "${sha}" ]]; then
-            echo "Failed to resolve ${CHATLUNA_REPO}@${ref}" >&2
-            exit 1
-          fi
-
-          echo "sha=${sha}" >> "${GITHUB_OUTPUT}"
-          {
-            echo "### Resolved revisions"
-            echo "- ChatLuna: \`${CHATLUNA_REPO}@${ref}\` -> \`${sha}\`"
-          } >> "${GITHUB_STEP_SUMMARY}"
-
   unit:
     name: Typecheck + unit tests
     runs-on: ubuntu-latest
-    needs:
-      - resolve-revisions
     steps:
       - name: Checkout workflow action
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
@@ -72,9 +26,6 @@ jobs:
 
       - name: Setup workspace
         uses: ./.github/actions/setup-qqbot-workspace
-        with:
-          chatluna-repository: ${{ env.CHATLUNA_REPO }}
-          chatluna-ref: ${{ needs.resolve-revisions.outputs.chatluna-sha }}
 
       - name: Typecheck
         run: pnpm typecheck
@@ -85,8 +36,6 @@ jobs:
   build-smoke:
     name: Build + Koishi smoke
     runs-on: ubuntu-latest
-    needs:
-      - resolve-revisions
     steps:
       - name: Checkout workflow action
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
@@ -95,9 +44,6 @@ jobs:
 
       - name: Setup workspace
         uses: ./.github/actions/setup-qqbot-workspace
-        with:
-          chatluna-repository: ${{ env.CHATLUNA_REPO }}
-          chatluna-ref: ${{ needs.resolve-revisions.outputs.chatluna-sha }}
 
       - name: Build
         run: pnpm build

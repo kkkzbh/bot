@@ -35,7 +35,7 @@ describe('ChatLuna model binding resolver', () => {
       workload: 'main.chat',
     })).toEqual({
       mode: 'dedicated',
-      model: 'qqbot-primary/primary-chat',
+      model: 'qqbot-primary.primary-chat/provider-chat-model-medium-thinking',
       revision: 7,
     });
   });

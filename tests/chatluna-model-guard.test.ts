@@ -81,7 +81,7 @@ describe('canonical main chat reply contract', () => {
       canMeme: false,
       canVoice: false,
     });
-    expect(finalInstruction).toContain('必须调用 `qqbot_submit_reply`');
+    expect(finalInstruction).toContain('调用 `qqbot_submit_reply`');
     expect(finalInstruction).toContain('当前不允许 voice_message，必须填 null');
   });
 
@@ -142,7 +142,7 @@ describe('canonical main chat reply contract', () => {
       instruction: expect.stringContaining('qqbot_submit_reply'),
       overrideRequestParams: {
         qqbot_request_mode: 'chat_completions',
-        qqbot_canonical_model: 'qqbot-primary/main-chat',
+        qqbot_canonical_model: 'qqbot-primary.main-chat/provider-main-chat-high-thinking',
         qqbot_transport_model: 'provider-main-chat',
         qqbot_tool_profile: 'qqbot_openai_main_chat',
         temperature: 0.4,
@@ -173,7 +173,7 @@ describe('canonical main chat reply contract', () => {
       instruction: expect.stringContaining('qqbot_submit_reply'),
       overrideRequestParams: expect.objectContaining({
         qqbot_request_mode: 'responses',
-        qqbot_canonical_model: 'qqbot-primary/main-chat',
+        qqbot_canonical_model: 'qqbot-primary.main-chat/provider-main-chat',
         qqbot_transport_model: 'provider-main-chat',
         max_output_tokens: 2048,
       }),
@@ -200,9 +200,7 @@ describe('canonical main chat reply contract', () => {
       instruction: expect.stringContaining('qqbot_submit_reply'),
       terminalTool: 'qqbot_submit_reply',
       overrideRequestParams: expect.objectContaining({
-        qqbot_canonical_model: 'qqbot-primary/main-chat',
-        tool_choice: 'required',
-        parallel_tool_calls: false,
+        qqbot_canonical_model: 'qqbot-primary.main-chat/provider-main-chat',
       }),
     });
     expect(contract.instruction).toContain('当前语音输出目标语言：日语');
@@ -215,7 +213,7 @@ describe('canonical main chat reply contract', () => {
       canonicalModel: mainTarget.canonicalModel,
       model: mainTarget.model,
     })).toEqual(expect.objectContaining({
-      qqbot_canonical_model: 'qqbot-primary/main-chat',
+      qqbot_canonical_model: 'qqbot-primary.main-chat/provider-main-chat',
       qqbot_transport_model: 'provider-main-chat',
     }));
   });
@@ -299,7 +297,7 @@ describe('syncRoomModelToMainBinding', () => {
       changed: true,
       originalModel: 'qqbot-obsolete/old-model',
       revision: 11,
-      canonicalModel: 'qqbot-primary/main-chat',
+      canonicalModel: 'qqbot-primary.main-chat/provider-main-chat',
       transportModel: 'provider-main-chat',
       connectionId: 'primary',
       modelId: 'main-chat',
@@ -307,11 +305,11 @@ describe('syncRoomModelToMainBinding', () => {
       requestMode: 'responses',
       outputProtocol: 'native_responses_json_schema',
     });
-    expect(room.model).toBe('qqbot-primary/main-chat');
+    expect(room.model).toBe('qqbot-primary.main-chat/provider-main-chat');
     expect(clearCache).toHaveBeenCalledWith(room);
     expect(updateConversationModel).toHaveBeenCalledWith(
       'conv-1',
-      'qqbot-primary/main-chat',
+      'qqbot-primary.main-chat/provider-main-chat',
     );
   });
 });

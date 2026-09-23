@@ -5,8 +5,8 @@ import { z } from 'zod';
 import type {
   PresetError,
   PresetService,
-} from 'koishi-plugin-chatluna/preset';
-import { ContextPresetCompileError } from 'koishi-plugin-chatluna/preset-schema';
+} from '../presets/index.js';
+import { ContextPresetCompileError } from '../shared/presets/schema.js';
 import {
   agentToolPolicyPutSchema,
   connectionIdSchema,
@@ -129,8 +129,7 @@ export type AdminRuntimeServices = {
 export type RegisterAdminApiOptions = {
   ctx: Context & {
     chatluna: {
-      preset: PresetService;
-      platform: {
+        platform: {
         findModel: (fullModelName: string) => { value: { maxTokens: number } | null };
       };
     };
@@ -790,7 +789,7 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
         model: mainBinding?.canonicalModel ?? activeModel.id,
         authStatus: activeAuth?.status ?? 'error',
       } : null,
-      globalDefaultPresetId: options.ctx.chatluna.preset.getGlobalDefaultContextPresetId().value,
+      globalDefaultPresetId: options.ctx.qqbotPresets.getGlobalDefaultContextPresetId().value,
       tts: tts.health,
       events: eventSummary,
       apply: applyState.snapshot(),
@@ -974,13 +973,13 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
   }, { mutation: true });
 
   register('get', '/context-presets', () => presetDomain(() => contextPresetCatalogResponseSchema.parse({
-    contextPresets: options.ctx.chatluna.preset.listContextPresets().value,
-    globalDefaultContextPresetId: options.ctx.chatluna.preset.getGlobalDefaultContextPresetId().value,
+    contextPresets: options.ctx.qqbotPresets.listContextPresets().value,
+    globalDefaultContextPresetId: options.ctx.qqbotPresets.getGlobalDefaultContextPresetId().value,
   })));
   register('post', '/context-presets/preview', (koaCtx) => {
     const input = parseInput(contextPresetPreviewRequestSchema, koaCtx.request.body);
     return presetDomain(() => contextPresetPreviewResponseSchema.parse(
-      options.ctx.chatluna.preset.previewContextPreset(input.contextPreset, {
+      options.ctx.qqbotPresets.previewContextPreset(input.contextPreset, {
         ...(input.inputTokenLimit == null ? {} : { inputTokenLimit: input.inputTokenLimit }),
         runtimeBlocks: ['qqbotFragments', 'toolDefinitions'],
       }),
@@ -988,19 +987,19 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
   });
   register('put', '/context-presets/default', async (koaCtx) => {
     const input = parseInput(contextPresetDefaultRequestSchema, koaCtx.request.body);
-    await presetDomain(() => options.ctx.chatluna.preset.setGlobalDefaultContextPresetId(input.id));
+    await presetDomain(() => options.ctx.qqbotPresets.setGlobalDefaultContextPresetId(input.id));
     return contextPresetDefaultResponseSchema.parse({
-      globalDefaultContextPresetId: options.ctx.chatluna.preset
+      globalDefaultContextPresetId: options.ctx.qqbotPresets
         .getGlobalDefaultContextPresetId().value,
     });
   }, { mutation: true });
   register('get', '/context-presets/:id', (koaCtx) => presetDomain(() => readContextPresetDetail(
-    options.ctx.chatluna.preset,
+    options.ctx.qqbotPresets,
     parseInput(presetIdSchema, koaCtx.params.id),
   )));
   register('get', '/context-presets/:id/qqbot-fragments', async (koaCtx) => {
     const id = parseInput(presetIdSchema, koaCtx.params.id);
-    await presetDomain(() => readContextPresetDetail(options.ctx.chatluna.preset, id));
+    await presetDomain(() => readContextPresetDetail(options.ctx.qqbotPresets, id));
     return promptFragmentPolicyStateSchema.parse(
       await promptFragmentPolicyDomain(() => options.promptFragmentPolicy.get(id)),
     );
@@ -1008,7 +1007,7 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
   register('put', '/context-presets/:id/qqbot-fragments', async (koaCtx) => {
     const id = parseInput(presetIdSchema, koaCtx.params.id);
     const input = parseInput(promptFragmentPolicyPutRequestSchema, koaCtx.request.body);
-    await presetDomain(() => readContextPresetDetail(options.ctx.chatluna.preset, id));
+    await presetDomain(() => readContextPresetDetail(options.ctx.qqbotPresets, id));
     return promptFragmentPolicyStateSchema.parse(
       await promptFragmentPolicyDomain(() => options.promptFragmentPolicy.put(id, input)),
     );
@@ -1016,7 +1015,7 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
   register('delete', '/context-presets/:id/qqbot-fragments', async (koaCtx) => {
     const id = parseInput(presetIdSchema, koaCtx.params.id);
     const input = parseInput(promptFragmentPolicyResetRequestSchema, koaCtx.query);
-    await presetDomain(() => readContextPresetDetail(options.ctx.chatluna.preset, id));
+    await presetDomain(() => readContextPresetDetail(options.ctx.qqbotPresets, id));
     return promptFragmentPolicyStateSchema.parse(
       await promptFragmentPolicyDomain(() => options.promptFragmentPolicy.reset(
         id,
@@ -1026,23 +1025,23 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
   }, { mutation: true });
   register('post', '/context-presets', async (koaCtx) => {
     const input = parseInput(contextPresetCreateRequestSchema, koaCtx.request.body);
-    const preset = await presetDomain(() => options.ctx.chatluna.preset
+    const preset = await presetDomain(() => options.ctx.qqbotPresets
       .createContextPreset(input.contextPreset));
-    return readContextPresetDetail(options.ctx.chatluna.preset, preset.id);
+    return readContextPresetDetail(options.ctx.qqbotPresets, preset.id);
   }, { mutation: true });
   register('put', '/context-presets/:id', async (koaCtx) => {
     const id = parseInput(presetIdSchema, koaCtx.params.id);
     const input = parseInput(contextPresetUpdateRequestSchema, koaCtx.request.body);
-    const preset = await presetDomain(() => options.ctx.chatluna.preset.updateContextPreset(
+    const preset = await presetDomain(() => options.ctx.qqbotPresets.updateContextPreset(
       id,
       input.contextPreset,
       input.expectedRevision,
     ));
-    return readContextPresetDetail(options.ctx.chatluna.preset, preset.id);
+    return readContextPresetDetail(options.ctx.qqbotPresets, preset.id);
   }, { mutation: true });
   register('delete', '/context-presets/:id', async (koaCtx) => {
     const input = parseInput(presetRevisionRequestSchema, koaCtx.query);
-    await presetDomain(() => options.ctx.chatluna.preset.deleteContextPreset(
+    await presetDomain(() => options.ctx.qqbotPresets.deleteContextPreset(
       parseInput(presetIdSchema, koaCtx.params.id),
       input.expectedRevision,
     ));
@@ -1050,39 +1049,39 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
   }, { mutation: true });
   register('delete', '/context-presets/:id/override', async (koaCtx) => {
     const input = parseInput(presetRevisionRequestSchema, koaCtx.query);
-    const preset = await presetDomain(() => options.ctx.chatluna.preset.revertContextPreset(
+    const preset = await presetDomain(() => options.ctx.qqbotPresets.revertContextPreset(
       parseInput(presetIdSchema, koaCtx.params.id),
       input.expectedRevision,
     ));
-    return readContextPresetDetail(options.ctx.chatluna.preset, preset.id);
+    return readContextPresetDetail(options.ctx.qqbotPresets, preset.id);
   }, { mutation: true });
 
   register('get', '/role-presets', () => presetDomain(() => rolePresetCatalogResponseSchema.parse({
-    rolePresets: options.ctx.chatluna.preset.listRolePresets().value,
+    rolePresets: options.ctx.qqbotPresets.listRolePresets().value,
   })));
   register('get', '/role-presets/:id', (koaCtx) => presetDomain(() => readRolePresetDetail(
-    options.ctx.chatluna.preset,
+    options.ctx.qqbotPresets,
     parseInput(presetIdSchema, koaCtx.params.id),
   )));
   register('post', '/role-presets', async (koaCtx) => {
     const input = parseInput(rolePresetCreateRequestSchema, koaCtx.request.body);
-    const preset = await presetDomain(() => options.ctx.chatluna.preset
+    const preset = await presetDomain(() => options.ctx.qqbotPresets
       .createRolePreset(input.rolePreset));
-    return readRolePresetDetail(options.ctx.chatluna.preset, preset.id);
+    return readRolePresetDetail(options.ctx.qqbotPresets, preset.id);
   }, { mutation: true });
   register('put', '/role-presets/:id', async (koaCtx) => {
     const id = parseInput(presetIdSchema, koaCtx.params.id);
     const input = parseInput(rolePresetUpdateRequestSchema, koaCtx.request.body);
-    const preset = await presetDomain(() => options.ctx.chatluna.preset.updateRolePreset(
+    const preset = await presetDomain(() => options.ctx.qqbotPresets.updateRolePreset(
       id,
       input.rolePreset,
       input.expectedRevision,
     ));
-    return readRolePresetDetail(options.ctx.chatluna.preset, preset.id);
+    return readRolePresetDetail(options.ctx.qqbotPresets, preset.id);
   }, { mutation: true });
   register('delete', '/role-presets/:id', async (koaCtx) => {
     const input = parseInput(presetRevisionRequestSchema, koaCtx.query);
-    await presetDomain(() => options.ctx.chatluna.preset.deleteRolePreset(
+    await presetDomain(() => options.ctx.qqbotPresets.deleteRolePreset(
       parseInput(presetIdSchema, koaCtx.params.id),
       input.expectedRevision,
     ));
@@ -1090,11 +1089,11 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
   }, { mutation: true });
   register('delete', '/role-presets/:id/override', async (koaCtx) => {
     const input = parseInput(presetRevisionRequestSchema, koaCtx.query);
-    const preset = await presetDomain(() => options.ctx.chatluna.preset.revertRolePreset(
+    const preset = await presetDomain(() => options.ctx.qqbotPresets.revertRolePreset(
       parseInput(presetIdSchema, koaCtx.params.id),
       input.expectedRevision,
     ));
-    return readRolePresetDetail(options.ctx.chatluna.preset, preset.id);
+    return readRolePresetDetail(options.ctx.qqbotPresets, preset.id);
   }, { mutation: true });
 
   register('get', '/model-context/targets', async () => {

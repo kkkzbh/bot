@@ -68,3 +68,7 @@ export {
   pickVoiceStyle,
   type VoiceStyle,
 } from './voice/tts.js';
+
+export { nativeOutputForDelivery } from './native-output.js';
+
+export { resolveNativeToolMask } from './native-tools.js';

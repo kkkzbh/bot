@@ -5,13 +5,13 @@ it('imports an attachment using the current conversation and workspace identity'
   const data = Buffer.from('report');
   const readAttachment = vi.fn(async () => ({ record: { filename: '../报告.txt' }, data }));
   const writeFile = vi.fn();
-  const getToolSession = vi.fn(async () => ({ writeFile }));
+  const getToolSession = vi.fn(async () => ({ cwd: '/native/workspace', writeFile }));
   const tool = createAttachmentImportTool({ chatluna_agent: { computer: { getToolSession } } } as never, { readAttachment } as never);
-  const config = { configurable: { conversationId: 'current', session: { userId: 'u' } } };
+  const config = { configurable: { agentContext: { conversationId: 'current' }, session: { userId: 'u' } } };
   const result = JSON.parse(await tool.invoke({ ref: 'att_1' }, config));
   expect(readAttachment).toHaveBeenCalledWith({ conversationId: 'current', refId: 'att_1' });
   expect(getToolSession).toHaveBeenCalledWith(expect.objectContaining({ configurable: config.configurable }));
-  expect(result.path).toBe(workspaceAttachmentPath('att_1', '报告.txt'));
+  expect(result.path).toBe(workspaceAttachmentPath('/native/workspace', 'att_1', '报告.txt'));
   expect(writeFile).toHaveBeenCalledWith(result.path, data);
 });
 

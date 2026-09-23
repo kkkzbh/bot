@@ -283,6 +283,11 @@ export class ToolPolicyService implements ToolPolicyServiceLike {
       toolNames: registeredNames,
       room: room ?? null,
     });
+    allowed.push(...registeredNames.filter(name => name === 'qqbot_submit_reply'));
+    if (routeProfile === 'agent') {
+      allowed.push(...registeredNames.filter(name => name === 'qqbot_say'));
+      if (allowed.includes('file_publish') && registeredNames.includes('qqbot_send_file')) allowed.push('qqbot_send_file');
+    }
     return createAllowToolMask(allowed);
   }
 
@@ -614,7 +619,7 @@ export function apply(ctx: Context): void {
   if (!registerTool) {
     throw new Error('tool-policy requires chatluna.platform.registerTool for internal reply finalization.');
   }
-  const finalizerEntry = createReplyFinalizerToolEntry();
+  const finalizerEntry = createReplyFinalizerToolEntry(undefined, async session => { await ctx.parallel('qqbot/validate-final-reply', session); });
   const disposeFinalizerTool = registerTool(finalizerEntry.name!, finalizerEntry);
 
   let disposeToolMaskResolver: (() => void) | null = null;

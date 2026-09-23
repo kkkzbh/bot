@@ -211,13 +211,15 @@ function modelIdentity(connectionId: string, modelId: string): string {
 
 export function canonicalModelName(
   connection: Pick<ConnectionDefinition, 'id'>,
-  model: Pick<ModelDefinition, 'id'>,
+  model: Pick<ModelDefinition, 'id' | 'transportModel' | 'requestDefaults'>,
 ): string {
-  return `qqbot-${connection.id}/${model.id}`;
+  const effort = model.requestDefaults.reasoningEffort;
+  const suffix = effort && effort !== 'ultra' ? `-${effort}-thinking` : '';
+  return `qqbot-${connection.id}.${model.id}/${model.transportModel}${suffix}`;
 }
 
 export function parseCanonicalModelName(value: string): InvocationModelTarget {
-  const match = /^qqbot-([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\/([a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)$/.exec(
+  const match = /^qqbot-([a-z0-9](?:[a-z0-9-]*[a-z0-9])?)\.([a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)\/(.+)$/.exec(
     value,
   );
   if (!match) {

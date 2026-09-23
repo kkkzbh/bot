@@ -1,6 +1,3 @@
-import type {
-  ModelBindingResolver as ChatLunaModelBindingResolver,
-} from 'koishi-plugin-chatluna/llm-core/platform/binding';
 import {
   CanonicalModelBindingResolver,
   type ModelBinding,
@@ -10,7 +7,8 @@ import {
 
 export function createChatLunaResolver(
   snapshot: ModelRuntimeSnapshot,
-): ChatLunaModelBindingResolver {
+): (request: { workload: ModelWorkload | 'chatluna.defaultEmbedding'; agentId?: string }) =>
+  { mode: 'dedicated'; model: string; revision: number } | { mode: 'disabled' | 'inheritMain' | 'inheritInvocation'; revision: number } {
   const resolver = new CanonicalModelBindingResolver(snapshot);
   const bindings = new Map(
     snapshot.bindings.map((binding) => [binding.workload, binding]),

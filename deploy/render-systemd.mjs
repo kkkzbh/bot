@@ -97,6 +97,32 @@ RestartSec=5
 TimeoutStartSec=240
 `);
 
+writeUnit(quadletDir, 'qqbot-open-terminal.container', `
+[Unit]
+Description=QQBot Shared Task Workspace
+After=network-online.target
+Wants=network-online.target
+PartOf=qqbot.target
+
+[Container]
+Image=ghcr.io/open-webui/open-terminal:latest
+ContainerName=qqbot-open-terminal
+WorkingDir=/home/user
+PublishPort=127.0.0.1:18890:8000
+EnvironmentFile=${sharedDir}/.env.open-terminal
+Volume=${dataDir}/open-terminal:/home/user:Z
+PodmanArgs=--memory=2g --cpus=2 --pids-limit=512
+Pull=newer
+
+[Service]
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=900
+
+[Install]
+WantedBy=qqbot.target
+`);
+
 writeUnit(systemdDir, 'qqbot-llbot.service', `
 [Unit]
 Description=QQBot LLBot Service
@@ -120,8 +146,8 @@ WantedBy=qqbot.target
 writeUnit(systemdDir, 'qqbot-koishi.service', `
 [Unit]
 Description=QQBot Koishi Service
-After=network-online.target qqbot-llbot.service hbu-webvpn-agent.service
-Wants=network-online.target qqbot-llbot.service hbu-webvpn-agent.service
+After=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service
+Wants=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service
 PartOf=qqbot.target
 
 [Service]
@@ -134,6 +160,7 @@ RuntimeDirectory=qqbot
 RuntimeDirectoryMode=0700
 EnvironmentFile=${server}
 EnvironmentFile=-${runtime}
+EnvironmentFile=${sharedDir}/.env.open-terminal
 Environment=QQBOT_ENV_BASE_FILE=${server}
 Environment=QQBOT_ENV_OVERRIDE_FILE=${runtime}
 Environment=KOISHI_HOST=127.0.0.1
@@ -146,14 +173,12 @@ Environment=CHATLUNA_BUNDLED_ROLE_PRESET_DIR=${app}/data/chathub/role-presets
 Environment=CHATLUNA_RUNTIME_ROLE_PRESET_DIR=${data}/chathub/role-presets
 Environment=CHATLUNA_ARCHIVE_DIR=${data}/chatluna/archive
 Environment=CHATLUNA_SEARCH_SERVICE_ARTIFACT_DIR=${data}/chatluna/web-artifacts
-Environment=CHATLUNA_AGENT_DATA_DIR=${data}/chatluna
 LoadCredentialEncrypted=hbu-webvpn-broker:${hbuBrokerCredential}
 Environment=HBU_JW_WEBVPN_BROKER_TOKEN_FILE=%d/hbu-webvpn-broker
 ExecStartPre=/usr/bin/install -d -m 700 ${data}/chatluna/archive
 ExecStartPre=/usr/bin/install -d -m 700 ${data}/chatluna/web-artifacts
 ExecStartPre=/usr/bin/install -d -m 700 ${data}/chatluna/agents
 ExecStart=/usr/bin/env bash -lc 'cd "${app}" && exec pnpm start:server'
-ExecStop=${app}/scripts/stop-agent-workspace-containers.sh
 TimeoutStopSec=60
 Restart=always
 RestartSec=5
@@ -223,7 +248,7 @@ WantedBy=multi-user.target
 writeUnit(systemdDir, 'qqbot.target', `
 [Unit]
 Description=QQBot Application Stack Target
-Wants=qqbot-llbot.service qqbot-koishi.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service
+Wants=qqbot-llbot.service qqbot-koishi.service qqbot-open-terminal.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service
 After=qqbot-llbot.service
 
 [Install]

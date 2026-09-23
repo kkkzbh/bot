@@ -25,8 +25,8 @@ type AgentRouteRegister = (
 ) => void;
 
 const pathNameSchema = z.string().trim().min(1).max(512);
-const computerBackendSchema = z.enum(['podman', 'e2b', 'open-terminal']);
-const workspaceIdSchema = z.string().regex(/^[a-f0-9]{20}$/);
+const computerBackendSchema = z.enum(['local', 'e2b', 'open-terminal']);
+const workspaceIdSchema = z.string().uuid();
 
 function parse<T extends z.ZodTypeAny>(schema: T, input: unknown): z.output<T> {
   const result = schema.safeParse(input);
@@ -239,9 +239,5 @@ export function registerAgentAdminRoutes(
     await run('停止 Workspace', () => agent.stopWorkspace(id));
     return { success: true };
   }, { mutation: true });
-  register('post', '/agent/plugins/workspace/instances/:id/reset', async (koaCtx) => {
-    const id = parse(workspaceIdSchema, koaCtx.params.id);
-    await run('清除 Workspace', () => agent.resetWorkspace(id));
-    return { success: true };
-  }, { mutation: true });
+
 }

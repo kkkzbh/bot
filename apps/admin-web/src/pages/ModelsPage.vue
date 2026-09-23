@@ -789,9 +789,9 @@ async function probeConnection(connectionId: string): Promise<void> {
 }
 
 function reasoningOptions(model: ModelProfileDraft) {
-  return catalogEntries[model.connectionId]?.catalog?.models.find(
+  return (catalogEntries[model.connectionId]?.catalog?.models.find(
     (entry) => entry.transportModel === model.transportModel.replace(/^openai\//, ''),
-  )?.reasoningEfforts ?? [];
+  )?.reasoningEfforts ?? []).filter(effort => effort !== 'ultra');
 }
 
 function setReasoningEffort(model: ModelProfileDraft, value: ModelProfileDraft['requestDefaults']['reasoningEffort'] | ''): void {
@@ -1301,21 +1301,22 @@ onBeforeUnmount(() => {
                     </el-checkbox>
                     <el-checkbox :model-value="model.capabilities.structuredOutput" disabled>Structured output</el-checkbox>
                   </el-form-item>
+                  <p class="span-2">主对话使用温度与思考程度，输出上限在预设中设置。业务请求参数用于群总结等独立调用。</p>
                   <el-form-item label="Temperature">
                     <el-input-number v-model="model.requestDefaults.temperature" :min="0" :max="2" :step="0.1" :controls="false" style="width:100%" />
                   </el-form-item>
-                  <el-form-item label="Top P">
+                  <el-form-item label="业务请求 Top P">
                     <el-input-number v-model="model.requestDefaults.topP" :min="0.01" :max="1" :step="0.05" :controls="false" style="width:100%" />
                   </el-form-item>
-                  <el-form-item label="Max output tokens">
+                  <el-form-item label="业务请求输出上限">
                     <el-input-number v-model="model.requestDefaults.maxOutputTokens" :min="1" :controls="false" style="width:100%" />
                   </el-form-item>
                   <el-form-item label="Reasoning effort">
                     <el-select :model-value="model.requestDefaults.reasoningEffort" @change="setReasoningEffort(model, $event)" clearable style="width:100%">
-                      <el-option v-for="effort in ['none','minimal','low','medium','high','xhigh','max','ultra']" :key="effort" :value="effort" :label="effort" />
+                      <el-option v-for="effort in ['none','minimal','low','medium','high','xhigh','max']" :key="effort" :value="effort" :label="effort" />
                     </el-select>
                   </el-form-item>
-                  <el-form-item label="Thinking mode">
+                  <el-form-item label="业务请求 Thinking mode">
                     <el-select v-model="model.requestDefaults.thinkingMode" clearable style="width:100%">
                       <el-option value="enabled" label="enabled" />
                       <el-option value="disabled" label="disabled" />

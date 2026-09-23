@@ -1,3 +1,5 @@
+import '../shared/chatluna-init.js';
+import { registerChatAdmission } from '../shared/chat-admission.js';
 import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Context, h, Logger, Schema, type Fragment, type Session } from 'koishi';
@@ -192,15 +194,10 @@ export function apply(ctx: Context, config: Config): void {
     guidanceRuns,
   );
   for (const dispose of toolDisposers) ctx.on?.('dispose', dispose);
-  if (typeof hbuCtx.chatluna.registerAllowReplyResolver !== 'function') {
-    throw new Error('hbu-jw requires chatluna.registerAllowReplyResolver.');
-  }
-  const disposeAllowResolver = hbuCtx.chatluna.registerAllowReplyResolver(
-    'qqbot-hbu-jw-course-guidance',
-    ({ session }) => guidanceRuns.isActive(session) ? true : undefined,
-  );
-  ctx.on?.('dispose', disposeAllowResolver);
-  registerCourseGuidanceWorkflowMiddleware(ctx, hbuCtx, guidanceRuns);
+  registerChatAdmission(ctx, 'qqbot-hbu-jw-course-guidance', session => guidanceRuns.isActive(session));
+  ctx.on('qqbot/validate-final-reply', session => {
+    if (guidanceRuns.isActive(session)) guidanceRuns.require(session, 'validated');
+  });
 
   const unregisterCapability = hbuCtx.nativeFeatureChat.registerCapability({
     id: 'hbu-jw',
@@ -236,61 +233,6 @@ export function apply(ctx: Context, config: Config): void {
   });
 
   logger.info('HBU JW bind page registered at %s.', runtime.bindPagePath);
-}
-
-function registerCourseGuidanceWorkflowMiddleware(
-  ctx: Context,
-  hbuCtx: HbuJwServicesLike,
-  guidanceRuns: GuidanceRunRegistry,
-): void {
-  let registered = false;
-  const ensureRegistered = (): boolean => {
-    if (registered) return true;
-    const chain = hbuCtx.chatluna.chatChain;
-    if (!chain) return false;
-
-    chain
-      .middleware('qqbot_hbu_jw_course_guidance_workflow', async (rawSession, rawContext) => {
-        const session = rawSession as Session;
-        if (!guidanceRuns.isActive(session)) {
-          return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        }
-
-        const context = rawContext as GuidanceChainContextLike;
-        const inputMessage = context.options?.inputMessage;
-        if (!inputMessage) {
-          throw new Error('hbu-jw course guidance requires the current ChatLuna input message.');
-        }
-        const existingOverride = asPlainRecord(inputMessage.additional_kwargs?.overrideRequestParams);
-        inputMessage.additional_kwargs = {
-          ...(inputMessage.additional_kwargs ?? {}),
-          overrideRequestParams: {
-            ...(existingOverride ?? {}),
-            qqbot_required_tool_sequence: [...HBU_JW_COURSE_GUIDANCE_TOOL_SEQUENCE],
-            qqbot_required_tool_terminal: HBU_JW_VALIDATE_COURSE_RECOMMENDATION_TOOL,
-          },
-        };
-        return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-      })
-      .after('qqbot_reply_prompt_compiler')
-      .before('lifecycle-handle_command');
-
-    registered = true;
-    logger.info('HBU JW course-guidance workflow middleware registered.');
-    return true;
-  };
-
-  ctx.on?.('ready', () => {
-    ensureRegistered();
-  });
-  ctx.on?.('chatluna/chat-chain-added', () => {
-    ensureRegistered();
-  });
-}
-
-function asPlainRecord(value: unknown): Record<string, unknown> | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  return value as Record<string, unknown>;
 }
 
 function resolveRuntimeConfig(ctx: Context, config: Config): RuntimeConfig {

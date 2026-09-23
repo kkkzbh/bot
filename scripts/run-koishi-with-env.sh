@@ -130,6 +130,5 @@ fi
 configure_hbu_jw_proxy_bypass
 
 cd "$ROOT_DIR"
-./scripts/ensure-chatluna-build.sh --check
 node ./scripts/verify-runtime-artifacts.mjs --config koishi.yml
 exec pnpm exec koishi start koishi.yml

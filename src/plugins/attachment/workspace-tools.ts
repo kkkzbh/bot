@@ -9,28 +9,28 @@ import type { QqbotAttachmentServiceLike } from '../../types/attachment.js';
 
 const MAX_FILE_BYTES = 32 * 1024 * 1024;
 
-export function workspaceAttachmentPath(key: string, filename: string): string {
+export function workspaceAttachmentPath(root: string, key: string, filename: string): string {
   const name = posix.basename(filename.replaceAll('\\', '/')).replace(/[^\p{L}\p{N}._-]/gu, '_');
   if (!name || name === '.' || name === '..') throw new Error('Attachment filename is invalid.');
-  return `/workspace/attachments/${createHash('sha256').update(key).digest('hex').slice(0, 20)}/${name}`;
+  return `${root.replace(/\/$/, '')}/attachments/${createHash('sha256').update(key).digest('hex').slice(0, 20)}/${name}`;
 }
 
 async function importBytes(ctx: Context, config: ChatLunaToolRunnable, key: string, name: string, data: Buffer) {
   if (data.length > MAX_FILE_BYTES) throw new Error('File exceeds the 32 MiB import limit.');
   const workspace = await requireWorkspaceComputer(ctx).getToolSession(config);
-  const path = workspaceAttachmentPath(key, name);
+  const path = workspaceAttachmentPath(workspace.cwd, key, name);
   await workspace.writeFile(path, data);
-  return JSON.stringify({ path, bytes: data.length, next: 'Use file_read to inspect text, images, or PDF pages; bash can process the file.' });
+  return JSON.stringify({ path, bytes: data.length, next: 'Use file_read for text; use bash and suitable parsers for binary documents.' });
 }
 
 export function createAttachmentImportTool(ctx: Context, attachments: QqbotAttachmentServiceLike) {
   return new DynamicStructuredTool({
     name: 'qqbot_attachment_import',
-    description: 'Copy a conversation attachment by att_ reference into the current isolated workspace for reading, editing, PDF processing, or creating derived files.',
+    description: 'Copy a conversation attachment by att_ reference into the current workspace for reading, editing, PDF processing, or creating derived files.',
     schema: z.object({ ref: z.string().min(1) }),
     func: async ({ ref }, _manager, rawConfig) => {
       const config = rawConfig as ChatLunaToolRunnable;
-      const conversationId = config.configurable?.conversationId;
+      const conversationId = config.configurable?.agentContext?.conversationId;
       if (typeof conversationId !== 'string') throw new Error('Attachment import requires the current conversation.');
       const { record, data } = await attachments.readAttachment({ conversationId, refId: ref });
       return importBytes(ctx, config, ref, record.filename ?? `${ref}.bin`, data);

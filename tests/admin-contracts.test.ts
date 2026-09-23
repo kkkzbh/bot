@@ -278,7 +278,7 @@ describe('admin shared contracts', () => {
       transportModel: 'gpt-test',
       requestMode: 'responses',
       stream: true,
-      semanticStage: 'before_provider_serialization',
+      semanticStage: 'before_model_invoke',
       effectivePresetId: 'sakiko',
       presetResolution: {
         source: 'conversation',
