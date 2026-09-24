@@ -27,6 +27,15 @@ it('starts the official scheduler only after its model and QQ transport are read
   expect(cancelTimeout).toHaveBeenCalled();
 });
 
+it('starts without waiting when no QQ transport is configured', async () => {
+  createRequire(import.meta.url)('koishi-plugin-chatluna');
+  const service = { currentConfig: { defaultModel: '无', defaultEmbeddings: '无' }, awaitLoadPlatform: vi.fn(async () => {}) };
+  const ctx: any = { get: () => service, bots: [], plugin: vi.fn(), on: vi.fn(), setTimeout: vi.fn() };
+  await startNativeAgent(ctx, ['provider'], 'provider/model');
+  expect(ctx.plugin).toHaveBeenCalledTimes(1);
+  expect(ctx.on).not.toHaveBeenCalled();
+});
+
 it('does not start scheduled execution when model initialization fails', async () => {
   const ctx: any = { get: () => ({ awaitLoadPlatform: async () => { throw new Error('model unavailable'); } }), plugin: vi.fn() };
   await expect(startNativeAgent(ctx, ['provider'], 'provider/model')).rejects.toThrow('model unavailable');

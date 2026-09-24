@@ -7,7 +7,9 @@ export async function startNativeAgent(ctx: Context, platforms: string[], model:
   const chatluna = ctx.get('chatluna') as ChatLunaService;
   await Promise.all(platforms.map(platform => chatluna.awaitLoadPlatform(platform)));
   const online = () => ctx.bots.some(bot => bot.platform === 'onebot' && bot.status === Universal.Status.ONLINE);
-  if (!online()) {
+  // Runs after "ready", so every configured QQ bot is registered; without one there is no transport to await.
+  const configured = ctx.bots.some(bot => bot.platform === 'onebot');
+  if (configured && !online()) {
     await new Promise<void>((resolve, reject) => {
       const dispose = ctx.on('bot-status-updated', () => {
         if (online()) { dispose(); timeout(); resolve(); }
