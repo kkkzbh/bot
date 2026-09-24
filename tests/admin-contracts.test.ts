@@ -14,7 +14,7 @@ import {
   rolePresetCatalogResponseSchema,
   rolePresetCreateRequestSchema,
   rolePresetUpdateRequestSchema,
-  settingsPatchRequestSchema,
+  settingsChangeSchema,
 } from '../src/admin/contracts/index.js';
 
 const rolePreset = {
@@ -103,9 +103,9 @@ describe('admin shared contracts', () => {
   });
 
   it('models secret retention and explicit clear as separate operations', () => {
-    expect(settingsPatchRequestSchema.parse({ changes: [{ key: 'API_KEY' }] })).toEqual({ changes: [{ key: 'API_KEY' }] });
-    expect(settingsPatchRequestSchema.parse({ changes: [{ key: 'API_KEY', clear: true }] })).toEqual({ changes: [{ key: 'API_KEY', clear: true }] });
-    expect(() => settingsPatchRequestSchema.parse({ changes: [{ key: 'API_KEY', value: 'next', clear: true }] })).toThrow();
+    expect(settingsChangeSchema.parse({ key: 'API_KEY' })).toEqual({ key: 'API_KEY' });
+    expect(settingsChangeSchema.parse({ key: 'API_KEY', clear: true })).toEqual({ key: 'API_KEY', clear: true });
+    expect(() => settingsChangeSchema.parse({ key: 'API_KEY', value: 'next', clear: true })).toThrow();
   });
 
   it('shares strict aggregate, CAS mutation, and OAuth poll contracts', () => {

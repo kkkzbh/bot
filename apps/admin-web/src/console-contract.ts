@@ -6,7 +6,7 @@ export interface ConsoleExtensionContext {
   app: App;
   $router: { router: Router };
   on(event: 'activity', listener: (activity: { id: string }) => boolean | undefined): () => void;
-  slot(options: { type: string; component: Component; disabled?: () => boolean }): () => void;
+  slot(options: { type: string; component: Component; order?: number; disabled?: () => boolean }): () => void;
   theme(options: { id: string; name: string }): () => void;
   page(options: {
     id: string;

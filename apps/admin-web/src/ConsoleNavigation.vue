@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useColorMode, useConfig, useContext } from '@koishijs/client';
-import { ChevronRight, Moon, Settings2, Sun } from '@lucide/vue';
+import { Moon, Settings2, Sun } from '@lucide/vue';
 import { hiddenPages, homePath, nativePageNames, navigationGroups } from './navigation';
 import { useRuntimeStore } from '@/stores/runtime';
 import { refreshRuntimeOverview } from '@/stores/runtime-refresh';
@@ -15,14 +15,16 @@ const runtime = useRuntimeStore();
 
 const visible = computed(() => Object.values(ctx.$router.pages).filter(page =>
   !page.disabled() && !hiddenPages.has(page.id) && !preferences.value.activities?.[page.id]?.hidden));
-const groups = computed(() => navigationGroups.map(group => ({
-  name: group.name,
-  pages: group.pages.flatMap(id => visible.value.filter(page => page.id === id)),
-})).filter(group => group.pages.length));
 const placed = computed(() => new Set([...navigationGroups.flatMap(group => group.pages), 'settings']));
-const more = computed(() => visible.value.filter(page => !placed.value.has(page.id)).sort((a, b) => b.order - a.order));
+/** Pages from other plugins join the last group instead of hiding behind a toggle. */
+const groups = computed(() => navigationGroups.map((group, index, all) => ({
+  name: group.name,
+  pages: [
+    ...group.pages.flatMap(id => visible.value.filter(page => page.id === id)),
+    ...index === all.length - 1 ? visible.value.filter(page => !placed.value.has(page.id)).sort((a, b) => b.order - a.order) : [],
+  ],
+})).filter(group => group.pages.length));
 const settings = computed(() => visible.value.find(page => page.id === 'settings'));
-const moreOpen = ref(false);
 
 const status = computed(() => {
   if (runtime.shellState === 'error') return { tone: 'error', text: '状态读取失败' };
@@ -47,7 +49,7 @@ async function placeIndicator() {
   const item = active.getBoundingClientRect();
   indicator.value = { top: item.top - box.top + nav.value.scrollTop, height: item.height, visible: true };
 }
-watch(() => [route.path, groups.value.length, more.value.length, moreOpen.value], placeIndicator);
+watch(() => [route.path, groups.value.flatMap(group => group.pages).length], placeIndicator);
 
 let timer: number | undefined;
 const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => void placeIndicator());
@@ -55,7 +57,6 @@ onMounted(() => {
   void refreshRuntimeOverview();
   timer = window.setInterval(() => { if (document.visibilityState === 'visible') void refreshRuntimeOverview(); }, 15_000);
   if (nav.value) observer?.observe(nav.value);
-  moreOpen.value = more.value.some(page => route.path.startsWith(page.path.replace(/:.+/, '')));
   void placeIndicator();
 });
 onBeforeUnmount(() => { window.clearInterval(timer); observer?.disconnect(); });
@@ -78,18 +79,6 @@ onBeforeUnmount(() => { window.clearInterval(timer); observer?.disconnect(); });
             <k-activity-link v-for="page in group.pages" :id="page.id" :key="page.id" class="qqbot-nav-entry">
               <span class="qqbot-nav-icon"><k-icon :name="page.icon" /></span><span>{{ nativePageNames[page.id] ?? page.name }}</span>
             </k-activity-link>
-          </section>
-          <section v-if="more.length" class="qqbot-nav-group">
-            <button type="button" class="qqbot-nav-more" :aria-expanded="moreOpen" @click="moreOpen = !moreOpen">
-              <ChevronRight :size="14" class="chevron" /><span>更多</span>
-            </button>
-            <div class="qqbot-nav-collapse" :class="{ open: moreOpen }">
-              <div>
-                <k-activity-link v-for="page in more" :id="page.id" :key="page.id" class="qqbot-nav-entry" :tabindex="moreOpen ? undefined : -1">
-                  <span class="qqbot-nav-icon"><k-icon :name="page.icon" /></span><span>{{ nativePageNames[page.id] ?? page.name }}</span>
-                </k-activity-link>
-              </div>
-            </div>
           </section>
         </nav>
 
@@ -137,13 +126,6 @@ onBeforeUnmount(() => { window.clearInterval(timer); observer?.disconnect(); });
 .qqbot-nav-entry:hover { color:var(--k-color-primary); background:color-mix(in srgb,var(--k-hover-bg) 70%,transparent); }
 .qqbot-nav-entry:hover .qqbot-nav-icon { transform:scale(1.1); }
 .qqbot-nav-entry.active { color:var(--k-color-primary); background:transparent; font-weight:600; }
-.qqbot-nav-more { display:flex; align-items:center; gap:6px; width:100%; margin:0; padding:6px 12px; border:0; background:none; color:var(--k-text-light); font:inherit; font-size:12px; letter-spacing:1px; cursor:pointer; border-radius:8px; }
-.qqbot-nav-more:hover { color:var(--k-text-normal); }
-.qqbot-nav-more .chevron { transition:transform var(--qq-medium) var(--qq-ease); }
-.qqbot-nav-more[aria-expanded="true"] .chevron { transform:rotate(90deg); }
-.qqbot-nav-collapse { display:grid; grid-template-rows:0fr; transition:grid-template-rows var(--qq-medium) var(--qq-ease); }
-.qqbot-nav-collapse.open { grid-template-rows:1fr; }
-.qqbot-nav-collapse > div { overflow:hidden; }
 
 .qqbot-nav-footer { margin-top:auto; padding-top:14px; display:flex; align-items:center; gap:6px; border-top:1px solid var(--k-color-divider); }
 .qqbot-status-capsule { flex:1; min-width:0; display:flex; align-items:center; gap:9px; height:36px; padding:0 11px; border-radius:10px; color:var(--k-text-normal); text-decoration:none; font-size:12px; background:var(--k-card-bg); border:1px solid var(--k-color-divider); transition:border-color var(--qq-fast),box-shadow var(--qq-fast); }

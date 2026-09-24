@@ -756,16 +756,15 @@ describe('independent admin API plugin', () => {
         previousInvocationId: 'old-invocation',
       }]);
     const { server } = createRuntime(createTempDir());
-    const patchSettings = server.patch.mock.calls.find((call) => call[0] === '/api/admin/v1/settings/:section')?.[1];
+    const patchTts = server.patch.mock.calls.find((call) => call[0] === '/api/admin/v1/tts')?.[1];
     const restart = server.post.mock.calls.find((call) => call[0] === '/api/admin/v1/apply/restart')?.[1];
 
     const patchCtx = createKoaCtx({
       origin: 'https://admin.example.com',
-      params: { section: 'features' },
-      body: { changes: [{ key: 'QQ_VOICE_TTS_BASE_URL', value: 'http://tts.example.test' }] },
+      body: { botChanges: [{ key: 'QQ_VOICE_TTS_BASE_URL', value: 'http://tts.example.test' }] },
     });
-    await patchSettings(patchCtx);
-    expect((patchCtx.body as any).restartRequired).toBe(true);
+    await patchTts(patchCtx);
+    expect((patchCtx.body as any).apply.restartRequired).toBe(true);
 
     const restartCtx = createKoaCtx({
       origin: 'https://admin.example.com',
@@ -959,8 +958,8 @@ describe('independent admin API plugin', () => {
     const readModels = server.get.mock.calls.find(
       (call) => call[0] === '/api/admin/v1/models',
     )?.[1];
-    const patchSettings = server.patch.mock.calls.find(
-      (call) => call[0] === '/api/admin/v1/settings/:section',
+    const patchTts = server.patch.mock.calls.find(
+      (call) => call[0] === '/api/admin/v1/tts',
     )?.[1];
 
     const badHost = createKoaCtx({ host: 'public.example.com' });
@@ -980,10 +979,9 @@ describe('independent admin API plugin', () => {
 
     const badOrigin = createKoaCtx({
       origin: 'https://evil.example.com',
-      params: { section: 'features' },
-      body: { changes: [{ key: 'CHAT_NATURAL_TRIGGER_ALIASES', value: '小Q' }] },
+      body: { botChanges: [{ key: 'QQ_VOICE_TTS_BASE_URL', value: 'http://tts.example.test' }] },
     });
-    await patchSettings(badOrigin);
+    await patchTts(badOrigin);
     expect(badOrigin.status).toBe(403);
 
     const good = createKoaCtx();
@@ -1233,18 +1231,6 @@ describe('independent admin API plugin', () => {
       reused: 7,
       total: 10,
     });
-  });
-
-  it('never returns managed secret values from settings', async () => {
-    const { server } = createRuntime(createTempDir());
-
-    const readSettings = server.get.mock.calls.find((call) => call[0] === '/api/admin/v1/settings/:section')?.[1];
-    const settingsCtx = createKoaCtx({ params: { section: 'features' } });
-    await readSettings(settingsCtx);
-    expect(settingsCtx.status).toBe(200);
-    const secret = (settingsCtx.body as any).fields.find((field: any) => field.key === 'QQ_VOICE_TTS_API_KEY');
-    expect(secret).toMatchObject({ configured: true, value: null, type: 'secret' });
-    expect(JSON.stringify(settingsCtx.body)).not.toContain('tts-secret-value');
   });
 
   it('redacts TTS secrets from both bot and local gateway state', async () => {

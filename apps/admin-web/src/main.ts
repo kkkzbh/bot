@@ -10,7 +10,8 @@ import { icons, useConfig, useColorMode } from '@koishijs/client';
 import { hiddenPages, homePath, navigation, type NavigationId } from './navigation';
 import { rawApi } from './api/client';
 import Home from './pages/HomePage.vue';
-import Operations from './pages/OperationsPage.vue';
+import Operations from './pages/StatusPage.vue';
+import VoiceServicePanel from './components/VoiceServicePanel.vue';
 import Models from './pages/ModelsPage.vue';
 import Persona from './pages/PersonaPage.vue';
 import Summaries from './pages/GroupSummariesPage.vue';
@@ -28,6 +29,10 @@ export default (ctx: ConsoleExtensionContext) => {
   if (adoptingTheme) {
     preferences.value.theme = { mode: 'light', light: 'qqbot-day', dark: 'qqbot-night' };
   }
+
+  // Voice diagnostics live on the voice plugin's own configuration page.
+  ctx.slot({ type: 'plugin-details', component: VoiceServicePanel, order: 1000,
+    disabled: () => ctx.$router.router.currentRoute.value.path !== '/plugins/voice' });
 
   // The console home replaces Koishi's welcome page.
   ctx.on('activity', activity => themed() && hiddenPages.has(activity.id) ? true : undefined);

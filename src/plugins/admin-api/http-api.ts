@@ -54,12 +54,9 @@ import {
   rolePresetUpdateRequestSchema,
   serviceActionRequestSchema,
   settingsChangeSchema,
-  settingsPatchRequestSchema,
-  settingsSectionSchema,
   stickerIndexMaintenanceResponseSchema,
   ttsSampleRequestSchema,
   voiceFeatureSettingKeys,
-  type SettingsSection,
 } from '../../admin/contracts/index.js';
 import type { FeaturePolicyServiceLike } from '../../types/feature-policy.js';
 import type { ToolPolicyServiceLike } from '../../types/tool-policy.js';
@@ -229,8 +226,8 @@ function isSecretField(field: ManagedEnvField): boolean {
   return field.type === 'secret';
 }
 
-function settingsFields(section: SettingsSection, env: Record<string, string>) {
-  return ADMIN_ENV_FIELDS.filter((field) => field.section === section).map((field) => ({
+function ttsBotFields(env: Record<string, string>) {
+  return ADMIN_ENV_FIELDS.filter((field) => TTS_BOT_ENV_KEYS.has(field.key)).map((field) => ({
     ...field,
     value: isSecretField(field) ? null : env[field.key] ?? null,
     configured: Boolean(env[field.key]),
@@ -281,10 +278,6 @@ function redactTtsState(state: Awaited<ReturnType<AdminRuntimeManager['getTtsSta
       },
     },
   };
-}
-
-function ttsBotFields(env: Record<string, string>) {
-  return settingsFields('features', env).filter((field) => TTS_BOT_ENV_KEYS.has(field.key));
 }
 
 async function domain<T>(operation: () => Promise<T>): Promise<T> {
@@ -764,20 +757,6 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
     const id = parseInput(z.coerce.number().int().positive(), koaCtx.params.id);
     const input = parseInput(operationalEventActionRequestSchema, koaCtx.request.body);
     return domain(() => options.events.runAction(id, input.action));
-  }, { mutation: true });
-
-  register('get', '/settings/:section', async (koaCtx) => {
-    const section = parseInput(settingsSectionSchema, koaCtx.params.section);
-    return { section, fields: settingsFields(section, await options.manager.getManagedEnv()), ...applyState.snapshot() };
-  });
-  register('patch', '/settings/:section', async (koaCtx) => {
-    const section = parseInput(settingsSectionSchema, koaCtx.params.section);
-    const input = parseInput(settingsPatchRequestSchema, koaCtx.request.body);
-    const sectionKeys = new Set(ADMIN_ENV_FIELDS.filter((field) => field.section === section).map((field) => field.key));
-    const patch = buildEnvPatch(input.changes, sectionKeys, secretKeys);
-    const env = await domain(() => options.manager.saveEnv(patch));
-    applyState.mark(section);
-    return { section, fields: settingsFields(section, env), ...applyState.snapshot() };
   }, { mutation: true });
 
   register('get', '/models', () => modelConfigDomain(

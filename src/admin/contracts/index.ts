@@ -108,8 +108,6 @@ export const operationalEventActionRequestSchema = z.object({
   action: z.enum(['acknowledge', 'retry']),
 });
 
-export const settingsSectionSchema = z.enum(['features']);
-
 export const voiceFeatureSettingKeys = [
   'QQ_VOICE_TTS_BASE_URL',
   'QQ_VOICE_TTS_API_KEY',
@@ -124,25 +122,6 @@ export const settingsChangeSchema = z.object({
   if (change.clear === true && change.value !== undefined) {
     context.addIssue({ code: z.ZodIssueCode.custom, message: 'clear 与 value 不能同时提交。' });
   }
-});
-
-export const settingsPatchRequestSchema = z.object({
-  changes: z.array(settingsChangeSchema).min(1),
-});
-
-export const settingsFieldSchema = z.object({
-  key: z.string(),
-  label: z.string(),
-  type: z.enum(['toggle', 'text', 'secret', 'number']),
-  section: settingsSectionSchema,
-  value: z.string().nullable(),
-  configured: z.boolean(),
-});
-
-export const settingsResponseSchema = z.object({
-  section: settingsSectionSchema,
-  fields: z.array(settingsFieldSchema),
-  restartRequired: z.boolean(),
 });
 
 export const oauthAttemptSchema = z.object({
@@ -470,9 +449,6 @@ export const ttsSampleRequestSchema = z.object({
 export type AdminError = z.infer<typeof adminErrorSchema>;
 export type AdminLogEntry = z.infer<typeof adminLogEntrySchema>;
 export type AdminLogsResponse = z.infer<typeof adminLogsResponseSchema>;
-export type SettingsField = z.infer<typeof settingsFieldSchema>;
-export type SettingsSection = z.infer<typeof settingsSectionSchema>;
-export type SettingsPatchRequest = z.infer<typeof settingsPatchRequestSchema>;
 export type OperationalEventListQuery = z.infer<typeof operationalEventListQuerySchema>;
 export type OperationalEventActionRequest = z.infer<typeof operationalEventActionRequestSchema>;
 export type OAuthAttempt = z.infer<typeof oauthAttemptSchema>;

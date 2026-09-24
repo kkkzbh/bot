@@ -14,10 +14,10 @@ export type NavigationId = typeof navigation[number]['id'];
 
 /** Sidebar layout covering both extension pages and native Koishi pages. */
 export const navigationGroups: { name: string; pages: string[] }[] = [
-  { name: '', pages: ['qqbot-overview', 'qqbot-operations'] },
+  { name: '', pages: ['qqbot-overview', 'qqbot-operations', 'logs'] },
   { name: '配置', pages: ['config', 'qqbot-presets', 'qqbot-models', 'chatluna-agent', 'qqbot-summaries'] },
 ];
 /** Native pages renamed to the console's vocabulary. */
-export const nativePageNames: Record<string, string> = { config: '插件', 'chatluna-agent': 'Agent', logs: 'Koishi 日志', settings: '偏好设置' };
+export const nativePageNames: Record<string, string> = { config: '插件', 'chatluna-agent': 'Agent', logs: '日志', settings: '偏好设置' };
 /** Native pages replaced by console pages. */
 export const hiddenPages = new Set(['home']);

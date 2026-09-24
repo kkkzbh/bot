@@ -92,12 +92,14 @@ Logger provide native plugin configuration and monitoring. ChatLuna Agent owns
 its tools, MCP, skills, computer, subagents and scheduled tasks. QQBot Console
 extensions provide a home dashboard that replaces Koishi's welcome page, model
 authentication, context presets, group summaries (listed only while the plugin is
-loaded) and one operations page containing services, logs, voice diagnostics and
-deployment credentials.
+loaded) and one operations page containing services and operational events. Logs use
+Koishi's native Logs page, and voice synthesis diagnostics appear on the voice plugin's
+own Config page.
 
-Ordinary plugin configuration, including natural triggers, uses the native Config page. The “运维 / 部署凭据” native
-form edits environment values referenced by `${{ env.NAME }}` in that configuration;
-explicit values entered in Config take precedence over those expressions. Model,
+Ordinary plugin configuration, including natural triggers, uses the native Config page.
+Environment values referenced by `${{ env.NAME }}` there are deployment secrets kept in
+`/opt/qqbot/shared/.env.server` and edited over SSH; explicit values entered in Config
+take precedence over those expressions. Model,
 preset and Agent documents retain their existing persistent stores.
 
 On upgrade, an existing natural-trigger `configPath` is migrated from its saved JSON

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { BotApplicationStatus, BotServiceRuntimeState, BotServiceUnit, OperationalEventItem } from '@contracts';
 import type { AdminAuthStatus, AdminTtsHealthStatus } from '../../../../src/types/admin.js';
-import { ArrowRight, AudioLines, BookOpen, Cable, CircleCheck, GraduationCap, Gamepad2, MessageCircleMore, MessagesSquare, Puzzle, Wrench } from '@lucide/vue';
+import { ArrowRight, AudioLines, BookOpen, Cable, CircleCheck, GraduationCap, Gamepad2, MessageCircleMore, MessagesSquare, Puzzle, ToggleRight, Wrench } from '@lucide/vue';
 import { rawApi } from '@/api/client';
 import { useRuntimeStore } from '@/stores/runtime';
 
@@ -52,7 +52,7 @@ const summary = computed(() => {
 
 const shortcuts = [
   { title: '自然触发', desc: '何时主动参与群聊', to: '/plugins/natural-trigger-config', icon: MessageCircleMore },
-  { title: '语音回复', desc: '语音识别与合成', to: '/plugins/voice', icon: AudioLines },
+  { title: '功能开关', desc: '各群可用的功能', to: '/plugins/feature-policy', icon: ToggleRight },
   { title: '防撤回', desc: '生效群与开关', to: '/plugins/anti-recall', icon: MessagesSquare },
   { title: '教务系统', desc: '成绩、课表与登录保活', to: '/plugins/hbu-jw', icon: GraduationCap },
   { title: '学习通', desc: '课程任务与截止提醒', to: '/plugins/chaoxing', icon: GraduationCap },
@@ -129,7 +129,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
         <strong class="tile-value">{{ presetName }}</strong>
         <span class="tile-meta">编辑人设与示例对话</span>
       </router-link>
-      <router-link :to="{ path: '/qqbot-operations', query: { tab: 'voice' } }" class="tile" style="--delay:120ms">
+      <router-link to="/plugins/voice" class="tile" style="--delay:120ms">
         <span class="tile-icon"><AudioLines :size="18" /></span>
         <span class="tile-label">语音服务</span>
         <strong class="tile-value">{{ overview ? ttsText[overview.tts.status][0] : '—' }}</strong>
@@ -145,7 +145,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
         </header>
         <TransitionGroup v-if="overview?.events.pending.length" tag="ul" name="chip" class="events" appear>
           <li v-for="(event, index) in overview.events.pending.slice(0, 5)" :key="event.id" :style="{ '--delay': `${index * 50}ms` }">
-            <router-link :to="{ path: '/qqbot-operations', query: { tab: 'services', event: String(event.id) } }">
+            <router-link :to="{ path: '/qqbot-operations', query: { event: String(event.id) } }">
               <i class="status-dot" :class="event.severity === 'error' ? 'error' : 'warn'" />
               <span class="event-text"><strong>{{ event.title }}</strong><small>{{ event.summary }}</small></span>
               <span class="event-side">
