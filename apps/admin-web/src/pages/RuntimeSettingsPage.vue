@@ -96,6 +96,7 @@ onMounted(() => load().catch(error => message.error(String(error))));
 .parameter-toolbar { display:flex; justify-content:space-between; gap:16px; margin-bottom:8px; }
 .parameter-toolbar > .el-input { max-width:320px; }
 .parameter-options { display:flex; align-items:center; justify-content:flex-end; gap:16px; color:var(--muted); font-size:12px; margin-bottom:12px; }
+.parameter-sheet :deep(.k-form) { margin:0; }
 .parameter-sheet :deep(.k-schema-header) { display:none; }
 .parameter-sheet :deep(.k-schema-item) { padding:10px 0; border-bottom:1px solid var(--line); }
 .parameter-sheet :deep(.k-schema-item:last-child) { border-bottom:0; }
