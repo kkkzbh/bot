@@ -1015,7 +1015,7 @@ if [[ -f "${PERSISTENT_AGENT_DIR}/config.json" ]]; then chown qqbot:qqbot "${PER
 ln -s "${AGENT_DATA_ROOT}" "${WORK_DIR}/qqbot/data/chatluna"
 # Native Console owns the runtime YAML. Carry it through application replacement.
 node "${WORK_DIR}/qqbot/scripts/prepare-console-config.mjs" \
-  "${APP_DIR}/koishi.yml" "${WORK_DIR}/qqbot/koishi.yml"
+  "${APP_DIR}/koishi.yml" "${WORK_DIR}/qqbot/koishi.yml" "${ENV_SERVER}" "${ENV_RUNTIME}"
 chown qqbot:qqbot "${WORK_DIR}/qqbot" "${WORK_DIR}/qqbot/koishi.yml"
 chmod 600 "${WORK_DIR}/qqbot/koishi.yml"
 deployment_transaction_fsync_tree "${WORK_DIR}"

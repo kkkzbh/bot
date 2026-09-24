@@ -19,8 +19,8 @@ describe('qq voice config wiring', () => {
       asrBaseUrl: "${{ env.QQ_VOICE_ASR_BASE_URL || '' }}",
       ttsBaseUrl: "${{ env.QQ_VOICE_TTS_BASE_URL || '' }}",
       voiceOutputLanguage: '${{ env.QQ_VOICE_OUTPUT_LANGUAGE }}',
-      replyInterruptCollectWindowMs: '${{ +env.QQBOT_REPLY_COLLECT_WINDOW_MS || 400 }}',
-      replyInterruptMaxPendingInputs: '${{ +env.QQBOT_REPLY_MAX_PENDING_INPUTS || 8 }}',
+      replyInterruptCollectWindowMs: 400,
+      replyInterruptMaxPendingInputs: 8,
     });
   });
 });

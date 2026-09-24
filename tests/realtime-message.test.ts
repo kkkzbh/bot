@@ -83,11 +83,20 @@ function session(id: string, content: string, extra: Record<string, unknown> = {
     isDirect: false, userId: 'u1', username: '甲', messageId: id, content,
     stripped: { content }, elements: [], ...extra };
 }
-function harness() {
+function harness(voiceOverrides: Record<string, unknown> = {}) {
   let capture: any;
   let enabled = true;
   const tools = new Map<string, any>();
   const ctx: any = {
+    qqbotVoice: {
+      inputEnabled: true,
+      asrBaseUrl: 'http://127.0.0.1:8081',
+      asrApiKey: 'voice-token',
+      inputMaxSeconds: 60,
+      transcribeTimeoutMs: 45000,
+      ...voiceOverrides,
+    },
+    inject(_services: string[], callback: (ctx: unknown) => void) { callback(this); },
     provide: vi.fn(), set(name: string, value: unknown) { this[name] = value; },
     middleware(fn: unknown) { capture = fn; }, on: vi.fn(),
     featurePolicy: { resolveFeatureEnabled: async () => enabled },
@@ -100,34 +109,11 @@ function harness() {
     disable() { enabled = false; } };
 }
 afterEach(() => { realtimeMessageCache.clear(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
-function stubVoiceRuntimeEnv(overrides: Record<string, string> = {}): void {
-  const values = {
-    QQ_VOICE_INPUT_ENABLED: 'true',
-    QQ_VOICE_OUTPUT_ENABLED: 'true',
-    QQ_VOICE_ASR_BASE_URL: 'http://127.0.0.1:8081',
-    QQ_VOICE_ASR_API_KEY: 'voice-token',
-    QQ_VOICE_TTS_BASE_URL: 'http://127.0.0.1:8082',
-    QQ_VOICE_TTS_API_KEY: 'tts-token',
-    QQ_VOICE_OUTPUT_LANGUAGE: 'zh',
-    QQ_VOICE_INPUT_MAX_SECONDS: '60',
-    QQ_VOICE_OUTPUT_MAX_WORDS: '80',
-    QQ_VOICE_OUTPUT_MAX_SECONDS: '45',
-    QQ_VOICE_TRANSCRIBE_TIMEOUT_MS: '45000',
-    QQ_VOICE_SYNTH_TIMEOUT_MS: '300000',
-    QQBOT_REPLY_COLLECT_WINDOW_MS: '400',
-    QQBOT_REPLY_MAX_PENDING_INPUTS: '8',
-    ...overrides,
-  };
-  for (const [key, value] of Object.entries(values)) {
-    vi.stubEnv(key, value);
-  }
-}
 
 
 function createSession(overrides: Record<string, unknown>) { return session(String(overrides.messageId ?? 'msg'), String(overrides.content ?? ''), overrides); }
 describe('group realtime collection', () => {
-  it('captures voice transcript when ASR is available', async () => {
-    stubVoiceRuntimeEnv();
+  it.each([1, 60])('applies the active voice duration limit (%s seconds)', async (inputMaxSeconds) => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url === 'https://example.com/input.amr') {
@@ -139,7 +125,7 @@ describe('group realtime collection', () => {
       throw new Error(`unexpected fetch: ${url}`);
     }));
 
-    const { capture: middleware } = harness();
+    const { capture: middleware } = harness({ inputMaxSeconds });
     const session = createSession({
       userId: 'u11',
       messageId: 'msg-voice-1',
@@ -149,7 +135,7 @@ describe('group realtime collection', () => {
 
     await middleware(session);
 
-    expect(realtimeMessageCache.get(buildGroupScopeKey(session) ?? '')).toEqual([
+    expect(realtimeMessageCache.get(buildGroupScopeKey(session) ?? '')).toEqual(inputMaxSeconds === 1 ? [] : [
       expect.objectContaining({
         messageId: 'msg-voice-1',
         text: '补充说明',
@@ -160,9 +146,7 @@ describe('group realtime collection', () => {
   });
 
   it('skips voice realtime cache entries when the ASR runtime is unavailable', async () => {
-    stubVoiceRuntimeEnv({ QQ_VOICE_ASR_BASE_URL: '' });
-
-    const { capture: middleware } = harness();
+    const { capture: middleware } = harness({ asrBaseUrl: '' });
     const session = createSession({
       userId: 'u12',
       messageId: 'msg-voice-skip',

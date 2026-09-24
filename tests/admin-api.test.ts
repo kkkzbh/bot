@@ -1412,7 +1412,7 @@ describe('independent admin API plugin', () => {
       body: {
         botChanges: [
           { key: 'QQ_VOICE_INPUT_ENABLED', value: 'true' },
-          { key: 'QQ_VOICE_OUTPUT_MAX_WORDS', value: '96' },
+          { key: 'QQ_VOICE_OUTPUT_LANGUAGE', value: 'ja' },
         ],
         localChanges: [],
       },
@@ -1423,7 +1423,7 @@ describe('independent admin API plugin', () => {
     expect(request.status).toBe(200);
     expect((request.body as any).tts.botFields).toEqual(expect.arrayContaining([
       expect.objectContaining({ key: 'QQ_VOICE_INPUT_ENABLED', value: 'true' }),
-      expect.objectContaining({ key: 'QQ_VOICE_OUTPUT_MAX_WORDS', value: '96' }),
+      expect.objectContaining({ key: 'QQ_VOICE_OUTPUT_LANGUAGE', value: 'ja' }),
     ]));
   });
 

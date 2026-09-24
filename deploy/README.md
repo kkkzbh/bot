@@ -98,6 +98,21 @@ form edits environment values referenced by `${{ env.NAME }}` in that configurat
 explicit values entered in Config take precedence over those expressions. Model,
 preset and Agent documents retain their existing persistent stores.
 
+Plugin limits, timeouts, cache durations and other ordinary numeric settings are
+literal values in `koishi.yml`, with defaults declared by each plugin schema.
+Edit them on the native Config page; the environment form does not expose these
+settings. Secrets, service endpoints, deployment parameters and the remaining
+environment-backed feature switches keep their existing ownership.
+
+During an upgrade, the installer converts recognized numeric environment
+expressions in the operator-owned YAML into their effective values, reading
+`.env.server` followed by `.env.runtime` with the startup override rules.
+Literal overrides, plugin aliases, disabled plugins and groups are preserved.
+Unsupported expressions or invalid numeric values stop installation before
+startup. The conversion is idempotent; migrated environment keys no longer
+control these settings and can be removed from the shared environment files
+after a successful upgrade. Deployment snapshots retain the prior configuration.
+
 Local plugins are linked packages named `@qqbot/koishi-plugin-*`, generated with
 their manifests during the runtime build. YAML references them as `@qqbot/*` so
 the native package scanner can discover their schemas. The `group:qqbot` ID is

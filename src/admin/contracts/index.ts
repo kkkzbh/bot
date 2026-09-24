@@ -121,9 +121,6 @@ export const voiceFeatureSettingKeys = [
   'QQ_VOICE_TTS_BASE_URL',
   'QQ_VOICE_TTS_API_KEY',
   'QQ_VOICE_OUTPUT_LANGUAGE',
-  'QQ_VOICE_OUTPUT_MAX_WORDS',
-  'QQ_VOICE_OUTPUT_MAX_SECONDS',
-  'QQ_VOICE_SYNTH_TIMEOUT_MS',
 ] as const;
 
 export const generalFeatureSettingKeys = [
@@ -161,7 +158,6 @@ export type NaturalTriggerAdminResponse = z.infer<typeof naturalTriggerAdminResp
 
 export const runtimeFeatureSettingKeys = [
   'QQBOT_REALTIME_MESSAGE_ENABLED',
-  'QQBOT_REALTIME_MESSAGE_TOKEN_BUDGET',
   'QQBOT_REPLY_INTERRUPT_ENABLED',
 ] as const;
 

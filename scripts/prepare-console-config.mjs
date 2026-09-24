@@ -1,9 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import YAML from 'yaml';
+import { parseEnv } from 'node:util';
+import { migratePluginSettings } from './migrate-plugin-settings.mjs';
 
 // After adoption, runtime YAML is operator-owned and survives deployments.
 // Structural configuration upgrades must be explicit migrations.
-export function prepareConsoleConfig(previous, template) {
+export function prepareConsoleConfig(previous, template, env = {}) {
   if (!previous) return template;
   const config = YAML.parse(previous);
   // Explicit migration: "entry" is reserved by Koishi's root loader scope.
@@ -36,11 +38,19 @@ export function prepareConsoleConfig(previous, template) {
     || !keys.includes('@qqbot/management-console:management-console')) {
     throw new Error('Native management configuration is incomplete; restore the management-console plugin before deploying.');
   }
-  return migrated ? YAML.stringify(config) : previous;
+  return migratePluginSettings(migrated ? YAML.stringify(config) : previous, env);
 }
 if (process.argv[1]?.endsWith('/prepare-console-config.mjs')) {
-  const [previousPath, nextPath] = process.argv.slice(2);
+  const [previousPath, nextPath, ...envPaths] = process.argv.slice(2);
   if (!previousPath || !nextPath) throw new Error('Expected previous and next configuration paths.');
-  const next = prepareConsoleConfig(existsSync(previousPath) ? readFileSync(previousPath, 'utf8') : null, readFileSync(nextPath, 'utf8'));
+  const env = { ...process.env };
+  for (const [index, path] of envPaths.entries()) {
+    if (index > 0 && !existsSync(path)) continue;
+    for (const [key, value] of Object.entries(parseEnv(readFileSync(path, 'utf8')))) {
+      if (index > 0 && !value && env[key]) continue;
+      env[key] = value;
+    }
+  }
+  const next = prepareConsoleConfig(existsSync(previousPath) ? readFileSync(previousPath, 'utf8') : null, readFileSync(nextPath, 'utf8'), env);
   writeFileSync(nextPath, next, { mode: 0o600 });
 }

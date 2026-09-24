@@ -179,14 +179,14 @@ export const Config: Schema<Config> = Schema.object({
   asrApiKey: Schema.string().role('secret').description('ASR HTTP 服务鉴权 token。'),
   ttsBaseUrl: Schema.string().role('link').description('TTS HTTP 服务地址。'),
   ttsApiKey: Schema.string().role('secret').description('TTS HTTP 服务鉴权 token。'),
-  inputMaxSeconds: Schema.natural().description('单条入站语音最大时长（秒）。'),
-  outputMaxWords: Schema.natural().description('单个语音段最大词数。'),
-  outputMaxSeconds: Schema.natural().description('单个语音段最大时长（秒）。'),
+  inputMaxSeconds: Schema.natural().min(1).default(60).description('单条入站语音最大时长（秒）。'),
+  outputMaxWords: Schema.natural().min(1).default(80).description('单个语音段最大词数。'),
+  outputMaxSeconds: Schema.natural().min(1).default(45).description('单个语音段最大时长（秒）。'),
   voiceOutputLanguage: Schema.string().description('模型生成语音回复文本的目标语言：zh、ja、en 或 auto。'),
-  transcribeTimeoutMs: Schema.natural().role('time').description('ASR 请求超时（毫秒）。'),
-  synthTimeoutMs: Schema.natural().role('time').description('TTS 请求超时（毫秒）。'),
-  replyInterruptCollectWindowMs: Schema.natural().role('time').description('回复中断聚合窗口（毫秒）。'),
-  replyInterruptMaxPendingInputs: Schema.natural().description('回复中断最多暂存的新消息条数。'),
+  transcribeTimeoutMs: Schema.natural().min(1).default(45000).role('time').description('ASR 请求超时（毫秒）。'),
+  synthTimeoutMs: Schema.natural().min(1).default(300000).role('time').description('TTS 请求超时（毫秒）。'),
+  replyInterruptCollectWindowMs: Schema.natural().min(1).default(400).role('time').description('回复中断聚合窗口（毫秒）。'),
+  replyInterruptMaxPendingInputs: Schema.natural().min(1).default(8).description('回复中断最多暂存的新消息条数。'),
 });
 
 export interface RuntimeConfig {
@@ -204,6 +204,12 @@ export interface RuntimeConfig {
   synthTimeoutMs: number;
   replyInterruptCollectWindowMs: number;
   replyInterruptMaxPendingInputs: number;
+}
+
+declare module 'koishi' {
+  interface Context {
+    qqbotVoice: Readonly<RuntimeConfig>;
+  }
 }
 
 interface QqVoiceState {
@@ -450,7 +456,7 @@ function normalizeBaseUrl(input?: string | null): string {
 function requireConfigValue<T>(config: Config, key: keyof Config): NonNullable<T> {
   const value = config[key] as T | null | undefined;
   if (value == null) {
-    throw new Error(`QQ 语音配置缺失：${String(key)}。默认值必须由 koishi.yml 显式传入。`);
+    throw new Error(`QQ 语音配置缺失：${String(key)}。`);
   }
   return value as NonNullable<T>;
 }
@@ -473,21 +479,6 @@ function requireNaturalConfig(config: Config, key: keyof Config): number {
     throw new Error(`QQ 语音配置 ${String(key)} 必须是正整数。`);
   }
   return Math.floor(value);
-}
-
-function requireEnvValue(env: NodeJS.ProcessEnv, key: string): string {
-  if (!(key in env)) {
-    throw new Error(`${key} 未配置。默认值必须由 env/koishi.yml 显式提供。`);
-  }
-  return String(env[key] ?? '');
-}
-
-function requireBooleanEnv(env: NodeJS.ProcessEnv, key: string): boolean {
-  const raw = requireEnvValue(env, key).trim().toLowerCase();
-  if (raw !== 'true' && raw !== 'false') {
-    throw new Error(`${key} 必须是 true 或 false。`);
-  }
-  return raw === 'true';
 }
 
 function detectRuntimeRole(): RuntimeRole {
@@ -540,25 +531,6 @@ function toRuntimeConfig(config: Config): RuntimeConfig {
 
 export function createVoiceRuntimeConfig(config: Config): RuntimeConfig {
   return toRuntimeConfig(config);
-}
-
-export function createVoiceRuntimeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
-  return createVoiceRuntimeConfig({
-    inputEnabled: requireBooleanEnv(env, 'QQ_VOICE_INPUT_ENABLED'),
-    outputEnabled: requireBooleanEnv(env, 'QQ_VOICE_OUTPUT_ENABLED'),
-    asrBaseUrl: requireEnvValue(env, 'QQ_VOICE_ASR_BASE_URL'),
-    asrApiKey: requireEnvValue(env, 'QQ_VOICE_ASR_API_KEY'),
-    ttsBaseUrl: requireEnvValue(env, 'QQ_VOICE_TTS_BASE_URL'),
-    ttsApiKey: requireEnvValue(env, 'QQ_VOICE_TTS_API_KEY'),
-    inputMaxSeconds: Number(requireEnvValue(env, 'QQ_VOICE_INPUT_MAX_SECONDS')),
-    outputMaxWords: Number(requireEnvValue(env, 'QQ_VOICE_OUTPUT_MAX_WORDS')),
-    outputMaxSeconds: Number(requireEnvValue(env, 'QQ_VOICE_OUTPUT_MAX_SECONDS')),
-    voiceOutputLanguage: requireEnvValue(env, 'QQ_VOICE_OUTPUT_LANGUAGE'),
-    transcribeTimeoutMs: Number(requireEnvValue(env, 'QQ_VOICE_TRANSCRIBE_TIMEOUT_MS')),
-    synthTimeoutMs: Number(requireEnvValue(env, 'QQ_VOICE_SYNTH_TIMEOUT_MS')),
-    replyInterruptCollectWindowMs: Number(requireEnvValue(env, 'QQBOT_REPLY_COLLECT_WINDOW_MS')),
-    replyInterruptMaxPendingInputs: Number(requireEnvValue(env, 'QQBOT_REPLY_MAX_PENDING_INPUTS')),
-  });
 }
 
 function assertVoiceRuntimeConfig(runtime: RuntimeConfig): void {
@@ -2712,6 +2684,8 @@ export function apply(ctx: Context, config: Config = {}): void {
   if (!services.toolPolicy) {
     throw new Error('qq-voice requires toolPolicy service.');
   }
+  ctx.provide('qqbotVoice');
+  ctx.set('qqbotVoice', runtime);
   registerModalityPreferenceTable(ctx.model);
   registerReplyDeliveryCheckpointTable(ctx.model);
   const resolveMainModelTarget = (): ResolvedModelTarget => {

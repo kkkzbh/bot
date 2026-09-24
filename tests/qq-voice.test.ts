@@ -539,6 +539,8 @@ function createHarness(overrides: {
       },
     },
     toolPolicy: {},
+    provide: vi.fn(),
+    set(name: string, value: unknown) { (this as Record<string, unknown>)[name] = value; },
     database,
     model: {
       extend: vi.fn(),
@@ -577,6 +579,7 @@ function createHarness(overrides: {
 
   return {
     inbound: middlewares[0],
+    voiceRuntime: (ctx as unknown as { qqbotVoice: import('../src/plugins/reply/index.js').RuntimeConfig }).qqbotVoice,
     capabilityMiddleware: middlewares[1],
     ready: (events.get('ready') ?? [])[0],
     getPrepare: () => chainMiddlewares.get('qqbot_reply_runtime_prepare'),
@@ -834,13 +837,6 @@ describe('qq voice plugin', () => {
     vi.stubEnv('QQ_VOICE_TTS_BASE_URL', 'http://127.0.0.1:8082');
     vi.stubEnv('QQ_VOICE_TTS_API_KEY', 'qqbot-voice-tts-token');
     vi.stubEnv('QQ_VOICE_OUTPUT_LANGUAGE', 'zh');
-    vi.stubEnv('QQ_VOICE_INPUT_MAX_SECONDS', '60');
-    vi.stubEnv('QQ_VOICE_OUTPUT_MAX_WORDS', '80');
-    vi.stubEnv('QQ_VOICE_OUTPUT_MAX_SECONDS', '45');
-    vi.stubEnv('QQ_VOICE_TRANSCRIBE_TIMEOUT_MS', '30000');
-    vi.stubEnv('QQ_VOICE_SYNTH_TIMEOUT_MS', '300000');
-    vi.stubEnv('QQBOT_REPLY_COLLECT_WINDOW_MS', '400');
-    vi.stubEnv('QQBOT_REPLY_MAX_PENDING_INPUTS', '8');
     vi.stubEnv('QQBOT_REPLY_INTERRUPT_ENABLED', 'false');
   });
 
@@ -1168,10 +1164,10 @@ describe('qq voice plugin', () => {
     vi.stubEnv('QQ_VOICE_OUTPUT_ENABLED', 'true');
     vi.stubEnv('QQ_VOICE_TTS_BASE_URL', 'http://tts.local');
     vi.stubEnv('QQ_VOICE_TTS_API_KEY', 'qqbot-voice-tts-token');
-    const { bot } = createHarness({ includeInternalRequest: false });
+    const { bot, voiceRuntime } = createHarness({ includeInternalRequest: false });
 
     await expect(
-      sendVoiceByBridge({ bots: [bot] } as never, {
+      sendVoiceByBridge({ bots: [bot], qqbotVoice: voiceRuntime } as never, {
         chatType: 'private',
         targetId: 'u1',
         text: '你好',
@@ -1187,10 +1183,10 @@ describe('qq voice plugin', () => {
     vi.stubEnv('QQ_VOICE_OUTPUT_ENABLED', 'true');
     vi.stubEnv('QQ_VOICE_TTS_BASE_URL', 'http://tts.local');
     vi.stubEnv('QQ_VOICE_TTS_API_KEY', 'qqbot-voice-tts-token');
-    const { bot } = createHarness();
+    const { bot, voiceRuntime } = createHarness();
 
     await expect(
-      sendVoiceByBridge({ bots: [bot] } as never, {
+      sendVoiceByBridge({ bots: [bot], qqbotVoice: voiceRuntime } as never, {
         chatType: 'private',
         targetId: 'u1',
         text: '你好',
@@ -1208,10 +1204,10 @@ describe('qq voice plugin', () => {
     vi.stubEnv('QQ_VOICE_OUTPUT_ENABLED', 'true');
     vi.stubEnv('QQ_VOICE_TTS_BASE_URL', 'http://tts.local');
     vi.stubEnv('QQ_VOICE_TTS_API_KEY', 'qqbot-voice-tts-token');
-    const { bot } = createHarness({ canSendRecord: false });
+    const { bot, voiceRuntime } = createHarness({ canSendRecord: false });
 
     await expect(
-      sendVoiceByBridge({ bots: [bot] } as never, {
+      sendVoiceByBridge({ bots: [bot], qqbotVoice: voiceRuntime } as never, {
         chatType: 'group',
         targetId: '100',
         text: '你好',
@@ -1220,6 +1216,15 @@ describe('qq voice plugin', () => {
       status: 409,
       code: 'record_unavailable',
     });
+  });
+
+  it('uses the active reply configuration for bridge availability', async () => {
+    vi.stubEnv('QQ_VOICE_OUTPUT_ENABLED', 'true');
+    const { bot, voiceRuntime } = createHarness({ pluginConfig: { outputEnabled: false } });
+    await expect(sendVoiceByBridge({ bots: [bot], qqbotVoice: voiceRuntime } as never, {
+      chatType: 'private', targetId: 'u1', text: '你好',
+    })).rejects.toMatchObject({ status: 503, code: 'voice_output_disabled' });
+    expect(bot.internal.canSendRecord).not.toHaveBeenCalled();
   });
 
   it('serializes turns instead of interrupting when reply interrupt is disabled', async () => {

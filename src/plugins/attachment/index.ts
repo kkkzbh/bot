@@ -66,15 +66,15 @@ export interface Config {
 }
 
 export const Config: Schema<Config> = Schema.object({
-  maxInjectCount: Schema.natural().description('每轮最多注入多少个历史附件文本投影。'),
-  maxTextCharsPerFile: Schema.natural().description('单个文本派生物的最大字符数。'),
-  recentCatalogSize: Schema.natural().description('最近附件目录最多列出多少个附件。'),
-  projectionTextChars: Schema.natural().description('附件摘要投影最大字符数。'),
-  replayTextChars: Schema.natural().description('附件回放文本最大字符数。'),
-  replayMaxRefs: Schema.natural().description('单次附件回放最大引用数量。'),
+  maxInjectCount: Schema.natural().min(1).default(5).description('每轮最多注入多少个历史附件文本投影。'),
+  maxTextCharsPerFile: Schema.natural().min(1).default(24000).description('单个文本派生物的最大字符数。'),
+  recentCatalogSize: Schema.natural().min(1).default(12).description('最近附件目录最多列出多少个附件。'),
+  projectionTextChars: Schema.natural().min(1).default(1200).description('附件摘要投影最大字符数。'),
+  replayTextChars: Schema.natural().min(1).default(4000).description('附件回放文本最大字符数。'),
+  replayMaxRefs: Schema.natural().min(1).default(5).description('单次附件回放最大引用数量。'),
   voiceAsrBaseUrl: Schema.string().role('link').description('音频附件转写 ASR 服务地址。'),
   voiceAsrApiKey: Schema.string().role('secret').description('音频附件转写 ASR token。'),
-  voiceTranscribeTimeoutMs: Schema.natural().role('time').description('音频附件转写超时（毫秒）。'),
+  voiceTranscribeTimeoutMs: Schema.natural().min(1).default(45000).role('time').description('音频附件转写超时（毫秒）。'),
 });
 
 interface RuntimeConfig {
@@ -157,7 +157,7 @@ function requireNaturalConfig(config: Config, key: keyof Config): number {
   const value = config[key];
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed < 1) {
-    throw new Error(`附件配置缺失或非法：${String(key)}。默认值必须由 koishi.yml 显式传入。`);
+    throw new Error(`附件配置缺失或非法：${String(key)}。`);
   }
   return Math.floor(parsed);
 }
@@ -165,7 +165,7 @@ function requireNaturalConfig(config: Config, key: keyof Config): number {
 function requireStringConfig(config: Config, key: keyof Config): string {
   const value = config[key];
   if (value == null) {
-    throw new Error(`附件配置缺失：${String(key)}。默认值必须由 koishi.yml 显式传入。`);
+    throw new Error(`附件配置缺失：${String(key)}。`);
   }
   return normalizeText(value);
 }

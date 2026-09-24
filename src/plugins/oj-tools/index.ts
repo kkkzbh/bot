@@ -18,10 +18,10 @@ export interface Config {
 }
 
 export const Config: Schema<Config> = Schema.object({
-  cacheTtlMs: Schema.natural().description('Codeforces 查询结果进程内缓存时间（毫秒）。'),
-  requestIntervalMs: Schema.natural().description('Codeforces API 最小请求间隔（毫秒）。'),
-  ratingChartWidth: Schema.natural().description('rating 历史图宽度。'),
-  ratingChartHeight: Schema.natural().description('rating 历史图高度。'),
+  cacheTtlMs: Schema.natural().min(1).default(300000).description('Codeforces 查询结果进程内缓存时间（毫秒）。'),
+  requestIntervalMs: Schema.natural().min(1).default(2100).description('Codeforces API 最小请求间隔（毫秒）。'),
+  ratingChartWidth: Schema.natural().min(1).default(1789).description('rating 历史图宽度。'),
+  ratingChartHeight: Schema.natural().min(1).default(838).description('rating 历史图高度。'),
 });
 
 interface RuntimeConfig {
@@ -35,7 +35,7 @@ function requireNaturalConfig(config: Config, key: keyof Config): number {
   const value = config[key];
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed < 1) {
-    throw new Error(`Codeforces 配置缺失或非法：${String(key)}。默认值必须由 koishi.yml 显式传入。`);
+    throw new Error(`Codeforces 配置缺失或非法：${String(key)}。`);
   }
   return Math.floor(parsed);
 }

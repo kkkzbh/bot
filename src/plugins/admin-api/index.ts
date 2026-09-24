@@ -41,6 +41,7 @@ export const inject = {
     'copilotBridge',
   ],
   optional: [
+    'qqbotVoice',
     'featurePolicy',
     'toolPolicy',
     'stickerMaintenance',

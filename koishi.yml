@@ -56,16 +56,16 @@ plugins:
         asrApiKey: ${{ env.QQ_VOICE_ASR_API_KEY || '' }}
         ttsBaseUrl: ${{ env.QQ_VOICE_TTS_BASE_URL || '' }}
         ttsApiKey: ${{ env.QQ_VOICE_TTS_API_KEY || '' }}
-        inputMaxSeconds: ${{ +env.QQ_VOICE_INPUT_MAX_SECONDS || 60 }}
-        outputMaxWords: ${{ +env.QQ_VOICE_OUTPUT_MAX_WORDS || 80 }}
-        outputMaxSeconds: ${{ +env.QQ_VOICE_OUTPUT_MAX_SECONDS || 45 }}
+        inputMaxSeconds: 60
+        outputMaxWords: 80
+        outputMaxSeconds: 45
         voiceOutputLanguage: ${{ env.QQ_VOICE_OUTPUT_LANGUAGE }}
-        transcribeTimeoutMs: ${{ +env.QQ_VOICE_TRANSCRIBE_TIMEOUT_MS || 45000 }}
-        synthTimeoutMs: ${{ +env.QQ_VOICE_SYNTH_TIMEOUT_MS || 300000 }}
-        replyInterruptCollectWindowMs: ${{ +env.QQBOT_REPLY_COLLECT_WINDOW_MS || 400 }}
-        replyInterruptMaxPendingInputs: ${{ +env.QQBOT_REPLY_MAX_PENDING_INPUTS || 8 }}
+        transcribeTimeoutMs: 45000
+        synthTimeoutMs: 300000
+        replyInterruptCollectWindowMs: 400
+        replyInterruptMaxPendingInputs: 8
       "@qqbot/realtime-message:realtime-message":
-        tokenBudget: ${{ +env.QQBOT_REALTIME_MESSAGE_TOKEN_BUDGET || 6000 }}
+        tokenBudget: 6000
       "@qqbot/anti-recall:anti-recall":
         enabled: ${{ env.QQBOT_ANTI_RECALL_ENABLED === 'true' }}
         allowedGroups: ${{ env.QQBOT_ANTI_RECALL_ALLOWED_GROUPS || '' }}
@@ -76,11 +76,11 @@ plugins:
       "@qqbot/campus-auth-core:campus-auth-core":
         publicBaseUrl: ${{ env.CAMPUS_AUTH_PUBLIC_BASE_URL || env.HBU_JW_PUBLIC_BASE_URL || ('http://127.0.0.1:' + (+env.KOISHI_PORT || 5140)) }}
         bindPagePath: ${{ env.CAMPUS_AUTH_BIND_PAGE_PATH || '/campus/bind' }}
-        bindTokenTtlMs: ${{ +env.CAMPUS_AUTH_BIND_TOKEN_TTL_MS || 600000 }}
+        bindTokenTtlMs: 600000
         actionPagePath: ${{ env.CAMPUS_AUTH_ACTION_PAGE_PATH || '/campus/action' }}
-        actionTokenTtlMs: ${{ +env.CAMPUS_AUTH_ACTION_TOKEN_TTL_MS || 300000 }}
+        actionTokenTtlMs: 300000
         credentialKekPath: ${{ env.CAMPUS_AUTH_CREDENTIAL_KEK_PATH || './.runtime/campus-auth/credential-kek.key' }}
-        maxBindingAttempts: ${{ +env.CAMPUS_AUTH_MAX_BINDING_ATTEMPTS || 5 }}
+        maxBindingAttempts: 5
       "@qqbot/zyh:zyh":
         allowedGroups: ${{ env.ZYH_ALLOWED_GROUPS || '' }}
         naturalTriggerEnabled: ${{ env.ZYH_NATURAL_TRIGGER_ENABLED === 'true' }}
@@ -92,13 +92,13 @@ plugins:
       "@qqbot/hbu-jw:hbu-jw":
         bindPagePath: ${{ env.HBU_JW_BIND_PAGE_PATH || '/jw/bind' }}
         publicBaseUrl: ${{ env.HBU_JW_PUBLIC_BASE_URL || ('http://127.0.0.1:' + (+env.KOISHI_PORT || 5140)) }}
-        bindTokenTtlMs: ${{ +env.HBU_JW_BIND_TOKEN_TTL_MS || 600000 }}
-        casSessionTtlMs: ${{ +env.HBU_JW_CAS_SESSION_TTL_MS || 259200000 }}
+        bindTokenTtlMs: 600000
+        casSessionTtlMs: 259200000
         credentialKekPath: ${{ env.HBU_JW_CREDENTIAL_KEK_PATH || './.runtime/hbu-jw/credential-kek.key' }}
         autoReloginEnabled: ${{ env.HBU_JW_AUTO_RELOGIN_ENABLED !== 'false' }}
         keepAliveEnabled: ${{ env.HBU_JW_KEEP_ALIVE_ENABLED === 'true' }}
-        keepAliveIntervalMs: ${{ +env.HBU_JW_KEEP_ALIVE_INTERVAL_MS || 180000 }}
-        keepAliveRecentUseWindowMs: ${{ +env.HBU_JW_KEEP_ALIVE_RECENT_USE_WINDOW_MS || 86400000 }}
+        keepAliveIntervalMs: 180000
+        keepAliveRecentUseWindowMs: 86400000
         webVpnBrokerUrl: ${{ env.HBU_JW_WEBVPN_BROKER_URL || '' }}
         webVpnBrokerTokenFile: ${{ env.HBU_JW_WEBVPN_BROKER_TOKEN_FILE || '' }}
         allowedGroups: ${{ env.HBU_JW_ALLOWED_GROUPS || '' }}
@@ -107,31 +107,31 @@ plugins:
       "@qqbot/chaoxing:chaoxing":
         bindPagePath: ${{ env.CHAOXING_BIND_PAGE_PATH || '/chaoxing/bind' }}
         publicBaseUrl: ${{ env.CHAOXING_PUBLIC_BASE_URL || ('http://127.0.0.1:' + (+env.KOISHI_PORT || 5140)) }}
-        bindTokenTtlMs: ${{ +env.CHAOXING_BIND_TOKEN_TTL_MS || 600000 }}
+        bindTokenTtlMs: 600000
         signActionPagePath: ${{ env.CHAOXING_SIGN_ACTION_PAGE_PATH || '/chaoxing/sign-action' }}
-        signActionTokenTtlMs: ${{ +env.CHAOXING_SIGN_ACTION_TOKEN_TTL_MS || 600000 }}
+        signActionTokenTtlMs: 600000
         credentialKekPath: ${{ env.CHAOXING_CREDENTIAL_KEK_PATH || './.runtime/chaoxing/credential-kek.key' }}
         autoReloginEnabled: ${{ env.CHAOXING_AUTO_RELOGIN_ENABLED !== 'false' }}
-        sessionValidationTtlMs: ${{ +env.CHAOXING_SESSION_VALIDATION_TTL_MS || 600000 }}
+        sessionValidationTtlMs: 600000
         allowedGroups: ${{ env.CHAOXING_ALLOWED_GROUPS || '' }}
         naturalTriggerEnabled: ${{ env.CHAOXING_NATURAL_TRIGGER_ENABLED === 'true' }}
         naturalTriggerGroups: ${{ env.CHAOXING_NATURAL_TRIGGER_GROUPS || '' }}
-        requestIntervalMs: ${{ +env.CHAOXING_REQUEST_INTERVAL_MS || 1200 }}
-        workerPollIntervalMs: ${{ +env.CHAOXING_WORKER_POLL_INTERVAL_MS || 5000 }}
-        signWatchIntervalMs: ${{ +env.CHAOXING_SIGN_WATCH_INTERVAL_MS || 15000 }}
-        deadlineSyncIntervalMs: ${{ +env.CHAOXING_DEADLINE_SYNC_INTERVAL_MS || 900000 }}
-        deadlineReminderLeadMs: ${{ +env.CHAOXING_DEADLINE_REMINDER_LEAD_MS || 86400000 }}
-        studyPlaybackRate: ${{ +env.CHAOXING_STUDY_PLAYBACK_RATE || 1 }}
-        maximumVideoReportIntervalMs: ${{ +env.CHAOXING_VIDEO_REPORT_INTERVAL_MS || 60000 }}
+        requestIntervalMs: 1200
+        workerPollIntervalMs: 5000
+        signWatchIntervalMs: 15000
+        deadlineSyncIntervalMs: 900000
+        deadlineReminderLeadMs: 86400000
+        studyPlaybackRate: 1
+        maximumVideoReportIntervalMs: 60000
         answerProviderUrl: ${{ env.CHAOXING_ANSWER_PROVIDER_URL || '' }}
         answerProviderApiKey: ${{ env.CHAOXING_ANSWER_PROVIDER_API_KEY || '' }}
-        answerProviderTimeoutMs: ${{ +env.CHAOXING_ANSWER_PROVIDER_TIMEOUT_MS || 15000 }}
+        answerProviderTimeoutMs: 15000
 
     group:features:
       "@qqbot/genshin:genshin":
         bindPagePath: ${{ env.GENSHIN_BIND_PAGE_PATH || '/genshin/bind' }}
         publicBaseUrl: ${{ env.GENSHIN_PUBLIC_BASE_URL || ('http://127.0.0.1:' + (+env.KOISHI_PORT || 5140)) }}
-        bindTokenTtlMs: ${{ +env.GENSHIN_BIND_TOKEN_TTL_MS || 600000 }}
+        bindTokenTtlMs: 600000
         credentialKekPath: ${{ env.GENSHIN_CREDENTIAL_KEK_PATH || './.runtime/genshin/credential-kek.key' }}
         autoSignEnabled: ${{ env.GENSHIN_AUTO_SIGN_ENABLED !== 'false' }}
         autoSignCron: ${{ env.GENSHIN_AUTO_SIGN_CRON || '10 9 * * *' }}
@@ -143,10 +143,10 @@ plugins:
         naturalTriggerEnabled: ${{ env.GENSHIN_NATURAL_TRIGGER_ENABLED === 'true' }}
         naturalTriggerGroups: ${{ env.GENSHIN_NATURAL_TRIGGER_GROUPS || '' }}
       "@qqbot/oj-tools:oj-tools":
-        cacheTtlMs: ${{ +env.QQBOT_OJ_TOOLS_CACHE_TTL_MS || 300000 }}
-        requestIntervalMs: ${{ +env.QQBOT_OJ_TOOLS_REQUEST_INTERVAL_MS || 2100 }}
-        ratingChartWidth: ${{ +env.QQBOT_OJ_TOOLS_RATING_CHART_WIDTH || 1789 }}
-        ratingChartHeight: ${{ +env.QQBOT_OJ_TOOLS_RATING_CHART_HEIGHT || 838 }}
+        cacheTtlMs: 300000
+        requestIntervalMs: 2100
+        ratingChartWidth: 1789
+        ratingChartHeight: 838
 
     group:intelligence:
       "@qqbot/triggers-group-natural:natural-trigger": {}
@@ -183,9 +183,9 @@ plugins:
         serverPath: ${{ env.CHATLUNA_STORAGE_SERVER_PATH || 'http://127.0.0.1:5140' }}
         storagePath: ${{ env.CHATLUNA_STORAGE_PATH || './data/chatluna-storage' }}
         backendPath: ${{ env.CHATLUNA_STORAGE_BACKEND_PATH || '/chatluna-storage' }}
-        tempCacheTime: ${{ +env.CHATLUNA_STORAGE_TEMP_CACHE_HOURS || 720 }}
-        maxStorageSize: ${{ +env.CHATLUNA_STORAGE_MAX_MB || 2048 }}
-        maxStorageCount: ${{ +env.CHATLUNA_STORAGE_MAX_FILES || 2000 }}
+        tempCacheTime: 720
+        maxStorageSize: 2048
+        maxStorageCount: 2000
       puppeteer:browser:
         executablePath: ${{ env.PUPPETEER_EXECUTABLE_PATH || '' }}
       "@qqbot/web-run:web":
@@ -196,8 +196,8 @@ plugins:
           - open
           - click
           - find
-        topK: ${{ +env.CHATLUNA_SEARCH_SERVICE_TOPK || 5 }}
-        perDomainLimit: ${{ +env.CHATLUNA_SEARCH_SERVICE_PER_DOMAIN_LIMIT || 2 }}
+        topK: 5
+        perDomainLimit: 2
         maxOperationsPerCall: 8
         maxConcurrency: 4
         fetchTimeout: 30000
@@ -209,15 +209,15 @@ plugins:
       "@qqbot/sticker:sticker":
         stickerDir: ${{ env.CHATLUNA_STICKER_DIR || './data/chathub/stickers' }}
       "@qqbot/attachment:attachment":
-        maxInjectCount: ${{ +env.QQBOT_ATTACHMENT_MAX_INJECT_COUNT || 5 }}
-        maxTextCharsPerFile: ${{ +env.QQBOT_ATTACHMENT_MAX_TEXT_CHARS_PER_FILE || 24000 }}
-        recentCatalogSize: ${{ +env.QQBOT_ATTACHMENT_RECENT_CATALOG_SIZE || 12 }}
-        projectionTextChars: ${{ +env.QQBOT_ATTACHMENT_PROJECTION_TEXT_CHARS || 1200 }}
-        replayTextChars: ${{ +env.QQBOT_ATTACHMENT_REPLAY_TEXT_CHARS || 4000 }}
-        replayMaxRefs: ${{ +env.QQBOT_ATTACHMENT_REPLAY_MAX_REFS || 5 }}
+        maxInjectCount: 5
+        maxTextCharsPerFile: 24000
+        recentCatalogSize: 12
+        projectionTextChars: 1200
+        replayTextChars: 4000
+        replayMaxRefs: 5
         voiceAsrBaseUrl: ${{ env.QQ_VOICE_ASR_BASE_URL || '' }}
         voiceAsrApiKey: ${{ env.QQ_VOICE_ASR_API_KEY || '' }}
-        voiceTranscribeTimeoutMs: ${{ +env.QQ_VOICE_TRANSCRIBE_TIMEOUT_MS || 45000 }}
+        voiceTranscribeTimeoutMs: 45000
       chatluna-plugin-common:common-tools:
         think: ${{ env.CHATLUNA_COMMON_THINK === 'true' }}
         send: ${{ env.CHATLUNA_COMMON_SEND === 'true' }}

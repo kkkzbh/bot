@@ -148,14 +148,16 @@ export function parseQqVoiceBridgeRequest(payload: unknown): QqVoiceBridgeReques
 export async function sendVoiceByBridge(ctx: Context, request: QqVoiceBridgeRequest): Promise<QqVoiceBridgeResponse> {
   const {
     createAudioDataUri,
-    createVoiceRuntimeConfigFromEnv,
     ensureCanSendRecord,
     isVoiceOutputConfigured,
     normalizeVoiceSynthesisText,
     pickVoiceStyle,
     synthesizeVoice,
   } = await import('../reply/index.js');
-  const runtime = createVoiceRuntimeConfigFromEnv();
+  const runtime = ctx.qqbotVoice;
+  if (!runtime) {
+    throw new QqVoiceBridgeHttpError(503, 'voice_unavailable', 'QQ voice service is not ready');
+  }
   if (!runtime.outputEnabled) {
     throw new QqVoiceBridgeHttpError(503, 'voice_output_disabled', 'QQ voice output is disabled on the server');
   }

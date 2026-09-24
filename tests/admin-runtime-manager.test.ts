@@ -431,12 +431,19 @@ describe('admin manager', () => {
     await expect(
       manager.saveEnv({
         QQBOT_REALTIME_MESSAGE_ENABLED: 'false',
-        QQBOT_REALTIME_MESSAGE_TOKEN_BUDGET: '24',
       }),
     ).resolves.toMatchObject({
       QQBOT_REALTIME_MESSAGE_ENABLED: 'false',
-      QQBOT_REALTIME_MESSAGE_TOKEN_BUDGET: '24',
     });
+  });
+
+  it('rejects plugin numeric settings on the environment endpoint without writing', async () => {
+    const dir = createTempDir();
+    const envFilePath = join(dir, '.env.local');
+    writeFileSync(envFilePath, 'UNMANAGED_FLAG=keep\n', 'utf8');
+    const manager = new AdminRuntimeManager({ rootDir: dir, envFilePath });
+    await expect(manager.saveEnv({ QQ_VOICE_OUTPUT_MAX_WORDS: '96' })).rejects.toThrow('不支持这个配置项');
+    expect(readFileSync(envFilePath, 'utf8')).toBe('UNMANAGED_FLAG=keep\n');
   });
 
   it('normalizes managed group allowlists before saving env', async () => {
@@ -613,7 +620,6 @@ describe('admin manager', () => {
     });
     const result = await manager.saveTtsSettings({
       botEnv: {
-        QQ_VOICE_OUTPUT_MAX_WORDS: '96',
         QQ_VOICE_OUTPUT_LANGUAGE: 'ja',
       },
       localEnv: {
@@ -622,9 +628,7 @@ describe('admin manager', () => {
     });
 
     expect(result.restartRequired).toEqual({ bot: true, tts: true });
-    expect(result.env.QQ_VOICE_OUTPUT_MAX_WORDS).toBe('96');
     expect(result.env.QQ_VOICE_OUTPUT_LANGUAGE).toBe('ja');
-    expect(readFileSync(envFilePath, 'utf8')).toContain('QQ_VOICE_OUTPUT_MAX_WORDS=96');
     expect(readFileSync(envFilePath, 'utf8')).toContain('QQ_VOICE_OUTPUT_LANGUAGE=ja');
     expect(readFileSync(ttsEnvFilePath, 'utf8')).toContain('VOICE_TTS_TEXT_LANG=auto');
     expect(readFileSync(ttsEnvFilePath, 'utf8')).not.toContain('QQ_VOICE_OUTPUT_LANGUAGE');
@@ -659,7 +663,6 @@ describe('admin manager', () => {
       [
         'QQ_VOICE_TTS_BASE_URL=http://127.0.0.1:5162',
         'QQ_VOICE_TTS_API_KEY=secret',
-        'QQ_VOICE_SYNTH_TIMEOUT_MS=300000',
         '',
       ].join('\n'),
       'utf8',

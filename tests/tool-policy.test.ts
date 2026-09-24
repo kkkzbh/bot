@@ -4,10 +4,14 @@ vi.mock('koishi', () => {
   type MockSchemaNode = {
     description: () => MockSchemaNode;
     role: () => MockSchemaNode;
+    min: () => MockSchemaNode;
+    default: () => MockSchemaNode;
   };
   const createSchemaNode = (): MockSchemaNode => ({
     description: () => createSchemaNode(),
     role: () => createSchemaNode(),
+    min: () => createSchemaNode(),
+    default: () => createSchemaNode(),
   });
   class MockLogger {
     info(): void {}

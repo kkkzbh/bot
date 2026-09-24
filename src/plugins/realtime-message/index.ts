@@ -1,6 +1,6 @@
 import { Context, Logger, Schema, type Session } from 'koishi';
 import type { FeaturePolicyServiceLike } from '../../types/feature-policy.js';
-import { createVoiceRuntimeConfigFromEnv } from '../reply/index.js';
+import type { RuntimeConfig as VoiceRuntimeConfig } from '../reply/index.js';
 import {
   buildGroupScopeKey,
   buildRealtimeModalities,
@@ -34,7 +34,7 @@ export interface Config {
 }
 
 export const Config: Schema<Config> = Schema.object({
-  tokenBudget: Schema.natural().description('每次激活接入的近期群聊 token 预算。'),
+  tokenBudget: Schema.natural().min(1).default(6000).description('每次激活接入的近期群聊 token 预算。'),
 });
 
 interface RuntimeConfig {
@@ -45,7 +45,7 @@ function requireNaturalConfig(config: Config, key: keyof Config): number {
   const value = config[key];
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed < 1) {
-    throw new Error(`实时消息配置缺失或非法：${String(key)}。默认值必须由 koishi.yml 显式传入。`);
+    throw new Error(`实时消息配置缺失或非法：${String(key)}。`);
   }
   return Math.floor(parsed);
 }
@@ -79,6 +79,7 @@ async function resolveVoiceInputFeatureEnabled(
 async function captureRealtimeEntry(
   session: Session & RealtimeMessageSessionLike,
   featurePolicy: FeaturePolicyServiceLike,
+  voiceRuntime: Readonly<VoiceRuntimeConfig>,
 ): Promise<RealtimeMessageEntry | null> {
   const groupScopeKey = buildGroupScopeKey(session);
   if (!groupScopeKey) return null;
@@ -93,7 +94,6 @@ async function captureRealtimeEntry(
   let voiceTranscript = cachedTranscript || '';
 
   if (hasVoiceInput && !voiceTranscript) {
-    const voiceRuntime = createVoiceRuntimeConfigFromEnv();
     const voiceFeatureEnabled = await resolveVoiceInputFeatureEnabled(featurePolicy, session);
     if (!voiceFeatureEnabled || !isVoiceInputRuntimeAvailable(voiceRuntime)) {
       return null;
@@ -152,24 +152,27 @@ export function apply(ctx: Context, config: Config = {}): void {
     resolveRealtimeEnabled: (session) => resolveRealtimeFeatureEnabled(featurePolicy, session),
   });
 
-  ctx.middleware(async (rawSession, next) => {
-    const session = rawSession as Session & RealtimeMessageSessionLike;
-    const groupScopeKey = buildGroupScopeKey(session);
-    if (!groupScopeKey) return next();
-    if (!session.userId || session.userId === session.bot?.selfId) return next();
+  // Publish the window first: reply consumes it and provides the voice service.
+  ctx.inject(['qqbotVoice'], (voiceCtx) => {
+    voiceCtx.middleware(async (rawSession, next) => {
+      const session = rawSession as Session & RealtimeMessageSessionLike;
+      const groupScopeKey = buildGroupScopeKey(session);
+      if (!groupScopeKey) return next();
+      if (!session.userId || session.userId === session.bot?.selfId) return next();
 
-    const featureEnabled = await resolveRealtimeFeatureEnabled(featurePolicy, session);
-    if (!featureEnabled) {
-      realtimeMessageCache.clearGroup(groupScopeKey);
+      const featureEnabled = await resolveRealtimeFeatureEnabled(featurePolicy, session);
+      if (!featureEnabled) {
+        realtimeMessageCache.clearGroup(groupScopeKey);
+        return next();
+      }
+
+      const entry = await captureRealtimeEntry(session, featurePolicy, voiceCtx.qqbotVoice);
+      if (entry) {
+        realtimeMessageCache.append(groupScopeKey, entry);
+      }
+
       return next();
-    }
-
-    const entry = await captureRealtimeEntry(session, featurePolicy);
-    if (entry) {
-      realtimeMessageCache.append(groupScopeKey, entry);
-    }
-
-    return next();
+    });
   });
 
   ctx.on('dispose', () => {

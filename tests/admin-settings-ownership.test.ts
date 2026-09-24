@@ -12,7 +12,6 @@ describe('admin settings ownership', () => {
     ]);
     expect(runtimeFeatureSettingKeys).toEqual([
       'QQBOT_REALTIME_MESSAGE_ENABLED',
-      'QQBOT_REALTIME_MESSAGE_TOKEN_BUDGET',
       'QQBOT_REPLY_INTERRUPT_ENABLED',
     ]);
   });
