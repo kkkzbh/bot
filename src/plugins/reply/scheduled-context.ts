@@ -10,7 +10,7 @@ export function registerScheduledContext(service: ChatLunaService): () => void {
     const conversation = await service.conversation.getConversation(agentContext.conversationId);
     const defaults = {
       execution: {
-        model: { type: 'default' },
+        model: { type: 'fixed', model: conversation.model },
         conversation: { type: 'existing', conversationId: conversation.id },
         preset: conversation.preset,
         timeoutSeconds: 180,

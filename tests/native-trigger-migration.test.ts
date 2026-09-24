@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
 const { buildTriggerDefinition } = createRequire(import.meta.url)('../scripts/migrate-native-triggers.cjs');
 
-const conversation = { id: 'source', status: 'active', preset: 'sakiko' };
+const conversation = { id: 'source', status: 'active', preset: 'sakiko', model: 'provider/model' };
 const job = {
   id: 9, status: 'active', kind: 'cron', cronExpr: '0 23 * * *', timezone: 'Asia/Shanghai',
   creatorId: 'u1', botSelfId: 'b1', platform: 'onebot', scope: 'group',
@@ -14,7 +14,7 @@ describe('native trigger migration contract', () => {
     const task = buildTriggerDefinition(job, conversation, ['bash']);
     expect(task.enabled).toBe(false);
     expect(task.condition).toEqual({ type: 'cron', expression: '0 23 * * *', timezone: 'Asia/Shanghai', misfire: 'skip' });
-    expect(task.execution).toMatchObject({ conversation: { type: 'existing', conversationId: 'source' }, preset: 'sakiko', tools: { type: 'allow', names: ['bash'] } });
+    expect(task.execution).toMatchObject({ model: { type: 'fixed', model: 'provider/model' }, conversation: { type: 'existing', conversationId: 'source' }, preset: 'sakiko', tools: { type: 'allow', names: ['bash'] } });
     expect(task.execution.prompt).toContain('提醒睡觉');
     expect(task.execution.prompt).toContain('<at id="u1"/>');
     expect(task.target).toEqual({ bot: { platform: 'onebot', selfId: 'b1' }, principalId: 'u1', destination: { type: 'channel', channelId: 'g1', guildId: 'g1' }, delivery: 'channel' });

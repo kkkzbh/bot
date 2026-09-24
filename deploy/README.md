@@ -176,3 +176,30 @@ and are not automatically merged into the shared workspace.
 The first image pull can be large. A failed task service must be diagnosed with
 `systemctl status qqbot-open-terminal.service` and its journal before enabling
 workspace tasks. This service participates in `qqbot.target` start/stop/restart.
+
+## Scheduled tasks
+
+Scheduled tasks use the official ChatLuna Agent Trigger service and its console.
+New conversational tasks use `execution.conversation.type: existing` with the
+current native conversation ID, preserving that conversation's history and
+persona. Task execution and delivery belong to ChatLuna; the interactive QQ
+reply transport leaves native Trigger invocations intact.
+
+Configure the native `trigger` tool with authority 0 to let ordinary users
+manage their own reminders. The native service checks ownership, principal and
+bot/destination for users below authority 3. Keep authority 3 reserved for
+administrators. Execution tools use an explicit allowlist; reminders need no
+execution tools. Use `file_publish` for scheduled file delivery.
+
+For the automation-table migration, back up SQLite and export pending rows
+before deploying the release that removes the automation plugin. Invoke
+`scripts/migrate-native-triggers.cjs` with the running Koishi context. Dry-run
+first, then supply `apply: true` and a persistent journal path. It stages tasks
+disabled and preserves source conversation, creator, destination, persona,
+schedule and timezone before activation. Interrupted, unconfirmed creates
+require inspection before resuming. Keep the source export and migration map
+with the deployment backup; old tables are retained as historical records.
+
+Acceptance must cover conversational creation, execution in the same history,
+restart recovery, tools, ownership and QQ delivery. Recurring reminders use
+`misfire: skip`; choose `fire_once` explicitly for tasks requiring catch-up.

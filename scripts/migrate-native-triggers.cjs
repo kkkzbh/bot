@@ -7,6 +7,7 @@ function buildTriggerDefinition(job, conversation, tools, now = Date.now()) {
   if (!conversation || conversation.id !== job.sourceConversationId || conversation.status !== 'active') {
     throw new Error(`Task ${job.id} has no active source conversation`);
   }
+  if (!conversation.model || !conversation.preset) throw new Error(`Task ${job.id} source has no model or preset`);
   if (job.kind !== 'cron' && job.kind !== 'once') throw new Error(`Task ${job.id} has unsupported kind`);
   if (job.kind === 'once' && (!Number.isFinite(job.runAt) || job.runAt <= now)) {
     throw new Error(`Task ${job.id} is overdue; explicit reconciliation is required`);
@@ -22,7 +23,7 @@ function buildTriggerDefinition(job, conversation, tools, now = Date.now()) {
       ? { type: 'cron', expression: job.cronExpr, timezone: job.timezone, misfire: 'skip' }
       : { type: 'once', at: new Date(job.runAt).toISOString() },
     execution: {
-      model: { type: 'default' },
+      model: { type: 'fixed', model: conversation.model },
       conversation: { type: 'existing', conversationId: conversation.id },
       preset: conversation.preset,
       prompt: `执行用户此前安排的定时任务：${job.goal}` +
@@ -53,6 +54,9 @@ async function migrateNativeTriggers(ctx, { jobs, journalPath, apply = false }) 
       platform: job.platform, selfId: job.botSelfId, userId: job.creatorId,
       channelId: job.channelId, guildId: job.guildId || undefined, isDirect: job.scope === 'private',
     }, { message: job.goal });
+    await ctx.chatluna.conversation.resolveConversation(session, {
+      mode: 'target', conversationId: conversation.id,
+    });
     const product = await ctx.toolPolicy.resolveToolMask(session, 'automation', {
       conversationId: conversation.id, chatMode: conversation.chatMode,
     });
