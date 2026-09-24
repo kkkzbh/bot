@@ -6,7 +6,7 @@ export const homePath = '/qqbot';
 export const navigation = [
   { id: 'overview', path: homePath, title: '首页', icon: House },
   { id: 'operations', path: '/qqbot-operations', title: '运维', icon: Activity },
-  { id: 'presets', path: '/intelligence/context-presets', title: '人设与上下文', icon: BookOpen },
+  { id: 'presets', path: '/persona', title: '人设', icon: BookOpen },
   { id: 'models', path: '/intelligence/models', title: '模型', icon: Cable },
   { id: 'summaries', path: '/intelligence/group-summaries', title: '群聊总结', icon: NotebookPen },
 ] as const;

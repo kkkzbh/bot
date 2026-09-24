@@ -12,7 +12,7 @@ import { rawApi } from './api/client';
 import Home from './pages/HomePage.vue';
 import Operations from './pages/OperationsPage.vue';
 import Models from './pages/ModelsPage.vue';
-import Presets from './pages/PresetsPage.vue';
+import Persona from './pages/PersonaPage.vue';
 import Summaries from './pages/GroupSummariesPage.vue';
 
 export default (ctx: ConsoleExtensionContext) => {
@@ -41,7 +41,7 @@ export default (ctx: ConsoleExtensionContext) => {
   void rawApi('/group-summaries').then(() => { summariesAvailable.value = true; }, () => {});
 
   const components: Record<NavigationId, Component> = {
-    overview: Home, operations: Operations, models: Models, presets: Presets, summaries: Summaries,
+    overview: Home, operations: Operations, models: Models, presets: Persona, summaries: Summaries,
   };
   for (const [index, entry] of navigation.entries()) {
     const icon = `qqbot:${entry.id}`;

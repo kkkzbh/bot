@@ -10,6 +10,7 @@ import {
 } from 'vue';
 import { onBeforeRouteLeave, useRoute } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { Activity, BrainCircuit, ChevronRight, Copy, ExternalLink, KeyRound, LogOut, MessageCircleMore, MessagesSquare, NotebookPen, Plus, RefreshCw, Smile, Trash2 } from '@lucide/vue';
 import openAiIcon from '@lobehub/icons-static-svg/icons/openai.svg?url';
 import githubCopilotIcon from '@lobehub/icons-static-svg/icons/githubcopilot.svg?url';
 import deepSeekIcon from '@lobehub/icons-static-svg/icons/deepseek-color.svg?url';
@@ -79,19 +80,13 @@ type ConnectionBrand = {
 
 const WORKLOAD_DETAILS: Record<string, {
   label: string;
+  desc: string;
+  icon: typeof MessagesSquare;
 }> = {
-  'main.chat': {
-    label: '主对话',
-  },
-  'naturalTrigger.decision': {
-    label: '自然触发判断',
-  },
-  'sticker.index': {
-    label: '表情索引',
-  },
-  'groupSummary.generate': {
-    label: '群聊总结',
-  },
+  'main.chat': { label: '主对话', desc: '群聊回复与 Agent 工具调用', icon: MessagesSquare },
+  'naturalTrigger.decision': { label: '自然触发判断', desc: '判断是否主动参与群聊', icon: MessageCircleMore },
+  'sticker.index': { label: '表情索引', desc: '为表情包生成检索描述', icon: Smile },
+  'groupSummary.generate': { label: '群聊总结', desc: '定期生成群聊摘要', icon: NotebookPen },
 };
 
 const route = useRoute();
@@ -126,6 +121,7 @@ const probeByConnection = reactive<Record<string, {
   latencyMs: number;
 } | undefined>>({});
 const createConnectionOpen = ref(false);
+const drawerOpen = ref(false);
 const createConnection = reactive<{
   id: string;
   displayName: string;
@@ -182,6 +178,49 @@ const selectedAuthState = computed(() => connectionAuthState(selectedConnectionI
 const orderedBindings = computed(() => orderModelSettingBindings(
   draft.value?.bindings ?? [],
 ).filter(({ binding }) => Object.hasOwn(WORKLOAD_DETAILS, binding.workload)));
+
+function openConnection(connectionId: string): void {
+  selectedConnectionId.value = connectionId;
+  drawerOpen.value = true;
+}
+
+function connectionStatus(connectionId: string): { tone: string; text: string } {
+  if (!saved.value?.connections.some((connection) => connection.id === connectionId)) {
+    return { tone: 'warn', text: '未保存' };
+  }
+  const state = connectionAuthState(connectionId);
+  switch (state?.status) {
+    case 'ready': return { tone: 'ok', text: state.accountLabel || '已连接' };
+    case 'not_required': return { tone: 'ok', text: '已连接' };
+    case 'pending': return { tone: 'warn', text: '登录中' };
+    case 'expired': return { tone: 'error', text: '登录已过期' };
+    case 'error': return { tone: 'error', text: state.error || '连接异常' };
+    case 'unauthenticated': return { tone: 'error', text: '需要登录' };
+    default: return { tone: '', text: '未读取' };
+  }
+}
+
+function connectionModelCount(connection: ConnectionDraft): number | null {
+  if (connection.catalogDriver === 'static') {
+    return draft.value?.models.filter((model) => model.connectionId === connection.id).length ?? 0;
+  }
+  return catalogEntries[connection.id]?.catalog?.models.length ?? null;
+}
+
+function bindingSummary(binding: BindingDraft): string {
+  if (binding.mode === 'disabled') return '';
+  if (binding.mode === 'inheritInvocation') return '使用发起调用的会话所用的模型';
+  if (binding.mode === 'inheritMain') {
+    const main = draft.value?.bindings.find((item) => item.workload === 'main.chat');
+    return main ? `跟随主对话：${bindingSummary(main)}` : '跟随主对话';
+  }
+  const connection = draft.value?.connections.find((item) => item.id === binding.connectionId);
+  const model = draft.value?.models.find((item) => (
+    item.connectionId === binding.connectionId && item.id === binding.modelId
+  ));
+  if (!connection) return '尚未选择服务';
+  return model ? `${connection.displayName} · ${model.displayName}` : `${connection.displayName} · 尚未选择模型`;
+}
 
 function connectionConfigured(connectionId: string): boolean {
   const status = connectionAuthState(connectionId)?.status;
@@ -447,6 +486,7 @@ function createConnectionDraft(): void {
   }
   selectedConnectionId.value = id;
   createConnectionOpen.value = false;
+  drawerOpen.value = true;
   Object.assign(createConnection, {
     id: '',
     displayName: '',
@@ -483,6 +523,7 @@ async function removeSelectedConnection(): Promise<void> {
   draft.value.models = draft.value.models.filter((model) => model.connectionId !== connection.id);
   delete secretDrafts[connection.id];
   catalogs.remove(connection.id);
+  drawerOpen.value = false;
   selectedConnectionId.value = draft.value.connections[0]?.id ?? '';
 }
 
@@ -650,12 +691,8 @@ async function removeModelProfile(model: ModelProfileDraft): Promise<void> {
   ));
 }
 
-function bindingMeta(workload: string): {
-  label: string;
-} {
-  return WORKLOAD_DETAILS[workload] ?? {
-    label: workload,
-  };
+function bindingMeta(workload: string): { label: string; desc: string; icon?: typeof MessagesSquare } {
+  return WORKLOAD_DETAILS[workload] ?? { label: workload, desc: '' };
 }
 
 function setBindingMode(index: number, value: unknown): void {
@@ -947,459 +984,101 @@ onBeforeUnmount(() => {
     <el-button type="primary" plain :loading="loading" @click="load">重试加载</el-button>
   </section>
 
-  <section v-else-if="loading && (!saved || !draft)" class="panel model-loading" role="status">
-    <el-skeleton :rows="8" animated />
-  </section>
+  <div v-else-if="loading && (!saved || !draft)" class="models-loading" role="status">
+    <div v-for="n in 4" :key="n" class="qqbot-skeleton" />
+  </div>
 
-  <template v-if="saved && draft">
-    <section class="panel connections-panel">
-      <div class="panel-head">
-        <div>
-          <h2>认证与模型列表</h2>
-        </div>
-        <el-button type="primary" plain size="small" @click="createConnectionOpen = true">新增认证</el-button>
-      </div>
-      <div class="connections-layout">
-        <aside class="connection-list">
-          <el-input
-            v-model="connectionQuery"
-            clearable
-            placeholder="搜索认证配置"
-            aria-label="搜索认证配置"
-          />
-          <button
-            v-for="connection in filteredConnections"
-            :key="connection.id"
-            :class="[
-              {
-                active: connection.id === selectedConnectionId,
-                'is-configured': connectionConfigured(connection.id),
-                'needs-configuration': !connectionConfigured(connection.id),
-              },
-            ]"
-            :aria-label="`${connection.displayName}，${connectionConfigured(connection.id) ? '配置良好' : '需要配置'}`"
-            @click="selectedConnectionId = connection.id"
-          >
-            <span
-              class="provider-mark"
-              :class="`provider-${connectionBrand(connection).tone}`"
-              aria-hidden="true"
+  <div v-if="saved && draft" class="models">
+    <section>
+      <header class="section-head">
+        <h2>模型用途</h2>
+        <p>为每项任务指定使用的模型</p>
+      </header>
+      <div class="workloads">
+        <article
+          v-for="({ binding, sourceIndex }, index) in orderedBindings"
+          :key="binding.workload"
+          class="workload"
+          :class="{ targeted: binding.workload === requestedWorkload, off: binding.mode === 'disabled' }"
+          :data-workload="binding.workload"
+          :style="{ '--delay': `${index * 50}ms` }"
+        >
+          <div class="workload-head">
+            <span class="workload-icon"><component :is="bindingMeta(binding.workload).icon ?? BrainCircuit" :size="19" /></span>
+            <div class="workload-title">
+              <strong>{{ bindingMeta(binding.workload).label }}</strong>
+              <small>{{ bindingMeta(binding.workload).desc }}</small>
+            </div>
+            <el-select
+              class="mode-select"
+              :model-value="binding.mode"
+              size="small"
+              aria-label="使用方式"
+              @change="setBindingMode(sourceIndex, $event)"
             >
-              <img :src="connectionBrand(connection).icon" alt="" />
-            </span>
-            <span class="connection-name">
-              <strong>{{ connection.displayName }}</strong>
-            </span>
-          </button>
-        </aside>
-
-        <div v-if="selectedConnection" class="connection-editor">
-          <div class="editor-title">
-            <div>
-              <h3>{{ selectedConnection.displayName }}</h3>
-            </div>
-            <div>
-              <el-button
-                :loading="operationBusy === `probe:${selectedConnection.id}`"
-                :disabled="!canOperateSelectedConnection"
-                @click="probeConnection(selectedConnection.id)"
-              >
-                探测连接
-              </el-button>
-              <el-button
-                v-if="selectedConnection.catalogDriver !== 'static'"
-                :loading="catalogEntries[selectedConnection.id]?.status === 'loading'"
-                :disabled="!canOperateSelectedConnection"
-                @click="refreshCatalog(selectedConnection.id)"
-              >
-                刷新目录
-              </el-button>
-              <el-button type="danger" plain @click="removeSelectedConnection">删除认证</el-button>
-            </div>
+              <el-option v-for="mode in allowedBindingModes(binding.workload)" :key="mode" :value="mode" :label="MODE_LABELS[mode]" />
+            </el-select>
           </div>
-
-          <div v-if="probeByConnection[selectedConnection.id]" class="probe-result">
-            最近探测：
-            {{ probeByConnection[selectedConnection.id]?.latencyMs }} ms ·
-            {{ new Date(probeByConnection[selectedConnection.id]?.checkedAt || '').toLocaleString() }}
-          </div>
-          <el-alert
-            v-if="savedConnection && !canOperateSelectedConnection"
-            type="warning"
-            :closable="false"
-            show-icon
-            title="请先保存或放弃当前认证及凭据修改，再执行连接操作。"
-          />
-
-          <el-form label-position="top" class="connection-form">
-            <el-form-item label="显示名称">
-              <el-input v-model="selectedConnection.displayName" />
-            </el-form-item>
-            <el-form-item v-if="savedConnection === null" label="接入方式">
-              <el-select
-                :model-value="selectedConnection.adapter"
-                style="width:100%"
-                @change="setConnectionAdapter(selectedConnection, $event)"
-              >
-                <el-option value="openaiCompatible" label="OpenAI 兼容接口" />
-                <el-option value="codexBridge" label="Codex 桥接" />
-                <el-option value="copilotBridge" label="Copilot 桥接" />
-              </el-select>
-            </el-form-item>
-            <el-form-item v-if="selectedConnection.adapter === 'openaiCompatible'" label="模型列表">
-              <el-select v-model="selectedConnection.catalogDriver" style="width:100%">
-                <el-option value="static" label="手动维护" />
-                <el-option value="openaiModels" label="自动读取 /models" />
-              </el-select>
-            </el-form-item>
-            <el-form-item v-if="selectedConnection.adapter === 'openaiCompatible'" label="Base URL" class="span-2">
-              <el-input v-model="selectedConnection.baseUrl" placeholder="https://provider.example.com/v1" />
-            </el-form-item>
-            <el-form-item v-if="selectedConnection.adapter === 'openaiCompatible'" label="认证方式">
-              <el-segmented
-                :model-value="manualAuthKind(selectedConnection)"
-                :options="[{ label: '无需认证', value: 'none' }, { label: 'API key', value: 'apiKey' }]"
-                @change="setManualAuthKind(selectedConnection, $event)"
-              />
-            </el-form-item>
-            <el-form-item v-if="selectedConnection.auth.kind === 'apiKey'" label="密钥引用">
-              <el-input v-model="selectedConnection.auth.secretRef" />
-            </el-form-item>
-          </el-form>
-
-          <section v-if="selectedConnection.auth.kind === 'apiKey'" class="secret-card">
-            <div class="secret-title">
-              <strong>API key</strong>
-              <el-tag size="small" :type="savedConnection?.credentialState === 'configured' ? 'success' : 'danger'">
-                {{ savedConnection?.credentialState === 'configured' ? '已配置' : '缺失' }}
-              </el-tag>
-            </div>
-            <el-radio-group v-model="secretFor(selectedConnection.id).operation">
-              <el-radio-button value="retain">保持</el-radio-button>
-              <el-radio-button value="set">设置新值</el-radio-button>
-              <el-radio-button value="clear">清空</el-radio-button>
-            </el-radio-group>
-            <el-input
-              v-if="secretFor(selectedConnection.id).operation === 'set'"
-              v-model="secretFor(selectedConnection.id).value"
-              type="password"
-              show-password
-              placeholder="输入新的 API key"
-            />
-          </section>
-
-          <section v-if="selectedConnection.auth.kind === 'oauth'" class="oauth-card">
-            <div class="oauth-title">
-              <strong>{{ selectedConnection.auth.provider }} OAuth</strong>
-              <el-tag size="small" :type="selectedAuthState?.status === 'ready' ? 'success' : 'info'">
-                {{ selectedAuthState?.accountLabel || selectedAuthState?.error || selectedAuthState?.status || '未读取' }}
-              </el-tag>
-            </div>
-            <div class="oauth-actions">
-              <el-button
-                v-if="selectedAuthState?.status !== 'ready'"
-                :loading="operationBusy === `oauth:${selectedConnection.id}:start`"
-                :disabled="!canOperateSelectedConnection"
-                @click="oauth(selectedConnection.id, 'start')"
-              >
-                启动登录
-              </el-button>
-              <el-button
-                v-if="selectedAuthState?.status === 'ready'"
-                type="danger"
-                plain
-                :loading="operationBusy === `oauth:${selectedConnection.id}:logout`"
-                :disabled="!canOperateSelectedConnection"
-                @click="oauth(selectedConnection.id, 'logout')"
-              >
-                退出 OAuth
-              </el-button>
-            </div>
-            <div v-if="selectedAuthState?.attempt" class="oauth-attempt">
-              <code>{{ selectedAuthState.attempt.userCode }}</code>
-              <el-button text @click="copyOAuthCode">复制</el-button>
-              <el-button @click="openOAuthVerification">打开验证页</el-button>
-              <el-button
-                type="primary"
-                :loading="operationBusy === `oauth:${selectedConnection.id}:poll`"
-                :disabled="!canOperateSelectedConnection"
-                @click="oauth(selectedConnection.id, 'poll')"
-              >
-                检查状态
-              </el-button>
-            </div>
-          </section>
-
-          <section
-            v-if="selectedConnection.catalogDriver !== 'static'"
-            class="catalog-section"
-            aria-labelledby="available-models-title"
-          >
-            <div class="catalog-heading">
-              <h4 id="available-models-title">
-                可用模型
-                <span
-                  v-if="selectedCatalog"
-                  class="catalog-count"
-                  :aria-label="`${selectedCatalog.models.length} 个模型`"
-                >
-                  {{ selectedCatalog.models.length }}
+          <div v-if="binding.mode === 'dedicated'" class="workload-controls">
+            <el-select
+              :model-value="binding.connectionId"
+              filterable
+              placeholder="选择服务"
+              aria-label="模型服务"
+              @change="setBindingConnection(binding, $event)"
+            >
+              <el-option v-for="connection in compatibleConnections(binding)" :key="connection.id" :value="connection.id" :label="connection.displayName">
+                <span class="option-with-mark">
+                  <img :src="connectionBrand(connection).icon" alt="" />{{ connection.displayName }}
                 </span>
-              </h4>
-            </div>
-
-            <div v-if="selectedCatalogError" class="catalog-error" role="alert">
-              <div>
-                <strong>目录读取失败</strong>
-                <p>{{ selectedCatalogError }}</p>
-              </div>
-              <el-button
-                size="small"
-                :loading="catalogEntries[selectedConnection.id]?.status === 'loading'"
-                :disabled="!canOperateSelectedConnection"
-                @click="refreshCatalog(selectedConnection.id)"
-              >
-                重试
-              </el-button>
-            </div>
-
-            <div
-              v-if="catalogEntries[selectedConnection.id]?.status === 'loading' && !selectedCatalog"
-              class="catalog-loading"
-              role="status"
-              aria-label="正在读取可用模型"
+              </el-option>
+            </el-select>
+            <el-select
+              :model-value="binding.modelId"
+              filterable
+              placeholder="选择模型"
+              aria-label="模型"
+              :loading="catalogEntries[binding.connectionId]?.status === 'loading'"
+              @change="setBindingModel(binding, $event)"
+              @visible-change="handleModelSelectVisibility(binding, $event)"
             >
-              <el-skeleton :rows="3" animated />
-            </div>
-            <div
-              v-else-if="selectedCatalog?.models.length"
-              class="catalog-list"
-              role="list"
-            >
-              <article
-                v-for="model in selectedCatalog.models"
-                :key="model.transportModel"
-                class="catalog-model"
-                role="listitem"
-              >
-                <strong>{{ model.displayName }}</strong>
-              </article>
-            </div>
-            <div v-else-if="selectedCatalog" class="catalog-empty">
-              当前认证没有返回可用模型。
-            </div>
-            <div v-else-if="!selectedCatalogError" class="catalog-empty">
-              {{ canOperateSelectedConnection
-                ? '点击刷新目录读取可用模型。'
-                : '保存认证配置并完成认证后，即可读取可用模型。' }}
-            </div>
-          </section>
-
-          <section v-if="selectedConnection.adapter === 'codexBridge' && selectedConnectionModels.length" class="models-section">
-            <h4>模型参数</h4>
-            <el-form label-position="top" class="model-form">
-              <el-form-item v-for="model in selectedConnectionModels" :key="model.id" :label="`${model.displayName} · 思考程度`">
-                <el-select :model-value="model.requestDefaults.reasoningEffort" @change="setReasoningEffort(model, $event)" clearable placeholder="模型默认" style="width:100%" :aria-label="`${model.displayName} 思考程度`">
-                  <el-option label="模型默认" value="" />
-                  <el-option v-for="effort in reasoningOptions(model)" :key="effort" :value="effort" :label="effort" />
-                </el-select>
-              </el-form-item>
-            </el-form>
-          </section>
-
-          <section
-            v-if="selectedConnection.catalogDriver === 'static'"
-            class="models-section"
-          >
-            <div class="subsection-title">
-              <div>
-                <h4>手动模型</h4>
-              </div>
-              <el-button
-                size="small"
-                @click="addStaticModelProfile"
-              >
-                新增模型
-              </el-button>
-            </div>
-            <el-collapse>
-              <el-collapse-item
-                v-for="model in selectedConnectionModels"
-                :key="model.id"
-                :name="model.id"
-              >
-                <template #title>
-                  <div class="model-title">
-                    <strong>{{ model.displayName }}</strong>
-                  </div>
-                </template>
-                <el-form label-position="top" class="model-form">
-                  <el-form-item label="模型 ID">
-                    <el-input :model-value="model.id" disabled />
-                  </el-form-item>
-                  <el-form-item label="显示名称">
-                    <el-input v-model="model.displayName" />
-                  </el-form-item>
-                  <el-form-item label="Provider 模型名">
-                    <el-input v-model="model.transportModel" />
-                  </el-form-item>
-                  <el-form-item label="上下文长度">
-                    <el-input-number v-model="model.contextSize" :min="1" :controls="false" style="width:100%" />
-                  </el-form-item>
-                  <el-form-item label="超时（ms）">
-                    <el-input-number v-model="model.timeoutMs" :min="1000" :max="600000" :controls="false" style="width:100%" />
-                  </el-form-item>
-                  <el-form-item label="请求模式">
-                    <el-select
-                      :model-value="model.requestMode"
-                      :disabled="modelConnectionAdapter(model) === 'codexBridge'"
-                      style="width:100%"
-                      @change="setRequestMode(model, $event)"
-                    >
-                      <el-option
-                        v-if="modelConnectionAdapter(model) !== 'codexBridge'"
-                        value="chat_completions"
-                        label="chat_completions"
-                      />
-                      <el-option value="responses" label="responses" />
-                    </el-select>
-                  </el-form-item>
-                  <el-form-item label="结构化输出">
-                    <el-select
-                      :model-value="model.structuredOutputProtocol"
-                      clearable
-                      placeholder="无"
-                      style="width:100%"
-                      @change="setStructuredOutput(model, $event)"
-                    >
-                      <el-option
-                        v-for="protocol in structuredOutputOptions(model)"
-                        :key="protocol"
-                        :value="protocol"
-                        :label="protocol"
-                      />
-                    </el-select>
-                  </el-form-item>
-                  <el-form-item label="能力" class="span-2">
-                    <el-checkbox
-                      :model-value="model.capabilities.vision"
-                      @change="setModelCapability(model, 'vision', $event)"
-                    >
-                      Vision
-                    </el-checkbox>
-                    <el-checkbox
-                      :model-value="model.capabilities.tools"
-                      @change="setModelCapability(model, 'tools', $event)"
-                    >
-                      Tools
-                    </el-checkbox>
-                    <el-checkbox :model-value="model.capabilities.structuredOutput" disabled>Structured output</el-checkbox>
-                  </el-form-item>
-                  <p class="span-2">主对话使用温度与思考程度，输出上限在预设中设置。业务请求参数用于群总结等独立调用。</p>
-                  <el-form-item label="Temperature">
-                    <el-input-number v-model="model.requestDefaults.temperature" :min="0" :max="2" :step="0.1" :controls="false" style="width:100%" />
-                  </el-form-item>
-                  <el-form-item label="业务请求 Top P">
-                    <el-input-number v-model="model.requestDefaults.topP" :min="0.01" :max="1" :step="0.05" :controls="false" style="width:100%" />
-                  </el-form-item>
-                  <el-form-item label="业务请求输出上限">
-                    <el-input-number v-model="model.requestDefaults.maxOutputTokens" :min="1" :controls="false" style="width:100%" />
-                  </el-form-item>
-                  <el-form-item label="Reasoning effort">
-                    <el-select :model-value="model.requestDefaults.reasoningEffort" @change="setReasoningEffort(model, $event)" clearable style="width:100%">
-                      <el-option v-for="effort in ['none','minimal','low','medium','high','xhigh','max']" :key="effort" :value="effort" :label="effort" />
-                    </el-select>
-                  </el-form-item>
-                  <el-form-item label="业务请求 Thinking mode">
-                    <el-select v-model="model.requestDefaults.thinkingMode" clearable style="width:100%">
-                      <el-option value="enabled" label="enabled" />
-                      <el-option value="disabled" label="disabled" />
-                    </el-select>
-                  </el-form-item>
-                  <el-form-item class="remove-model">
-                    <el-button type="danger" plain @click="removeModelProfile(model)">删除模型档案</el-button>
-                  </el-form-item>
-                </el-form>
-              </el-collapse-item>
-            </el-collapse>
-          </section>
-        </div>
+              <el-option v-for="choice in compatibleModelChoices(binding)" :key="choice.key" :value="choice.value" :label="choice.label" />
+            </el-select>
+          </div>
+          <p v-else-if="bindingSummary(binding)" class="workload-summary">{{ bindingSummary(binding) }}</p>
+        </article>
       </div>
     </section>
 
-    <section class="panel binding-panel">
-      <div class="panel-head">
-        <div>
-          <h2>模型设置</h2>
-        </div>
-      </div>
-      <div class="binding-list">
-        <article
-          v-for="{ binding, sourceIndex } in orderedBindings"
-          :key="binding.workload"
-          class="binding-row"
-          :class="{ 'binding-target': binding.workload === requestedWorkload }"
-          :data-workload="binding.workload"
+    <section>
+      <header class="section-head">
+        <h2>模型服务</h2>
+        <p>认证凭据与可用模型</p>
+      </header>
+      <div class="providers">
+        <button
+          v-for="(connection, index) in draft.connections"
+          :key="connection.id"
+          type="button"
+          class="provider"
+          :class="{ active: drawerOpen && connection.id === selectedConnectionId }"
+          :style="{ '--delay': `${index * 35}ms` }"
+          @click="openConnection(connection.id)"
         >
-          <div class="binding-purpose">
-            <strong>{{ bindingMeta(binding.workload).label }}</strong>
-          </div>
-          <div class="binding-controls">
-            <div class="binding-control">
-              <span>使用方式</span>
-              <el-select
-                :model-value="binding.mode"
-                aria-label="使用方式"
-                @change="setBindingMode(sourceIndex, $event)"
-              >
-                <el-option
-                  v-for="mode in allowedBindingModes(binding.workload)"
-                  :key="mode"
-                  :value="mode"
-                  :label="MODE_LABELS[mode]"
-                />
-              </el-select>
-            </div>
-            <template v-if="binding.mode === 'dedicated'">
-              <div class="binding-control">
-                <span>认证配置</span>
-                <el-select
-                  :model-value="binding.connectionId"
-                  filterable
-                  placeholder="选择认证配置"
-                  aria-label="认证配置"
-                  @change="setBindingConnection(binding, $event)"
-                >
-                  <el-option
-                    v-for="connection in compatibleConnections(binding)"
-                    :key="connection.id"
-                    :value="connection.id"
-                    :label="connection.displayName"
-                  />
-                </el-select>
-              </div>
-              <div class="binding-control">
-                <span>模型</span>
-                <el-select
-                  :model-value="binding.modelId"
-                  filterable
-                  placeholder="选择兼容模型"
-                  aria-label="模型"
-                  :loading="catalogEntries[binding.connectionId]?.status === 'loading'"
-                  @change="setBindingModel(binding, $event)"
-                  @visible-change="handleModelSelectVisibility(binding, $event)"
-                >
-                  <el-option
-                    v-for="choice in compatibleModelChoices(binding)"
-                    :key="choice.key"
-                    :value="choice.value"
-                    :label="choice.label"
-                  />
-                </el-select>
-              </div>
-            </template>
-          </div>
-        </article>
+          <span class="provider-mark" :class="`provider-${connectionBrand(connection).tone}`" aria-hidden="true">
+            <img :src="connectionBrand(connection).icon" alt="" />
+          </span>
+          <span class="provider-text">
+            <strong>{{ connection.displayName }}</strong>
+            <small><i class="status-dot" :class="connectionStatus(connection.id).tone" />{{ connectionStatus(connection.id).text }}</small>
+          </span>
+          <span v-if="connectionModelCount(connection) !== null" class="provider-count" :title="`${connectionModelCount(connection)} 个模型`">{{ connectionModelCount(connection) }}</span>
+          <ChevronRight :size="16" class="provider-arrow" />
+        </button>
+        <button type="button" class="provider provider-add" @click="createConnectionOpen = true">
+          <span class="provider-mark"><Plus :size="18" /></span>
+          <span class="provider-text"><strong>添加服务</strong><small>OpenAI 兼容接口或 OAuth 桥接</small></span>
+        </button>
       </div>
     </section>
 
@@ -1410,37 +1089,341 @@ onBeforeUnmount(() => {
       @discard="discardChanges"
       @save="save"
     />
-  </template>
+  </div>
 
-  <el-dialog v-model="createConnectionOpen" title="新增认证配置" width="min(520px, 92vw)">
+  <el-drawer v-model="drawerOpen" size="min(620px, 94vw)" :with-header="false" class="provider-drawer">
+    <div v-if="selectedConnection" class="drawer">
+      <header class="drawer-head">
+        <span class="provider-mark large" :class="`provider-${connectionBrand(selectedConnection).tone}`" aria-hidden="true">
+          <img :src="connectionBrand(selectedConnection).icon" alt="" />
+        </span>
+        <div class="drawer-title">
+          <h3>{{ selectedConnection.displayName }}</h3>
+          <span><i class="status-dot" :class="connectionStatus(selectedConnection.id).tone" />{{ connectionStatus(selectedConnection.id).text }}</span>
+        </div>
+        <el-button text circle aria-label="关闭" @click="drawerOpen = false">✕</el-button>
+      </header>
+
+      <div class="drawer-actions">
+        <el-button :loading="operationBusy === `probe:${selectedConnection.id}`" :disabled="!canOperateSelectedConnection" @click="probeConnection(selectedConnection.id)">
+          <Activity :size="15" />探测连接
+        </el-button>
+        <el-button
+          v-if="selectedConnection.catalogDriver !== 'static'"
+          :loading="catalogEntries[selectedConnection.id]?.status === 'loading'"
+          :disabled="!canOperateSelectedConnection"
+          @click="refreshCatalog(selectedConnection.id)"
+        >
+          <RefreshCw :size="15" />刷新模型
+        </el-button>
+        <span class="spacer" />
+        <el-button type="danger" text @click="removeSelectedConnection"><Trash2 :size="15" />删除</el-button>
+      </div>
+      <p v-if="probeByConnection[selectedConnection.id]" class="probe-result">
+        连接正常 · {{ probeByConnection[selectedConnection.id]?.latencyMs }} ms · {{ new Date(probeByConnection[selectedConnection.id]?.checkedAt || '').toLocaleTimeString() }}
+      </p>
+      <el-alert
+        v-if="savedConnection && !canOperateSelectedConnection"
+        type="warning"
+        :closable="false"
+        show-icon
+        title="先保存或放弃当前修改，再执行连接操作。"
+      />
+
+      <section class="drawer-section">
+        <h4>基本信息</h4>
+        <el-form label-position="top" class="drawer-form">
+          <el-form-item label="名称">
+            <el-input v-model="selectedConnection.displayName" />
+          </el-form-item>
+          <el-form-item v-if="savedConnection === null" label="接入方式">
+            <el-select :model-value="selectedConnection.adapter" style="width:100%" @change="setConnectionAdapter(selectedConnection, $event)">
+              <el-option value="openaiCompatible" label="OpenAI 兼容接口" />
+              <el-option value="codexBridge" label="Codex 桥接" />
+              <el-option value="copilotBridge" label="Copilot 桥接" />
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="selectedConnection.adapter === 'openaiCompatible'" label="接口地址" class="span-2">
+            <el-input v-model="selectedConnection.baseUrl" placeholder="https://provider.example.com/v1" />
+          </el-form-item>
+          <el-form-item v-if="selectedConnection.adapter === 'openaiCompatible'" label="模型列表">
+            <el-select v-model="selectedConnection.catalogDriver" style="width:100%">
+              <el-option value="openaiModels" label="自动读取" />
+              <el-option value="static" label="手动维护" />
+            </el-select>
+          </el-form-item>
+          <el-form-item v-if="selectedConnection.adapter === 'openaiCompatible'" label="认证">
+            <el-segmented
+              :model-value="manualAuthKind(selectedConnection)"
+              :options="[{ label: 'API Key', value: 'apiKey' }, { label: '无需认证', value: 'none' }]"
+              @change="setManualAuthKind(selectedConnection, $event)"
+            />
+          </el-form-item>
+        </el-form>
+      </section>
+
+      <section v-if="selectedConnection.auth.kind === 'apiKey'" class="drawer-section">
+        <h4><KeyRound :size="15" />API Key
+          <el-tag size="small" round :type="savedConnection?.credentialState === 'configured' ? 'success' : 'danger'">
+            {{ savedConnection?.credentialState === 'configured' ? '已配置' : '未配置' }}
+          </el-tag>
+        </h4>
+        <el-segmented
+          v-model="secretFor(selectedConnection.id).operation"
+          :options="[{ label: '保持不变', value: 'retain' }, { label: '更换', value: 'set' }, { label: '清空', value: 'clear' }]"
+        />
+        <el-input
+          v-if="secretFor(selectedConnection.id).operation === 'set'"
+          v-model="secretFor(selectedConnection.id).value"
+          class="secret-input"
+          type="password"
+          show-password
+          placeholder="输入新的 API Key"
+        />
+      </section>
+
+      <section v-if="selectedConnection.auth.kind === 'oauth'" class="drawer-section">
+        <h4><KeyRound :size="15" />{{ selectedConnection.auth.provider === 'codex' ? 'Codex' : 'GitHub Copilot' }} 账号</h4>
+        <div class="oauth">
+          <div class="oauth-account">
+            <i class="status-dot" :class="connectionStatus(selectedConnection.id).tone" />
+            <span>{{ selectedAuthState?.accountLabel || connectionStatus(selectedConnection.id).text }}</span>
+          </div>
+          <el-button
+            v-if="selectedAuthState?.status !== 'ready'"
+            type="primary"
+            :loading="operationBusy === `oauth:${selectedConnection.id}:start`"
+            :disabled="!canOperateSelectedConnection"
+            @click="oauth(selectedConnection.id, 'start')"
+          >
+            登录
+          </el-button>
+          <el-button
+            v-else
+            text
+            type="danger"
+            :loading="operationBusy === `oauth:${selectedConnection.id}:logout`"
+            :disabled="!canOperateSelectedConnection"
+            @click="oauth(selectedConnection.id, 'logout')"
+          >
+            <LogOut :size="15" />退出
+          </el-button>
+        </div>
+        <div v-if="selectedAuthState?.attempt" class="oauth-attempt">
+          <span>在验证页输入设备码</span>
+          <code>{{ selectedAuthState.attempt.userCode }}</code>
+          <div>
+            <el-button text @click="copyOAuthCode"><Copy :size="15" />复制</el-button>
+            <el-button @click="openOAuthVerification"><ExternalLink :size="15" />打开验证页</el-button>
+            <el-button type="primary" :loading="operationBusy === `oauth:${selectedConnection.id}:poll`" :disabled="!canOperateSelectedConnection" @click="oauth(selectedConnection.id, 'poll')">我已完成登录</el-button>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="selectedConnection.catalogDriver !== 'static'" class="drawer-section">
+        <h4>可用模型<span v-if="selectedCatalog" class="count">{{ selectedCatalog.models.length }}</span></h4>
+        <div v-if="selectedCatalogError" class="catalog-error" role="alert">
+          <span>{{ selectedCatalogError }}</span>
+          <el-button size="small" :loading="catalogEntries[selectedConnection.id]?.status === 'loading'" :disabled="!canOperateSelectedConnection" @click="refreshCatalog(selectedConnection.id)">重试</el-button>
+        </div>
+        <div v-if="catalogEntries[selectedConnection.id]?.status === 'loading' && !selectedCatalog" class="catalog-loading">
+          <span v-for="n in 6" :key="n" class="qqbot-skeleton" />
+        </div>
+        <TransitionGroup v-else-if="selectedCatalog?.models.length" tag="ul" name="chip" class="catalog" appear>
+          <li v-for="(model, index) in selectedCatalog.models" :key="model.transportModel" :style="{ '--delay': `${index * 25}ms` }" :title="model.transportModel">
+            {{ model.displayName }}
+          </li>
+        </TransitionGroup>
+        <p v-else-if="selectedCatalog" class="muted-note">这个服务没有返回可用模型。</p>
+        <p v-else-if="!selectedCatalogError" class="muted-note">
+          {{ canOperateSelectedConnection ? '点击“刷新模型”读取可用模型。' : '保存并完成认证后即可读取可用模型。' }}
+        </p>
+      </section>
+
+      <section v-if="selectedConnection.adapter === 'codexBridge' && selectedConnectionModels.length" class="drawer-section">
+        <h4>思考程度</h4>
+        <div class="effort-list">
+          <div v-for="model in selectedConnectionModels" :key="model.id" class="effort-row">
+            <span>{{ model.displayName }}</span>
+            <el-select :model-value="model.requestDefaults.reasoningEffort ?? ''" size="small" :aria-label="`${model.displayName} 思考程度`" @change="setReasoningEffort(model, $event)">
+              <el-option label="模型默认" value="" />
+              <el-option v-for="effort in reasoningOptions(model)" :key="effort" :value="effort" :label="effort" />
+            </el-select>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="selectedConnection.catalogDriver === 'static'" class="drawer-section">
+        <h4>模型<span class="count">{{ selectedConnectionModels.length }}</span>
+          <el-button size="small" class="head-action" @click="addStaticModelProfile"><Plus :size="14" />添加模型</el-button>
+        </h4>
+        <el-collapse class="static-models">
+          <el-collapse-item v-for="model in selectedConnectionModels" :key="model.id" :name="model.id">
+            <template #title>
+              <span class="static-title"><strong>{{ model.displayName }}</strong><small>{{ model.transportModel || '未填写模型名' }}</small></span>
+            </template>
+            <el-form label-position="top" class="drawer-form">
+              <el-form-item label="显示名称"><el-input v-model="model.displayName" /></el-form-item>
+              <el-form-item label="服务商模型名"><el-input v-model="model.transportModel" /></el-form-item>
+              <el-form-item label="上下文长度"><el-input-number v-model="model.contextSize" :min="1" :controls="false" style="width:100%" /></el-form-item>
+              <el-form-item label="超时（毫秒）"><el-input-number v-model="model.timeoutMs" :min="1000" :max="600000" :controls="false" style="width:100%" /></el-form-item>
+              <el-form-item label="请求接口">
+                <el-select :model-value="model.requestMode" style="width:100%" @change="setRequestMode(model, $event)">
+                  <el-option value="chat_completions" label="Chat Completions" />
+                  <el-option value="responses" label="Responses" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="结构化输出">
+                <el-select :model-value="model.structuredOutputProtocol" clearable placeholder="不支持" style="width:100%" @change="setStructuredOutput(model, $event)">
+                  <el-option v-for="protocol in structuredOutputOptions(model)" :key="protocol" :value="protocol" :label="protocol" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="能力" class="span-2">
+                <el-checkbox :model-value="model.capabilities.vision" @change="setModelCapability(model, 'vision', $event)">图像理解</el-checkbox>
+                <el-checkbox :model-value="model.capabilities.tools" @change="setModelCapability(model, 'tools', $event)">工具调用</el-checkbox>
+                <el-checkbox :model-value="model.capabilities.structuredOutput" disabled>结构化输出</el-checkbox>
+              </el-form-item>
+              <p class="span-2 muted-note">以下参数用于群聊总结等独立请求；主对话的输出上限由人设决定。</p>
+              <el-form-item label="温度"><el-input-number v-model="model.requestDefaults.temperature" :min="0" :max="2" :step="0.1" :controls="false" style="width:100%" /></el-form-item>
+              <el-form-item label="Top P"><el-input-number v-model="model.requestDefaults.topP" :min="0.01" :max="1" :step="0.05" :controls="false" style="width:100%" /></el-form-item>
+              <el-form-item label="输出上限"><el-input-number v-model="model.requestDefaults.maxOutputTokens" :min="1" :controls="false" style="width:100%" /></el-form-item>
+              <el-form-item label="思考程度">
+                <el-select :model-value="model.requestDefaults.reasoningEffort" clearable placeholder="模型默认" style="width:100%" @change="setReasoningEffort(model, $event)">
+                  <el-option v-for="effort in ['none','minimal','low','medium','high','xhigh','max']" :key="effort" :value="effort" :label="effort" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="思考模式">
+                <el-select v-model="model.requestDefaults.thinkingMode" clearable placeholder="模型默认" style="width:100%">
+                  <el-option value="enabled" label="开启" />
+                  <el-option value="disabled" label="关闭" />
+                </el-select>
+              </el-form-item>
+              <div class="span-2 remove-model"><el-button type="danger" text @click="removeModelProfile(model)"><Trash2 :size="15" />删除这个模型</el-button></div>
+            </el-form>
+          </el-collapse-item>
+        </el-collapse>
+        <p v-if="!selectedConnectionModels.length" class="muted-note">还没有模型，点击“添加模型”。</p>
+      </section>
+
+      <p v-if="hasUnsavedChanges" class="drawer-hint">修改会在页面底部统一保存。</p>
+    </div>
+  </el-drawer>
+
+  <el-dialog v-model="createConnectionOpen" title="添加模型服务" width="min(480px, 92vw)">
     <el-form label-position="top">
-      <el-form-item label="配置 ID">
-        <el-input v-model="createConnection.id" placeholder="provider-cn" />
+      <el-form-item label="接入方式">
+        <el-segmented
+          v-model="createConnection.adapter"
+          :options="[{ label: 'OpenAI 兼容', value: 'openaiCompatible' }, { label: 'Codex', value: 'codexBridge' }, { label: 'Copilot', value: 'copilotBridge' }]"
+        />
       </el-form-item>
-      <el-form-item label="显示名称">
-        <el-input v-model="createConnection.displayName" />
-      </el-form-item>
-      <el-form-item label="Adapter">
-        <el-select v-model="createConnection.adapter" style="width:100%">
-          <el-option value="openaiCompatible" label="OpenAI compatible" />
-          <el-option value="codexBridge" label="Codex bridge" />
-          <el-option value="copilotBridge" label="Copilot bridge" />
-        </el-select>
-      </el-form-item>
-      <el-form-item v-if="createConnection.adapter === 'openaiCompatible'" label="Base URL">
+      <el-form-item label="名称"><el-input v-model="createConnection.displayName" placeholder="例如 DeepSeek" /></el-form-item>
+      <el-form-item label="标识"><el-input v-model="createConnection.id" placeholder="小写字母、数字和短横线，例如 deepseek" /></el-form-item>
+      <el-form-item v-if="createConnection.adapter === 'openaiCompatible'" label="接口地址">
         <el-input v-model="createConnection.baseUrl" placeholder="https://provider.example.com/v1" />
       </el-form-item>
     </el-form>
     <template #footer>
       <el-button @click="createConnectionOpen = false">取消</el-button>
-      <el-button type="primary" @click="createConnectionDraft">创建认证草稿</el-button>
+      <el-button type="primary" @click="createConnectionDraft">添加</el-button>
     </template>
   </el-dialog>
-
 </template>
 
 <style scoped>
-.load-error{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px 20px;color:var(--danger);background:var(--nav)}.load-error strong{font-size:13px}.load-error p{margin:4px 0 0;font-size:12px}.binding-panel,.connections-panel{margin-bottom:16px;overflow:hidden}.binding-list{display:grid}.binding-row{position:relative;display:grid;grid-template-columns:minmax(220px,.75fr) minmax(0,2fr);gap:24px;align-items:center;padding:15px 18px;border-top:1px solid var(--line)}.binding-row.binding-target{background:var(--nav);box-shadow:inset 3px 0 var(--accent)}.binding-row:first-child{border-top:0}.binding-purpose{min-width:0}.binding-purpose strong{display:block;color:var(--ink);font-size:12px}.binding-controls{display:grid;grid-template-columns:minmax(130px,.75fr) minmax(160px,1fr) minmax(180px,1.3fr);gap:8px}.binding-control{min-width:0}.binding-control>span{display:block;margin:0 0 5px;color:var(--muted);font-size:12px}.binding-control>.el-select{width:100%}.binding-control:first-child:last-child{grid-column:1/-1}.connections-layout{height:500px;display:grid;grid-template-columns:260px minmax(0,1fr)}.connection-list{min-height:0;overflow-y:auto;padding:12px;border-right:1px solid var(--line);background:var(--surface)}.connection-list>.el-input{margin-bottom:10px}.connection-list>button{width:100%;display:flex;align-items:center;justify-content:flex-start;gap:10px;margin:3px 0;padding:9px 10px;border:1px solid transparent;border-radius:9px;text-align:left;transition:background .16s ease,border-color .16s ease,box-shadow .16s ease}.connection-list>button.is-configured{background:var(--nav)}.connection-list>button.needs-configuration{background:var(--nav)}.connection-list>button.is-configured:hover{background:var(--nav)}.connection-list>button.needs-configuration:hover{background:var(--nav)}.connection-list>button.active{border-color:var(--k-color-border);box-shadow:inset 3px 0 var(--accent)}.provider-mark{width:30px;height:30px;display:grid;flex:none;place-items:center;border-radius:9px}.provider-mark img{width:19px;height:19px;object-fit:contain}.provider-openai{color:#087f6f;background:var(--nav)}.provider-copilot{color:#533c9d;background:var(--nav)}.provider-deepseek{background:var(--nav)}.provider-siliconflow{background:var(--nav)}.provider-volcengine{background:var(--nav)}.provider-xiaomi{color:#f56600;background:var(--nav)}.connection-name{min-width:0}.connection-list strong{display:block;overflow:hidden;color:var(--ink);font-size:12px;text-overflow:ellipsis;white-space:nowrap}.connection-editor{min-width:0;min-height:0;overflow-y:auto;scrollbar-gutter:stable;padding:20px 22px}.editor-title,.subsection-title{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:nowrap}.editor-title h3{margin:3px 0;color:var(--ink);font-size:18px}.editor-title>div:last-child{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}.probe-result{margin-top:14px;padding:8px 10px;border-radius:7px;color:var(--ink);background:var(--nav);font-size:12px}.connection-form,.model-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 20px;margin-top:20px}.connection-form .span-2,.model-form .span-2{grid-column:1/-1}.secret-card,.oauth-card{margin-top:14px;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--nav)}.secret-card{display:grid;grid-template-columns:minmax(220px,1fr) auto;align-items:center;gap:12px 20px}.secret-card strong,.oauth-card strong{color:var(--ink);font-size:12px}.secret-title,.oauth-title{display:flex;align-items:center;gap:8px;min-width:0}.secret-card>.el-input{grid-column:1/-1}.oauth-card{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px 20px}.oauth-actions{display:flex;justify-content:flex-end}.oauth-attempt{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding-top:12px;border-top:1px solid var(--line)}.oauth-attempt code{padding:7px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface);font-size:14px;font-weight:700;letter-spacing:.08em}.catalog-section,.models-section{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}.catalog-heading{display:flex;align-items:baseline}.catalog-heading h4,.subsection-title h4{min-width:0;margin:0;color:var(--ink);font-size:13px;white-space:nowrap}.catalog-heading h4{display:flex;align-items:baseline;gap:6px}.catalog-count{color:var(--ink);font-variant-numeric:tabular-nums}.catalog-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px;margin-top:10px;border-top:1px solid var(--line)}.catalog-model{display:flex;min-width:0;min-height:36px;align-items:center;padding:6px 4px;border-bottom:1px solid var(--line);transition:background-color .16s ease}.catalog-model:hover{background:var(--nav)}.catalog-model strong{overflow:hidden;color:var(--ink);font-size:12px;text-overflow:ellipsis;white-space:nowrap}.catalog-loading,.catalog-empty{min-height:96px;display:grid;align-items:center;margin-top:10px;color:var(--muted);font-size:12px}.catalog-loading{padding:6px 4px}.catalog-empty{place-items:center;border-top:1px solid var(--line);text-align:center}.catalog-error{display:flex;align-items:center;justify-content:space-between;gap:18px;margin-top:12px;padding:10px 12px;border:1px solid var(--qq-danger-soft);border-radius:8px;color:var(--danger);background:var(--nav)}.catalog-error strong{display:block;font-size:12px}.catalog-error p{margin:3px 0 0;font-size:12px;line-height:1.5}.models-section :deep(.el-collapse){margin-top:12px;border-top:1px solid var(--line)}.models-section :deep(.el-collapse-item__header){display:flex;align-items:center;min-height:40px;height:auto;line-height:1.2}.models-section :deep(.el-collapse-item__title){min-width:0;display:block;flex:1}.models-section :deep(.el-collapse-item__arrow){flex:none;margin-left:8px;transition:transform .18s ease}.models-section :deep(.el-collapse-item__arrow.is-active){transform:rotate(90deg)}.models-section :deep(.el-collapse-item__content){padding:0 4px 18px}.model-title{min-width:0;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;overflow:hidden}.model-title strong{min-width:0;overflow:hidden;color:var(--ink);font-size:12px;text-overflow:ellipsis;white-space:nowrap}.model-title .el-tag{flex:none}.remove-model{align-items:flex-end}.remove-model :deep(.el-form-item__content){justify-content:flex-end}
-@media(prefers-reduced-motion:reduce){.catalog-model,.models-section :deep(.el-collapse-item__arrow){transition:none}}
-@media(max-width:1100px){.binding-row{grid-template-columns:minmax(180px,.7fr) minmax(0,2fr)}}@media(max-width:760px){.load-error{align-items:flex-start;flex-direction:column}.binding-row{grid-template-columns:1fr;padding:14px}.binding-controls{grid-template-columns:1fr}.connections-layout{height:auto;grid-template-columns:1fr}.connection-list{max-height:280px;overflow:auto;border-right:0;border-bottom:1px solid var(--line)}.connection-editor{overflow:visible;scrollbar-gutter:auto;padding:18px 14px}.editor-title,.subsection-title{flex-direction:column}.editor-title>div:last-child{justify-content:flex-start}.connection-form,.model-form{grid-template-columns:1fr}.connection-form .span-2,.model-form .span-2{grid-column:auto}.secret-card,.oauth-card{grid-template-columns:1fr}.secret-card>.el-input,.oauth-attempt{grid-column:auto}.oauth-actions{justify-content:flex-start}.oauth-attempt{align-items:flex-start;flex-wrap:wrap}.catalog-list{grid-template-columns:1fr}.catalog-error{align-items:flex-start;flex-direction:column}}
+.models { display: grid; gap: 28px; max-width: 1240px; }
+.models-loading { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; max-width: 1240px; }
+.models-loading > div { height: 120px; border-radius: 16px; }
+.load-error { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 20px; color: var(--danger); }
+.load-error p { margin: 4px 0 0; font-size: 12px; }
+.section-head { display: flex; align-items: baseline; gap: 12px; margin: 0 0 12px; }
+.section-head h2 { margin: 0; font-size: 16px; font-weight: 700; }
+.section-head p { margin: 0; color: var(--muted); font-size: 12px; }
+
+.workloads { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.workload { display: grid; gap: 14px; padding: 16px 18px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--qq-shadow-sm); animation: rise var(--qq-medium) var(--qq-ease) both; animation-delay: var(--delay); transition: border-color var(--qq-fast), box-shadow var(--qq-medium) var(--qq-ease); }
+.workload:hover { box-shadow: var(--qq-shadow-md); }
+.workload.targeted { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.workload.off { background: var(--qq-surface-2); box-shadow: none; }
+.workload.off .workload-icon { color: var(--muted); background: var(--k-hover-bg); }
+.workload.off .workload-title strong { color: var(--muted); }
+.workload-head { display: flex; align-items: center; gap: 12px; }
+.workload-icon { flex: none; display: grid; place-content: center; width: 38px; height: 38px; border-radius: 12px; color: var(--accent); background: var(--accent-soft); transition: color var(--qq-fast), background-color var(--qq-fast); }
+.workload-title { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.workload-title strong { font-size: 14px; }
+.workload-title small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mode-select { width: 118px; flex: none; }
+.workload-controls { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 8px; }
+.workload-summary { margin: 0; padding: 9px 12px; border-radius: 10px; color: var(--muted); background: var(--qq-surface-2); font-size: 13px; }
+.option-with-mark { display: inline-flex; align-items: center; gap: 8px; }
+.option-with-mark img { width: 16px; height: 16px; object-fit: contain; }
+
+.providers { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.provider { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; box-shadow: var(--qq-shadow-sm); animation: rise var(--qq-medium) var(--qq-ease) both; animation-delay: var(--delay); transition: transform var(--qq-medium) var(--qq-ease), box-shadow var(--qq-medium) var(--qq-ease), border-color var(--qq-fast); }
+.provider:hover { transform: translateY(-2px); box-shadow: var(--qq-shadow-md); border-color: color-mix(in srgb, var(--accent) 30%, var(--line)); }
+.provider.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.provider-text { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.provider-text strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.provider-text small { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.provider-count { flex: none; min-width: 24px; padding: 2px 7px; box-sizing: border-box; border-radius: 999px; text-align: center; font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft); }
+.provider-arrow { flex: none; color: var(--muted); opacity: 0; transform: translateX(-4px); transition: opacity var(--qq-fast), transform var(--qq-fast) var(--qq-ease); }
+.provider:hover .provider-arrow { opacity: 1; transform: none; }
+.provider-add { border-style: dashed; box-shadow: none; background: transparent; }
+.provider-add .provider-mark { color: var(--accent); background: var(--accent-soft); }
+.provider-mark { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--qq-surface-2); border: 1px solid var(--line); }
+.provider-mark img { width: 21px; height: 21px; object-fit: contain; }
+.provider-mark.large { width: 48px; height: 48px; border-radius: 14px; }
+.provider-mark.large img { width: 27px; height: 27px; }
+html[theme="qqbot-night"] .provider-openai img, html[theme="qqbot-night"] .provider-copilot img, html[theme="qqbot-night"] .provider-xiaomi img { filter: invert(1); }
+
+.drawer { display: grid; gap: 18px; padding: 4px 4px 24px; }
+.drawer-head { display: flex; align-items: center; gap: 14px; }
+.drawer-title { flex: 1; min-width: 0; }
+.drawer-title h3 { margin: 0; font-size: 19px; }
+.drawer-title span { display: flex; align-items: center; gap: 7px; margin-top: 4px; color: var(--muted); font-size: 12px; }
+.drawer-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.drawer-actions .el-button { display: inline-flex; gap: 6px; }
+.drawer-actions :deep(.el-button + .el-button) { margin-left: 0; }
+.drawer-actions .spacer { flex: 1; }
+.probe-result { margin: -8px 0 0; color: var(--success); font-size: 12px; }
+.drawer-section { display: grid; gap: 12px; padding: 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); }
+.drawer-section h4 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; }
+.drawer-section h4 .count { padding: 1px 8px; border-radius: 999px; font-size: 12px; color: var(--accent); background: var(--accent-soft); }
+.drawer-section h4 .head-action { margin-left: auto; display: inline-flex; gap: 4px; }
+.drawer-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.drawer-form :deep(.el-form-item) { margin-bottom: 14px; }
+.drawer-form .span-2 { grid-column: 1 / -1; }
+.secret-input { margin-top: 2px; }
+.oauth { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--qq-surface-2); }
+.oauth-account { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.oauth .el-button { display: inline-flex; gap: 6px; }
+.oauth-attempt { display: grid; justify-items: center; gap: 10px; padding: 16px; border-radius: 12px; border: 1px dashed var(--accent); background: var(--accent-soft); color: var(--muted); font-size: 12px; }
+.oauth-attempt code { font-size: 24px; font-weight: 700; letter-spacing: 4px; color: var(--ink); }
+.oauth-attempt .el-button { display: inline-flex; gap: 6px; }
+.catalog { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.catalog li { padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 500; background: var(--qq-surface-2); border: 1px solid var(--line); }
+.catalog-loading { display: flex; flex-wrap: wrap; gap: 8px; }
+.catalog-loading span { width: 96px; height: 28px; border-radius: 999px; }
+.catalog-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px; color: var(--danger); background: var(--qq-danger-soft); font-size: 12px; overflow-wrap: anywhere; }
+.muted-note { margin: 0; color: var(--muted); font-size: 12px; }
+.effort-list { display: grid; gap: 6px; }
+.effort-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.effort-row:last-child { border-bottom: 0; }
+.effort-row .el-select { width: 140px; }
+.static-models { border: 0; }
+.static-title { display: grid; justify-items: start; text-align: left; line-height: 1.4; }
+.static-title small { color: var(--muted); font-size: 12px; }
+.remove-model { display: flex; justify-content: flex-end; }
+.remove-model .el-button { display: inline-flex; gap: 6px; }
+.drawer-hint { margin: 0; text-align: center; color: var(--muted); font-size: 12px; }
+.chip-enter-active { transition: opacity var(--qq-medium) var(--qq-ease), transform var(--qq-medium) var(--qq-ease); transition-delay: var(--delay); }
+.chip-enter-from { opacity: 0; transform: translateY(4px) scale(.96); }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+
+@media (max-width: 980px) { .workloads { grid-template-columns: 1fr; } }
+@media (max-width: 560px) {
+  .workload-controls, .drawer-form { grid-template-columns: 1fr; }
+  .mode-select { width: 104px; }
+}
+@media (prefers-reduced-motion: reduce) { .workload, .provider { animation: none; } }
 </style>

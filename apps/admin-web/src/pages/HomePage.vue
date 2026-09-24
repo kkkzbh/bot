@@ -123,11 +123,11 @@ onBeforeUnmount(() => window.clearInterval(timer));
           <span class="mono">{{ overview.currentModel.model.split('/').pop() }}</span>
         </span>
       </router-link>
-      <router-link to="/intelligence/context-presets" class="tile" style="--delay:60ms">
+      <router-link to="/persona" class="tile" style="--delay:60ms">
         <span class="tile-icon"><BookOpen :size="18" /></span>
         <span class="tile-label">默认人设</span>
         <strong class="tile-value">{{ presetName }}</strong>
-        <span class="tile-meta">编辑角色提示与上下文</span>
+        <span class="tile-meta">编辑人设与示例对话</span>
       </router-link>
       <router-link :to="{ path: '/qqbot-operations', query: { tab: 'voice' } }" class="tile" style="--delay:120ms">
         <span class="tile-icon"><AudioLines :size="18" /></span>

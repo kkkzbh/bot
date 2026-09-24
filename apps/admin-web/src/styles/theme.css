@@ -58,6 +58,7 @@ html:is([theme="qqbot-day"],[theme="qqbot-night"]) {
 }
 html:is([theme="qqbot-day"],[theme="qqbot-night"]) .el-button { border-radius:8px; font-weight:500; transition:background-color var(--qq-fast),border-color var(--qq-fast),color var(--qq-fast),transform var(--qq-fast) var(--qq-ease),box-shadow var(--qq-fast); }
 html:is([theme="qqbot-day"],[theme="qqbot-night"]) .el-button:not(.is-disabled):active { transform:scale(.97); }
+html:is([theme="qqbot-day"],[theme="qqbot-night"]) .el-button > span { gap:6px; }
 html[theme="qqbot-night"] .el-button--primary:not(.is-plain) { --el-button-text-color:#1f2334; --el-button-hover-text-color:#1f2334; }
 html:is([theme="qqbot-day"],[theme="qqbot-night"]) :focus-visible { outline:2px solid var(--k-color-primary); outline-offset:3px; }
 html:is([theme="qqbot-day"],[theme="qqbot-night"]) .el-drawer { box-shadow:var(--qq-shadow-md); }

@@ -4,72 +4,33 @@ import {
   contextPresetDefaultRequestSchema,
   contextPresetDefaultResponseSchema,
   contextPresetDetailResponseSchema,
-  contextPresetPreviewRequestSchema,
-  contextPresetPreviewResponseSchema,
   contextPresetUpdateRequestSchema,
   emptyResponseSchema,
-  promptFragmentPolicyPutRequestSchema,
-  promptFragmentPolicyResetRequestSchema,
-  promptFragmentPolicyStateSchema,
   presetRevisionRequestSchema,
-  rolePresetCatalogResponseSchema,
   rolePresetCreateRequestSchema,
   rolePresetDetailResponseSchema,
   rolePresetUpdateRequestSchema,
-  type ContextPresetBlock,
   type ContextPresetCatalogResponse,
   type ContextPresetDefinitionV1,
   type ContextPresetDetailResponse,
-  type ContextPresetPreviewResponse,
-  type ResolvedContextBlock,
-  type PromptFragmentPolicyConfig,
-  type PromptFragmentPolicyState,
-  type RolePresetCatalogResponse,
   type RolePresetDefinitionV1,
   type RolePresetDetailResponse,
 } from '@contracts';
 import { api, jsonBody } from '@/api/client';
 
 export type {
-  ContextPresetBlock,
   ContextPresetCatalogResponse,
   ContextPresetDefinitionV1,
   ContextPresetDetailResponse,
-  ContextPresetPreviewResponse,
-  ResolvedContextBlock,
-  PromptFragmentPolicyConfig,
-  PromptFragmentPolicyState,
-  RolePresetCatalogResponse,
   RolePresetDefinitionV1,
   RolePresetDetailResponse,
 };
-
-export type ContextBlockType = ResolvedContextBlock['type'];
-export type StoredContextBlockType = ContextPresetBlock['type'];
-export type RepeatableContextBlockType = Extract<
-  StoredContextBlockType,
-  'knowledge' | 'lore' | 'authorsNote'
->;
-export type BudgetedContextBlock = Extract<
-  ContextPresetBlock,
-  { budgetPriority: number; maxTokens: number | null }
->;
-export type RoleContextBlock = Extract<ContextPresetBlock, { type: 'role' }>;
-export type LoreContextBlock = Extract<ContextPresetBlock, { type: 'lore' }>;
-export type AuthorsNoteContextBlock = Extract<ContextPresetBlock, { type: 'authorsNote' }>;
-export type KnowledgeContextBlock = Extract<ContextPresetBlock, { type: 'knowledge' }>;
+export type RolePresetMessage = RolePresetDefinitionV1['messages'][number];
 
 function expectedRevisionQuery(expectedRevision: string): string {
   const input = presetRevisionRequestSchema.parse({ expectedRevision });
   return `?expectedRevision=${encodeURIComponent(input.expectedRevision)}`;
 }
-
-function promptFragmentRevisionQuery(expectedRevision: number): string {
-  const input = promptFragmentPolicyResetRequestSchema.parse({ expectedRevision });
-  return `?expectedRevision=${encodeURIComponent(String(input.expectedRevision))}`;
-}
-export type ModelOutputContextBlock = Extract<ContextPresetBlock, { type: 'modelOutput' }>;
-export type RolePresetMessage = RolePresetDefinitionV1['messages'][number];
 
 export async function listContextPresets(): Promise<ContextPresetCatalogResponse> {
   return api('/context-presets', contextPresetCatalogResponseSchema);
@@ -125,57 +86,6 @@ export async function setDefaultContextPreset(
     method: 'PUT',
     body: jsonBody(contextPresetDefaultRequestSchema, { id }),
   });
-}
-
-export async function previewContextPreset(
-  contextPreset: ContextPresetDefinitionV1,
-): Promise<ContextPresetPreviewResponse> {
-  return api('/context-presets/preview', contextPresetPreviewResponseSchema, {
-    method: 'POST',
-    body: jsonBody(contextPresetPreviewRequestSchema, { contextPreset }),
-  });
-}
-
-export async function getPromptFragmentPolicy(
-  contextPresetId: string,
-): Promise<PromptFragmentPolicyState> {
-  return api(
-    `/context-presets/${encodeURIComponent(contextPresetId)}/qqbot-fragments`,
-    promptFragmentPolicyStateSchema,
-  );
-}
-
-export async function updatePromptFragmentPolicy(
-  contextPresetId: string,
-  expectedRevision: number,
-  config: PromptFragmentPolicyConfig,
-): Promise<PromptFragmentPolicyState> {
-  return api(
-    `/context-presets/${encodeURIComponent(contextPresetId)}/qqbot-fragments`,
-    promptFragmentPolicyStateSchema,
-    {
-      method: 'PUT',
-      body: jsonBody(promptFragmentPolicyPutRequestSchema, {
-        expectedRevision,
-        config,
-      }),
-    },
-  );
-}
-
-export async function resetPromptFragmentPolicy(
-  contextPresetId: string,
-  expectedRevision: number,
-): Promise<PromptFragmentPolicyState> {
-  return api(
-    `/context-presets/${encodeURIComponent(contextPresetId)}/qqbot-fragments${promptFragmentRevisionQuery(expectedRevision)}`,
-    promptFragmentPolicyStateSchema,
-    { method: 'DELETE' },
-  );
-}
-
-export async function listRolePresets(): Promise<RolePresetCatalogResponse> {
-  return api('/role-presets', rolePresetCatalogResponseSchema);
 }
 
 export async function getRolePreset(id: string): Promise<RolePresetDetailResponse> {
