@@ -980,7 +980,7 @@ export class PresetService {
                 conversations.some(
                     (row) =>
                         row.preset === id ||
-                        row.bindingKey.endsWith(`:preset:${id}`)
+                        row.bindingKey?.endsWith(`:preset:${id}`)
                 ) ||
                 constraints.some(
                     (row) =>
@@ -988,7 +988,7 @@ export class PresetService {
                         row.defaultPreset === id ||
                         row.fixedPreset === id
                 ) ||
-                bindings.some((row) => row.bindingKey.endsWith(`:preset:${id}`))
+                bindings.some((row) => row.bindingKey?.endsWith(`:preset:${id}`))
             if (used) {
                 throw new PresetError(
                     'operation_invalid',

@@ -48,3 +48,39 @@ it('activates waiting consumers after the asynchronous preset catalog is initial
     await vi.waitFor(() => expect(activated).toBe(true));
   } finally { await ctx.stop(); await rm(directory, { recursive: true, force: true }); }
 });
+
+it('deletes an unreferenced context preset when conversations lack a binding key', async () => {
+  const { createRequire } = await import('node:module');
+  const { mkdtemp, mkdir, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join, resolve } = await import('node:path');
+  const require = createRequire(process.cwd() + '/package.json');
+  require('koishi-plugin-chatluna');
+  const { Context } = require('koishi');
+  const { apply } = await import('../src/plugins/presets/index.js');
+  const ctx = new Context();
+  const directory = await mkdtemp(join(tmpdir(), 'preset-delete-'));
+  ctx.plugin(require('@koishijs/plugin-database-memory').default);
+  let presets: any;
+  ctx.plugin({ name: 'preset-consumer', inject: ['qqbotPresets'], apply(scope: any) { presets = scope.qqbotPresets; } });
+  await ctx.start();
+  try {
+    require('koishi-plugin-chatluna/services/chat').ChatLunaService.prototype._defineDatabase.call({ ctx });
+    await ctx.model.prepared();
+    const published = join(directory, 'native');
+    await mkdir(published);
+    ctx.provide('chatluna');
+    ctx.set('chatluna', { preset: { resolvePresetDir: () => published, loadAllPreset: async () => {} }, currentConfig: { defaultPreset: 'sakiko' } });
+    ctx.plugin({ name: 'preset-catalog', inject: ['chatluna', 'database'], apply: async (scope: any) => apply(scope, {
+      bundledContextPresetDir: resolve('data/chathub/context-presets'),
+      bundledRolePresetDir: resolve('data/chathub/role-presets'),
+      runtimeContextPresetDir: join(directory, 'contexts'), runtimeRolePresetDir: join(directory, 'roles'),
+    }) });
+    await vi.waitFor(() => expect(presets).toBeDefined());
+    await ctx.database.create('chatluna_conversation', { id: 'legacy', bindingKey: null, preset: 'sakiko' });
+    const sakiko = presets.getContextPreset('sakiko').value;
+    const created = await presets.createContextPreset({ ...sakiko.definition, id: 'scratch', displayName: 'Scratch', aliases: [] });
+    await presets.deleteContextPreset('scratch', created.revision);
+    expect(presets.listContextPresets().value.some((preset: { id: string }) => preset.id === 'scratch')).toBe(false);
+  } finally { await ctx.stop(); await rm(directory, { recursive: true, force: true }); }
+});
