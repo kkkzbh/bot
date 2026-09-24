@@ -10,3 +10,5 @@ export function useColorMode(): ComputedRef<'light' | 'dark'>;
 export function useContext(): { $router: { pages: Record<string, {
   id: string; name: string; icon: string; order: number; disabled(): boolean | undefined;
 }> } };
+
+export const store: { config?: { plugins: Record<string, unknown> } };

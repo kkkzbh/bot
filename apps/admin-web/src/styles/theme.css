@@ -100,3 +100,5 @@ html:is([theme="qqbot-day"],[theme="qqbot-night"]) .layout-activity { display:no
  html:is([theme="qqbot-day"],[theme="qqbot-night"]) { --color-transition:none; }
  .qqbot-section-enter-active,.nav-entry,.qqbot-tabs button { transition:none; }
 }
+
+.nav-group summary { cursor:pointer; margin:0 12px 8px; font-size:12px; color:var(--k-text-light); padding:8px 0; }

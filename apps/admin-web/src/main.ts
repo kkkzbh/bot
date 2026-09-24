@@ -8,6 +8,7 @@ import './styles/index.css';
 import './styles/theme.css';
 import { icons, useConfig, useColorMode } from '@koishijs/client';
 import { navigation } from './navigation';
+import FeaturePlugins from './pages/FeaturePluginsPage.vue';
 import Overview from './pages/OverviewPage.vue';
 import Logs from './pages/LogsPage.vue';
 import Models from './pages/ModelsPage.vue';
@@ -32,7 +33,7 @@ export default (ctx: ConsoleExtensionContext) => {
     preferences.value.theme = { mode: 'light', light: 'qqbot-day', dark: 'qqbot-night' };
   }
   const components: Record<string, Component> = {
-    'runtime-settings': RuntimeSettings, operations: Overview, logs: Logs, models: Models,
+    'feature-plugins': FeaturePlugins, 'runtime-settings': RuntimeSettings, operations: Overview, logs: Logs, models: Models,
     presets: Presets, summaries: Summaries, 'natural-trigger': NaturalTrigger, tts: Tts,
   };
   for (const [index, entry] of navigation.entries()) {
