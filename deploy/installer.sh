@@ -464,6 +464,18 @@ ensure_server_env_key() {
   printf '%s=%s\n' "${key}" "${value}" >> "${ENV_SERVER}"
 }
 
+# Set the final owner and mode before the rename so a running service never sees an unreadable file.
+protect_env_file() {
+  local file="$1"
+  local tmp="$2"
+  if [[ "${file}" == "${ENV_SERVER}" || "${file}" == "${ENV_RUNTIME}" ]]; then
+    chown root:qqbot "${tmp}"
+    chmod 640 "${tmp}"
+  else
+    chmod 600 "${tmp}"
+  fi
+}
+
 remove_env_key() {
   local file="$1"
   local key="$2"
@@ -473,12 +485,8 @@ remove_env_key() {
   local tmp
   tmp="$(mktemp "${file}.tmp.XXXXXX")"
   awk -v prefix="${key}=" 'index($0, prefix) != 1' "${file}" > "${tmp}"
-  chmod 600 "${tmp}"
+  protect_env_file "${file}" "${tmp}"
   mv "${tmp}" "${file}"
-  if [[ "${file}" == "${ENV_SERVER}" || "${file}" == "${ENV_RUNTIME}" ]]; then
-    chown root:qqbot "${file}"
-    chmod 640 "${file}"
-  fi
 }
 
 set_env_key() {
@@ -491,12 +499,8 @@ set_env_key() {
     awk -v prefix="${key}=" 'index($0, prefix) != 1' "${file}" > "${tmp}"
   fi
   printf '%s=%s\n' "${key}" "${value}" >> "${tmp}"
-  chmod 600 "${tmp}"
+  protect_env_file "${file}" "${tmp}"
   mv "${tmp}" "${file}"
-  if [[ "${file}" == "${ENV_SERVER}" || "${file}" == "${ENV_RUNTIME}" ]]; then
-    chown root:qqbot "${file}"
-    chmod 640 "${file}"
-  fi
 }
 
 adopt_loaded_deployment_transaction() {
@@ -780,10 +784,8 @@ write_runtime_env() {
   printf '%s\n' "CHATLUNA_SEARCH_SERVICE_ARTIFACT_DIR=${DATA_DIR}/chatluna/web-artifacts" >> "${tmp}"
   printf '%s\n' "CHATLUNA_STICKER_DIR=${DATA_DIR}/chathub/stickers" >> "${tmp}"
   printf '%s\n' "PUPPETEER_EXECUTABLE_PATH=/usr/lib64/chromium-browser/headless_shell" >> "${tmp}"
-  chmod 600 "${tmp}"
+  protect_env_file "${ENV_RUNTIME}" "${tmp}"
   mv "${tmp}" "${ENV_RUNTIME}"
-  chown root:qqbot "${ENV_RUNTIME}"
-  chmod 640 "${ENV_RUNTIME}"
 }
 write_runtime_env
 

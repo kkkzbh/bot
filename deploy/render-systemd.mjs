@@ -196,7 +196,7 @@ PartOf=qqbot.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate run --token-file ${hbuJwToken} --url ${cloudflaredOrigin}
+ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate --protocol http2 run --token-file ${hbuJwToken} --url ${cloudflaredOrigin}
 Restart=always
 RestartSec=5
 
@@ -213,7 +213,7 @@ PartOf=qqbot.target
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate run --token-file ${genshinToken} --url ${cloudflaredOrigin}
+ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate --protocol http2 run --token-file ${genshinToken} --url ${cloudflaredOrigin}
 Restart=always
 RestartSec=5
 
