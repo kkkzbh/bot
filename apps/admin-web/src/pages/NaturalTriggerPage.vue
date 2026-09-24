@@ -14,7 +14,7 @@ import {
   type NaturalTriggerAdminResponse,
 } from '@contracts';
 import { ApiError, api, jsonBody } from '@/api/client';
-import PendingChangesBar from '@/components/PendingChangesBar.vue';
+import { Check, Circle } from '@lucide/vue';
 import { useRuntimeStore } from '@/stores/runtime';
 
 type NaturalTriggerConfig = NaturalTriggerAdminResponse['config'];
@@ -24,6 +24,8 @@ const runtime = useRuntimeStore();
 const saved = ref<NaturalTriggerAdminResponse | null>(null);
 const draft = ref<NaturalTriggerConfig | null>(null);
 const loading = ref(false);
+const activeSection = ref('basic');
+const sections = [{ id: 'basic', name: '基础设置' }, { id: 'recognition', name: '识别方式' }, { id: 'protection', name: '节流保护' }];
 const saving = ref(false);
 
 
@@ -110,7 +112,7 @@ async function discardChanges(): Promise<void> {
   if (!hasUnsavedChanges.value) return;
   try {
     await ElMessageBox.confirm(
-      '当前自然触发与运行体验配置尚未保存。',
+      '当前自然触发配置尚未保存。',
       '放弃变更？',
       {
         type: 'warning',
@@ -143,12 +145,12 @@ async function save(): Promise<void> {
       });
       hydrate(result);
     }
-    ElMessage.success('自然触发配置已保存，可从右上角重启使其生效。');
+    ElMessage.success('自然触发配置已保存，请应用配置。');
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
       try {
         await ElMessageBox.confirm(
-          '服务端 revision 已更新，重新加载会放弃当前草稿。',
+          '服务端配置已更新，重新加载会放弃当前草稿。',
           '配置冲突',
           {
             type: 'warning',
@@ -178,7 +180,7 @@ onBeforeRouteLeave(async () => {
   if (!hasUnsavedChanges.value) return true;
   try {
     await ElMessageBox.confirm(
-      '当前自然触发与运行体验配置尚未保存，离开页面会丢失修改。',
+      '当前自然触发配置尚未保存，离开页面会丢失修改。',
       '离开自然触发？',
       {
         type: 'warning',
@@ -230,282 +232,44 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <el-skeleton v-if="loading && !draft" :rows="10" animated />
-
+  <el-skeleton v-if="loading && !draft" :rows="8" animated />
   <template v-else-if="draft && saved">
-    <section class="form-section">
-      <h2 class="section-title">启用范围</h2>
-      <el-form label-position="top" class="settings-grid">
-        <el-form-item label="自然触发">
-          <el-switch v-model="draft.enabled" />
-        </el-form-item>
-        <el-form-item label="允许群">
-          <el-select
-            v-model="draft.allowedGroupIds"
-            multiple
-            filterable
-            allow-create
-            default-first-option
-            :disabled="!draft.enabled"
-            placeholder="选择或输入群 ID"
-          >
-            <el-option
-              v-for="option in selectedGroupOptions"
-              :key="option.groupId"
-              :value="option.groupId"
-              :label="groupOptionLabel(option)"
-            />
-          </el-select>
-        </el-form-item>
-      </el-form>
-    </section>
-
-    <section class="form-section">
-      <h2 class="section-title">识别机制</h2>
-      <div class="mechanism-grid">
-        <article class="mechanism-item">
-          <div class="mechanism-head">
-            <strong>引用</strong>
-            <el-switch v-model="draft.mechanisms.quote.enabled" :disabled="!draft.enabled" />
-          </div>
-        </article>
-
-        <article class="mechanism-item mechanism-wide">
-          <div class="mechanism-head">
-            <strong>别名</strong>
-            <el-switch v-model="draft.mechanisms.alias.enabled" :disabled="!draft.enabled" />
-          </div>
-          <el-select
-            v-model="draft.mechanisms.alias.aliases"
-            multiple
-            filterable
-            allow-create
-            default-first-option
-            :disabled="!draft.enabled || !draft.mechanisms.alias.enabled"
-            placeholder="输入别名后回车"
-          />
-        </article>
-
-        <article class="mechanism-item">
-          <div class="mechanism-head">
-            <strong>语言规则</strong>
-            <el-switch v-model="draft.mechanisms.heuristic.enabled" :disabled="!draft.enabled" />
-          </div>
-        </article>
-
-        <article class="mechanism-item">
-          <div class="mechanism-head">
-            <strong>会话焦点</strong>
-            <el-switch v-model="draft.mechanisms.focus.enabled" :disabled="!draft.enabled" />
-          </div>
-          <el-form label-position="top">
-            <el-form-item label="窗口（秒）">
-              <el-input-number
-                :model-value="millisecondsToSeconds(draft.mechanisms.focus.windowMs)"
-                :min="0"
-                :max="86400"
-                :controls="false"
-                :disabled="!draft.enabled || !draft.mechanisms.focus.enabled"
-                @update:model-value="draft.mechanisms.focus.windowMs = secondsToMilliseconds($event)"
-              />
-            </el-form-item>
-          </el-form>
-        </article>
-
-        <article class="mechanism-item">
-          <div class="mechanism-head">
-            <strong>模型判断</strong>
-            <el-tag :type="decisionStatus.type">{{ decisionStatus.label }}</el-tag>
-          </div>
-          <el-form label-position="top">
-            <el-form-item label="最低置信度（%）">
-              <el-input-number
-                :model-value="toPercent(draft.modelDecision.minConfidence)"
-                :min="0"
-                :max="100"
-                :precision="0"
-                :controls="false"
-                :disabled="!draft.enabled || saved.decisionBinding.mode === 'disabled'"
-                @update:model-value="draft.modelDecision.minConfidence = fromPercent($event)"
-              />
-            </el-form-item>
-          </el-form>
-          <el-button
-            text
-            type="primary"
-            @click="router.push('/intelligence/models?workload=naturalTrigger.decision')"
-          >
-            {{ saved.decisionBinding.displayName || '配置判断模型' }}
-          </el-button>
-        </article>
-
-        <article class="mechanism-item">
-          <div class="mechanism-head">
-            <strong>随机触发</strong>
-            <el-switch v-model="draft.mechanisms.random.enabled" :disabled="!draft.enabled" />
-          </div>
-          <el-form label-position="top">
-            <el-form-item label="概率（%）">
-              <el-input-number
-                :model-value="toPercent(draft.mechanisms.random.probability)"
-                :min="0"
-                :max="100"
-                :precision="1"
-                :controls="false"
-                :disabled="!draft.enabled || !draft.mechanisms.random.enabled"
-                @update:model-value="draft.mechanisms.random.probability = fromPercent($event)"
-              />
-            </el-form-item>
-          </el-form>
-        </article>
+    <div class="trigger-toolbar">
+      <div class="qqbot-tabs" role="tablist" aria-label="自然触发设置">
+        <button v-for="section in sections" :id="`trigger-tab-${section.id}`" :key="section.id" role="tab" :aria-selected="activeSection === section.id" :aria-controls="`trigger-panel-${section.id}`" @click="activeSection = section.id">{{ section.name }}</button>
       </div>
-    </section>
-
-    <section class="form-section">
-      <h2 class="section-title">输入通道</h2>
-      <el-form label-position="top" class="settings-grid">
-        <el-form-item label="未点名群语音准入">
-          <el-switch
-            v-model="draft.voiceAdmission.enabled"
-            :disabled="!draft.enabled"
-          />
-        </el-form-item>
-        <el-form-item label="语音输入服务">
-          <el-tag :type="saved.voiceInputEnabled ? 'success' : 'info'">
-            {{ saved.voiceInputEnabled ? '已开启' : '已关闭' }}
-          </el-tag>
-        </el-form-item>
-      </el-form>
-    </section>
-
-
-
-    <section class="form-section">
-      <h2 class="section-title">节流与保护</h2>
-      <el-form label-position="top" class="settings-grid">
-        <el-form-item label="最小回复间隔（秒）">
-          <el-input-number
-            :model-value="millisecondsToSeconds(draft.pacing.minReplyIntervalMs)"
-            :min="0"
-            :max="3600"
-            :controls="false"
-            :disabled="!draft.enabled"
-            @update:model-value="draft.pacing.minReplyIntervalMs = secondsToMilliseconds($event)"
-          />
-        </el-form-item>
-        <el-form-item label="防刷屏">
-          <el-switch v-model="draft.antiSpam.enabled" :disabled="!draft.enabled" />
-        </el-form-item>
-        <el-form-item label="统计窗口（秒）">
-          <el-input-number
-            :model-value="millisecondsToSeconds(draft.antiSpam.windowMs)"
-            :min="0.001"
-            :max="3600"
-            :controls="false"
-            :disabled="!draft.enabled || !draft.antiSpam.enabled"
-            @update:model-value="draft.antiSpam.windowMs = secondsToMilliseconds($event)"
-          />
-        </el-form-item>
-        <el-form-item label="消息阈值">
-          <el-input-number
-            v-model="draft.antiSpam.threshold"
-            :min="1"
-            :max="10000"
-            :precision="0"
-            :controls="false"
-            :disabled="!draft.enabled || !draft.antiSpam.enabled"
-          />
-        </el-form-item>
-        <el-form-item label="忽略时长（分钟）">
-          <el-input-number
-            :model-value="millisecondsToMinutes(draft.antiSpam.muteMs)"
-            :min="0"
-            :max="1440"
-            :controls="false"
-            :disabled="!draft.enabled || !draft.antiSpam.enabled"
-            @update:model-value="draft.antiSpam.muteMs = minutesToMilliseconds($event)"
-          />
-        </el-form-item>
-      </el-form>
-    </section>
-
-    <PendingChangesBar
-      v-if="hasUnsavedChanges"
-      :saving="saving"
-      :disabled="runtime.restartInProgress"
-      save-label="保存自然触发"
-      @discard="discardChanges"
-      @save="save"
-    />
+      <el-button type="primary" :disabled="!hasUnsavedChanges || runtime.restartInProgress" :loading="saving" @click="save">保存更改</el-button>
+    </div>
+    <Transition name="qqbot-section" mode="out-in">
+      <section :id="`trigger-panel-${activeSection}`" :key="activeSection" class="qqbot-form-sheet" role="tabpanel" :aria-labelledby="`trigger-tab-${activeSection}`">
+        <template v-if="activeSection === 'basic'">
+          <div class="qqbot-form-row"><div><h2>参与群聊</h2><p>允许小祥根据规则参与指定群聊。</p></div><div class="qqbot-field-control"><el-switch v-model="draft.enabled" aria-label="参与群聊" /></div></div>
+          <div class="qqbot-form-row"><div><h2>生效群聊</h2><p>选择或输入允许参与的群。</p></div><div class="qqbot-field-control"><el-select v-model="draft.allowedGroupIds" multiple filterable allow-create default-first-option :disabled="!draft.enabled" aria-label="生效群聊" placeholder="选择或输入群号"><el-option v-for="option in selectedGroupOptions" :key="option.groupId" :value="option.groupId" :label="groupOptionLabel(option)" /></el-select></div></div>
+          <div class="qqbot-form-row"><div><h2>引用消息</h2><p>识别对小祥消息的引用。</p></div><div class="qqbot-field-control"><el-switch v-model="draft.mechanisms.quote.enabled" :disabled="!draft.enabled" aria-label="引用消息" /></div></div>
+          <div class="qqbot-form-row"><div><h2>昵称与别名</h2><p>识别对小祥的称呼。</p></div><div class="qqbot-field-control"><el-switch v-model="draft.mechanisms.alias.enabled" :disabled="!draft.enabled" aria-label="启用昵称与别名" /><el-select v-model="draft.mechanisms.alias.aliases" multiple filterable allow-create default-first-option :disabled="!draft.enabled || !draft.mechanisms.alias.enabled" aria-label="昵称与别名" placeholder="输入昵称后回车" /></div></div>
+          <div class="qqbot-form-row"><div><h2>群聊语音</h2><p>允许未点名的群语音进入识别流程。</p></div><div class="qqbot-field-control"><el-tag :type="saved.voiceInputEnabled ? 'success' : 'info'">{{ saved.voiceInputEnabled ? '语音输入已开启' : '语音输入已关闭' }}</el-tag><el-switch v-model="draft.voiceAdmission.enabled" :disabled="!draft.enabled" aria-label="群聊语音" /></div></div>
+        </template>
+        <template v-else-if="activeSection === 'recognition'">
+          <div class="qqbot-form-row"><div><h2>语言规则</h2><p>根据消息内容识别适合参与的对话。</p></div><div class="qqbot-field-control"><el-switch v-model="draft.mechanisms.heuristic.enabled" :disabled="!draft.enabled" aria-label="语言规则" /></div></div>
+          <div class="qqbot-form-row"><div><h2>会话焦点</h2><p>在最近互动的时间窗口内保持对话关注。</p></div><div class="qqbot-field-control"><el-input-number :model-value="millisecondsToSeconds(draft.mechanisms.focus.windowMs)" :min="0" :max="86400" :disabled="!draft.enabled || !draft.mechanisms.focus.enabled" aria-label="会话焦点窗口秒数" @update:model-value="draft.mechanisms.focus.windowMs = secondsToMilliseconds($event)" /><span>秒</span><el-switch v-model="draft.mechanisms.focus.enabled" :disabled="!draft.enabled" aria-label="会话焦点" /></div></div>
+          <div class="qqbot-form-row"><div><h2>模型判断</h2><p>设置参与判断的最低置信度。</p><el-button link type="primary" @click="router.push('/intelligence/models?workload=naturalTrigger.decision')">{{ saved.decisionBinding.displayName || '配置判断模型' }}</el-button></div><div class="qqbot-field-control"><el-tag :type="decisionStatus.type">{{ decisionStatus.label }}</el-tag><el-input-number :model-value="toPercent(draft.modelDecision.minConfidence)" :min="0" :max="100" :precision="0" :disabled="!draft.enabled || saved.decisionBinding.mode === 'disabled'" aria-label="最低置信度百分比" @update:model-value="draft.modelDecision.minConfidence = fromPercent($event)" /><span>%</span></div></div>
+          <div class="qqbot-form-row"><div><h2>随机参与</h2><p>在未被直接提及时，按概率参与群聊。</p></div><div class="qqbot-field-control"><el-input-number :model-value="toPercent(draft.mechanisms.random.probability)" :min="0" :max="100" :precision="1" :disabled="!draft.enabled || !draft.mechanisms.random.enabled" aria-label="随机参与概率百分比" @update:model-value="draft.mechanisms.random.probability = fromPercent($event)" /><span>%</span><el-switch v-model="draft.mechanisms.random.enabled" :disabled="!draft.enabled" aria-label="随机参与" /></div></div>
+        </template>
+        <template v-else>
+          <div class="qqbot-form-row"><div><h2>回复间隔</h2><p>两次回复之间的最短间隔。</p></div><div class="qqbot-field-control"><el-input-number :model-value="millisecondsToSeconds(draft.pacing.minReplyIntervalMs)" :min="0" :max="3600" :disabled="!draft.enabled" aria-label="回复间隔秒数" @update:model-value="draft.pacing.minReplyIntervalMs = secondsToMilliseconds($event)" /><span>秒</span></div></div>
+          <div class="qqbot-form-row"><div><h2>防刷屏</h2><p>消息过于密集时暂时停止参与。</p></div><div class="qqbot-field-control"><el-switch v-model="draft.antiSpam.enabled" :disabled="!draft.enabled" aria-label="防刷屏" /></div></div>
+          <div class="qqbot-form-row"><div><h2>统计窗口</h2></div><div class="qqbot-field-control"><el-input-number :model-value="millisecondsToSeconds(draft.antiSpam.windowMs)" :min="0.001" :max="3600" :disabled="!draft.enabled || !draft.antiSpam.enabled" aria-label="统计窗口秒数" @update:model-value="draft.antiSpam.windowMs = secondsToMilliseconds($event)" /><span>秒</span></div></div>
+          <div class="qqbot-form-row"><div><h2>消息阈值</h2></div><div class="qqbot-field-control"><el-input-number v-model="draft.antiSpam.threshold" :min="1" :max="10000" :precision="0" :disabled="!draft.enabled || !draft.antiSpam.enabled" aria-label="消息阈值" /><span>条</span></div></div>
+          <div class="qqbot-form-row"><div><h2>忽略时长</h2></div><div class="qqbot-field-control"><el-input-number :model-value="millisecondsToMinutes(draft.antiSpam.muteMs)" :min="0" :max="1440" :disabled="!draft.enabled || !draft.antiSpam.enabled" aria-label="忽略时长分钟数" @update:model-value="draft.antiSpam.muteMs = minutesToMilliseconds($event)" /><span>分钟</span></div></div>
+        </template>
+      </section>
+    </Transition>
+    <footer class="qqbot-form-footer"><span class="qqbot-form-status" role="status"><Circle v-if="hasUnsavedChanges" :size="15" /><Check v-else :size="17" />{{ hasUnsavedChanges ? '有未保存的更改' : '所有更改已保存' }}</span><el-button v-if="hasUnsavedChanges" :disabled="saving" @click="discardChanges">放弃修改</el-button></footer>
   </template>
 </template>
-
 <style scoped>
-.settings-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 24px;
-}
-
-.settings-grid :deep(.el-select),
-.settings-grid :deep(.el-input-number),
-.mechanism-item :deep(.el-select),
-.mechanism-item :deep(.el-input-number) {
-  width: 100%;
-}
-
-.mechanism-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.mechanism-item {
-  display: flex;
-  min-height: 104px;
-  flex-direction: column;
-  gap: 14px;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--surface);
-}
-
-.mechanism-wide {
-  grid-column: span 2;
-}
-
-.mechanism-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.mechanism-item :deep(.el-form-item) {
-  margin-bottom: 0;
-}
-
-.mechanism-item > .el-button {
-  align-self: flex-start;
-  margin-top: auto;
-  padding-left: 0;
-}
-
-@media (max-width: 900px) {
-  .mechanism-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 680px) {
-  .settings-grid,
-  .mechanism-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .mechanism-wide {
-    grid-column: auto;
-  }
-}
+.trigger-toolbar { display:flex; gap:24px; align-items:flex-start; }
+.trigger-toolbar .qqbot-tabs { flex:1; min-width:0; }
+.trigger-toolbar > .el-button { margin-top:2px; }
+@media(max-width:600px) { .trigger-toolbar { flex-wrap:wrap-reverse; gap:8px; } .trigger-toolbar .qqbot-tabs { flex-basis:100%; } .trigger-toolbar > .el-button { margin-left:auto; } }
 </style>

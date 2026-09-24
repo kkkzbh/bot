@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { onMounted, type Component } from 'vue';
 import { ElMessage } from 'element-plus';
+import { Moon, Sun, Sparkles } from '@lucide/vue';
+import { useConfig, useColorMode } from '@koishijs/client';
+import { navigation, navigationGroups } from './navigation';
 import type { BotServiceStatus, BotServiceUnit } from '@contracts';
 import { useRuntimeStore, type ApplyState } from '@/stores/runtime';
 import { refreshRuntimeOverview } from '@/stores/runtime-refresh';
 import { rawApi, rawJsonBody } from '@/api/client';
-defineProps<{ content: Component; title: string; pageProps?: Record<string, unknown> }>();
+defineProps<{ content: Component; title: string; description: string; group: string; pageProps?: Record<string, unknown> }>();
 const runtime = useRuntimeStore();
 type ApplyRestartTarget = { unit: BotServiceUnit; previousInvocationId: string | null };
 type ApplyRestartResponse = { targets: ApplyRestartTarget[]; apply: ApplyState };
@@ -13,7 +16,9 @@ const restartUnitLabels: Partial<Record<BotServiceUnit, string>> = {
   'qqbot-koishi.service': 'Koishi',
   'qqbot-voice-tts.service': '语音服务',
 };
-let runtimeTimer: number | undefined;
+const preferences = useConfig(true);
+const colorMode = useColorMode();
+function toggleTheme() { preferences.value.theme.mode = colorMode.value === 'light' ? 'dark' : 'light'; }
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -78,10 +83,26 @@ async function applyPendingRestart(): Promise<void> {
 onMounted(() => void refreshRuntimeOverview());
 </script>
 <template>
-  <k-layout>
-    <template #header>{{ title }}</template>
+  <k-layout left="qqbot-aside" container="qqbot-layout">
+    <template #left>
+      <div class="qqbot-navigation">
+        <router-link to="/qqbot-operations" class="qqbot-brand"><Sparkles :size="22" /><span>小祥<small>管理控制台</small></span></router-link>
+        <nav aria-label="管理功能">
+          <section v-for="category in navigationGroups" :key="category" class="nav-group">
+            <h2>{{ category }}</h2>
+            <router-link v-for="item in navigation.filter(item => item.group === category)" :key="item.id" :to="item.path" class="nav-entry">
+              <component :is="item.icon" :size="19" :stroke-width="1.75" /><span>{{ item.title }}</span>
+            </router-link>
+          </section>
+        </nav>
+        <div class="qqbot-nav-footer"><span class="brand-star">✦</span><span>小祥的工作空间</span></div>
+      </div>
+    </template>
+    <template #header><span class="qqbot-breadcrumb">{{ group }}<span>/</span><strong>{{ title }}</strong></span></template>
+    <template #menu><button class="qqbot-theme-toggle" :aria-label="colorMode === 'light' ? '切换深色主题' : '切换浅色主题'" :title="colorMode === 'light' ? '切换深色主题' : '切换浅色主题'" @click="toggleTheme"><Moon v-if="colorMode === 'light'" :size="20" /><Sun v-else :size="20" /></button></template>
     <div class="qqbot-console-page">
-      <div v-if="runtime.restartRequired" class="apply-settings">
+      <header class="qqbot-page-heading"><h1>{{ title }}</h1><p>{{ description }}</p></header>
+      <div v-if="runtime.restartRequired" class="apply-settings" role="status">
         <span>已保存的配置等待重启生效</span>
         <el-button :loading="runtime.restartInProgress" @click="applyPendingRestart">应用配置</el-button>
       </div>
@@ -90,6 +111,5 @@ onMounted(() => void refreshRuntimeOverview());
   </k-layout>
 </template>
 <style scoped>
-.qqbot-console-page { padding: 20px; min-height: 100%; box-sizing: border-box; color: var(--ink); }
-.apply-settings { display:flex; align-items:center; gap:16px; margin-bottom:16px; }
+.apply-settings { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:20px; padding:12px 16px; border-radius:10px; background:var(--accent-soft); color:var(--ink); }
 </style>

@@ -1,0 +1,95 @@
+/* Themes are selected through Koishi's public theme registry. */
+html[theme="qqbot-day"] {
+  color-scheme: light;
+  --bg0:#ffffff; --bg1:#f5f7fd; --bg2:#edf2fc; --bg3:#e8edfa;
+  --fg0:#242d47; --fg1:#303b57; --fg2:#53617d; --fg3:#697792;
+  --k-card-bg:#fff; --k-card-border:#e0e7f4; --k-card-shadow:0 6px 24px #425c8b08;
+  --k-main-bg:#f9fbff; --k-side-bg:#f2f6ff; --k-page-bg:#fff; --k-menu-bg:#fff;
+  --k-activity-bg:#ebf2ff; --k-hover-bg:#eaf0fe;
+  --k-color-primary:#5c61c6; --k-color-primary-shade:#4c50ae; --k-color-primary-tint:#797ddb; --k-color-primary-fade:#edeffc;
+  --k-color-border:#cad5eb; --k-color-divider:#e0e7f4; --k-color-disabled:#8590a5;
+  --k-text-dark:#303b57; --k-text-normal:#53617d; --k-text-light:#697792; --k-text-active:#5157b8;
+  --el-color-primary-rgb:92,97,198; --el-color-primary-light-3:#898cda; --el-color-primary-light-5:#acafe8; --el-color-primary-light-7:#d0d2f1;
+  --el-color-primary-light-8:#e1e3f8; --el-color-primary-light-9:#edeffc; --el-color-primary-dark-2:#4c50ae;
+  --el-text-color-secondary:#697792; --el-text-color-placeholder:#74819a; --el-disabled-text-color:#74819a;
+  --el-fill-color-dark:#e0e7f4; --el-fill-color-darker:#d4ddec; --el-fill-color-extra-light:#f7f9ff;
+  --el-mask-color:#ffffffcc; --loading-mask-bg:#f9fbffcc;
+}
+html[theme="qqbot-night"] {
+  color-scheme: dark;
+  --bg0:#242838; --bg1:#262b40; --bg2:#2c3248; --bg3:#393e58;
+  --fg0:#f4f5ff; --fg1:#e9edf9; --fg2:#c0c8df; --fg3:#a5b0cd;
+  --k-card-bg:#292e43; --k-card-border:#414a64; --k-card-shadow:none;
+  --k-main-bg:#222738; --k-side-bg:#272e44; --k-page-bg:#292e43; --k-menu-bg:#292e43;
+  --k-activity-bg:#242b41; --k-hover-bg:#363d56;
+  --k-color-primary:#b8b5ff; --k-color-primary-shade:#d0cdff; --k-color-primary-tint:#a6a2f1; --k-color-primary-fade:#3c3d61;
+  --k-color-border:#5a6582; --k-color-divider:#414a64; --k-color-disabled:#77839f;
+  --k-text-dark:#e9edf9; --k-text-normal:#c0c8df; --k-text-light:#a5b0cd; --k-text-active:#c8c5ff;
+  --el-color-primary-rgb:184,181,255; --el-color-primary-light-3:#9996d8; --el-color-primary-light-5:#72739e; --el-color-primary-light-7:#54577b;
+  --el-color-primary-light-8:#474b6b; --el-color-primary-light-9:#3c3d61; --el-color-primary-dark-2:#d0cdff;
+  --el-text-color-secondary:#a5b0cd; --el-text-color-placeholder:#a5b0cd; --el-disabled-text-color:#909ab4;
+  --el-fill-color-dark:#3b435e; --el-fill-color-darker:#46506d; --el-fill-color-extra-light:#2e354b;
+  --el-mask-color:#222738cc; --loading-mask-bg:#222738cc;
+}
+html:is([theme="qqbot-day"],[theme="qqbot-night"]) {
+  --font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --el-border-radius-base:8px; --el-border-radius-small:6px;
+  --el-text-color-regular:var(--k-text-normal); --el-text-color-primary:var(--k-text-dark);
+  --el-bg-color:var(--k-card-bg); --el-bg-color-overlay:var(--k-card-bg); --el-bg-color-page:var(--k-main-bg);
+  --el-fill-color:var(--k-side-bg); --el-fill-color-light:var(--k-hover-bg); --el-fill-color-blank:var(--k-card-bg);
+  --el-disabled-bg-color:var(--k-side-bg); --el-border-color:var(--k-color-border); --el-border-color-light:var(--k-color-divider);
+  --el-color-info:var(--k-text-light); --el-color-info-light-9:var(--k-side-bg); --el-color-info-light-8:var(--k-color-divider);
+  --el-color-info-dark-2:var(--k-text-normal); --color-transition:color .16s,background-color .16s,border-color .16s;
+}
+html:is([theme="qqbot-day"],[theme="qqbot-night"]) .layout-activity .k-icon { width:24px; height:24px; }
+html:is([theme="qqbot-day"],[theme="qqbot-night"]) .el-button { border-radius:8px; font-weight:500; }
+html[theme="qqbot-night"] .el-button--primary { --el-button-text-color:#242838; --el-button-hover-text-color:#242838; }
+html:is([theme="qqbot-day"],[theme="qqbot-night"]) :focus-visible { outline:2px solid var(--k-color-primary); outline-offset:3px; }
+.qqbot-layout { --aside-width:200px; }
+.qqbot-navigation { display:flex; flex-direction:column; min-height:100%; padding:24px 14px 18px; box-sizing:border-box; color:var(--k-text-dark); }
+.qqbot-brand { display:flex; align-items:flex-start; gap:10px; margin:0 8px 30px; text-decoration:none; color:var(--k-text-dark); font-size:27px; font-weight:750; letter-spacing:1px; }
+.qqbot-brand > svg { color:var(--k-color-primary); margin-top:7px; flex:none; }
+.qqbot-brand small { display:block; margin-top:7px; font-size:12px; letter-spacing:2px; color:var(--k-text-light); font-weight:400; }
+.nav-group { margin:0 0 20px; }
+.nav-group h2 { margin:0 12px 8px; font-size:11px; letter-spacing:1px; color:var(--k-text-light); font-weight:600; }
+.nav-entry { display:flex; align-items:center; gap:11px; min-height:42px; padding:0 13px; margin:3px 0; color:var(--k-text-normal); text-decoration:none; border-radius:10px; font-size:14px; transition:background .16s,color .16s; }
+.nav-entry:hover { color:var(--k-color-primary); background:var(--k-hover-bg); }
+.nav-entry.router-link-active { color:var(--k-color-primary); background:var(--k-color-primary-fade); font-weight:600; }
+.qqbot-nav-footer { margin-top:auto; padding:14px 12px 0; display:flex; align-items:center; gap:10px; color:var(--k-text-light); font-size:11px; border-top:1px solid var(--k-color-divider); }
+.brand-star { color:var(--k-color-primary); font-size:20px; }
+.qqbot-breadcrumb { display:flex; align-items:center; gap:14px; color:var(--k-text-light); font-size:13px; }
+.qqbot-breadcrumb strong { color:var(--k-text-dark); font-weight:500; }
+.qqbot-theme-toggle { display:grid; place-content:center; width:42px; height:42px; border:0; background:transparent; border-radius:10px; color:var(--k-text-normal); cursor:pointer; margin-right:12px; }
+.qqbot-theme-toggle:hover { background:var(--k-hover-bg); color:var(--k-color-primary); }
+.qqbot-console-page { padding:28px 32px 36px; min-height:100%; box-sizing:border-box; }
+.qqbot-page-heading { margin-bottom:28px; }
+.qqbot-page-heading h1 { margin:0 0 10px; font-size:28px; letter-spacing:1px; font-weight:700; color:var(--ink); }
+.qqbot-page-heading p { margin:0; font-size:14px; line-height:1.7; color:var(--muted); }
+.qqbot-tabs { display:flex; gap:24px; border-bottom:1px solid var(--line); margin-bottom:20px; overflow-x:auto; }
+.qqbot-tabs button { flex:none; border:0; border-bottom:3px solid transparent; padding:10px 3px 13px; background:transparent; color:var(--muted); font:inherit; font-size:14px; cursor:pointer; transition:color .16s,border-color .16s; }
+.qqbot-tabs button[aria-selected="true"] { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
+.qqbot-form-sheet { border:1px solid var(--line); background:var(--surface); border-radius:12px; padding:0 24px; }
+.qqbot-form-row { display:grid; grid-template-columns:minmax(180px,1fr) minmax(200px, min(48%,420px)); align-items:center; gap:24px; padding:22px 0; border-bottom:1px solid var(--line); min-height:40px; }
+.qqbot-form-row:last-child { border-bottom:0; }
+.qqbot-form-row h2 { margin:0; font-size:14px; font-weight:600; }
+.qqbot-form-row p { margin:7px 0 0; color:var(--muted); font-size:12px; line-height:1.7; }
+.qqbot-field-control { display:flex; align-items:center; justify-content:flex-end; gap:12px; min-width:0; flex-wrap:wrap; }
+.qqbot-field-control .el-select { width:100%; }
+.qqbot-field-control .el-input-number { width:130px; }
+.qqbot-form-footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:20px 0; color:var(--muted); font-size:12px; }
+.qqbot-form-actions { display:flex; gap:10px; }
+.qqbot-form-status { display:flex; gap:8px; align-items:center; }
+.qqbot-form-status svg { color:var(--accent); }
+.qqbot-section-enter-active { transition:opacity .16s,transform .16s; }
+.qqbot-section-enter-from { opacity:0; transform:translateY(4px); }
+@media(max-width:1100px) { .qqbot-console-page { padding:24px; } .qqbot-layout { --aside-width:180px; } }
+@media(max-width:768px) {
+ .qqbot-console-page { padding:20px 16px; } .qqbot-page-heading h1 { font-size:24px; }
+ .qqbot-form-sheet { padding:0 16px; } .qqbot-form-row { grid-template-columns:1fr; gap:14px; padding:18px 0; }
+ .qqbot-field-control { justify-content:flex-start; } .qqbot-tabs { gap:18px; }
+ .qqbot-breadcrumb { gap:8px; font-size:12px; } .qqbot-theme-toggle { margin-right:0; }
+}
+@media(prefers-reduced-motion:reduce) {
+ html:is([theme="qqbot-day"],[theme="qqbot-night"]) { --color-transition:none; }
+ .qqbot-section-enter-active,.nav-entry,.qqbot-tabs button { transition:none; }
+}

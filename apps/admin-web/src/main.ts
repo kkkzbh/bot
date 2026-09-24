@@ -4,6 +4,9 @@ import { createPinia } from 'pinia';
 import ConsolePage from './ConsolePage.vue';
 import './element-styles';
 import './styles/index.css';
+import './styles/theme.css';
+import { icons, useConfig } from '@koishijs/client';
+import { navigation } from './navigation';
 import Overview from './pages/OverviewPage.vue';
 import Logs from './pages/LogsPage.vue';
 import Models from './pages/ModelsPage.vue';
@@ -15,19 +18,27 @@ import RuntimeSettings from './pages/RuntimeSettingsPage.vue';
 
 export default (ctx: ConsoleExtensionContext) => {
   ctx.app.use(createPinia());
-  const pages: Array<[string, string, string, Component]> = [
-    ['runtime-settings', '/qqbot-settings', '运行参数', RuntimeSettings],
-    ['operations', '/qqbot-operations', 'QQBot 运维', Overview],
-    ['logs', '/runtime/logs', '服务日志', Logs],
-    ['models', '/intelligence/models', '模型连接', Models],
-    ['presets', '/intelligence/context-presets', '上下文', Presets],
-    ['summaries', '/intelligence/group-summaries', '群聊总结', Summaries],
-    ['natural-trigger', '/intelligence/natural-trigger', '自然触发', NaturalTrigger],
-    ['tts', '/extensions/tts', '语音服务', Tts],
-  ];
-  for (const [id, path, title, component] of pages) {
-    ctx.page({ id: `qqbot-${id}`, path, name: title, authority: 4,
-      component: defineComponent(() => () => h(ConsolePage, { title, content: markRaw(component) })),
+  ctx.theme({ id: 'qqbot-day', name: '小祥 · 晴空' });
+  ctx.theme({ id: 'qqbot-night', name: '小祥 · 月夜' });
+  const preferences = useConfig(true);
+  const adoptingTheme = preferences.value.theme.light === 'default-light'
+    && preferences.value.theme.dark === 'default-dark';
+  if (adoptingTheme) {
+    preferences.value.theme = { mode: 'light', light: 'qqbot-day', dark: 'qqbot-night' };
+  }
+  const components: Record<string, Component> = {
+    'runtime-settings': RuntimeSettings, operations: Overview, logs: Logs, models: Models,
+    presets: Presets, summaries: Summaries, 'natural-trigger': NaturalTrigger, tts: Tts,
+  };
+  for (const [index, entry] of navigation.entries()) {
+    const icon = `qqbot:${entry.id}`;
+    icons.register(icon, defineComponent(() => () => h(entry.icon, { size: 24, strokeWidth: 1.75 })));
+    ctx.page({ id: `qqbot-${entry.id}`, path: entry.path, name: entry.title, icon, order: 300 - index,
+      authority: 4,
+      component: defineComponent(() => () => h(ConsolePage, {
+        title: entry.title, description: entry.description, group: entry.group,
+        content: markRaw(components[entry.id]),
+      })),
     });
   }
 };

@@ -1424,10 +1424,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="context-workbench">
-    <header class="context-page-head">
-      <h1>上下文</h1>
-    </header>
-
     <section class="preset-bar">
       <div class="preset-picker">
         <span class="picker-label">模板</span>
@@ -2593,11 +2589,13 @@ onBeforeUnmount(() => {
   }
 }
 
-/* Unified context workspace */
+/* Context editor owns its scrollable working area. */
 .context-workbench {
-  height: 100%;
+  height: max(600px, calc(100dvh - 240px));
+  border: 1px solid var(--line);
+  border-radius: 12px;
   display: grid;
-  grid-template-rows: 50px 62px minmax(0, 1fr);
+  grid-template-rows: 62px minmax(0, 1fr);
   overflow: hidden;
   color: var(--ink);
   background: var(--surface);

@@ -61,9 +61,9 @@ defineEmits<{
   justify-content: space-between;
   gap: 20px;
   padding: 10px 12px 10px 16px;
-  border: 1px solid #cad6ee;
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: rgba(255, 255, 255, .96);
+  background: var(--surface);
   box-shadow: 0 14px 38px rgba(39, 55, 89, .17);
   backdrop-filter: blur(14px);
 
@@ -105,7 +105,7 @@ defineEmits<{
 .pending-changes-enter-from,
 .pending-changes-leave-to {
   opacity: 0;
-  transform: translate(-50%, 12px) scale(.98);
+  transform: translateY(8px);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -117,9 +117,9 @@ defineEmits<{
 
 @media (max-width: 760px) {
   .pending-changes-bar {
-    left: 50%;
     bottom: 14px;
-    width: calc(100vw - 28px);
+    width: 100%;
+    box-sizing: border-box;
   }
 
   .pending-changes-state strong {

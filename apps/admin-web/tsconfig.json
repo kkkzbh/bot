@@ -11,10 +11,23 @@
     "esModuleInterop": true,
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"],
-      "@contracts": ["../../src/admin/contracts/index.ts"]
+      "@/*": [
+        "src/*"
+      ],
+      "@contracts": [
+        "../../src/admin/contracts/index.ts"
+      ],
+      "@koishijs/client": [
+        "src/native-client.d.ts"
+      ]
     },
-    "types": ["vite/client"]
+    "types": [
+      "vite/client"
+    ]
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "../../src/admin/contracts/**/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.vue",
+    "../../src/admin/contracts/**/*.ts"
+  ]
 }

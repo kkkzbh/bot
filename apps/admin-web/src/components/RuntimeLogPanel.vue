@@ -232,7 +232,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
 .log-namespace { overflow: hidden; padding: 1px 20px 0 0; color: #2f568a; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .log-row pre { margin: 0; overflow-wrap: anywhere; color:var(--ink); font: inherit; white-space: pre-wrap; }
 .log-empty { height: 100%; display: grid; place-items: center; color:var(--muted); font-size: 13px; }
-.history-bar { position: sticky; top: 0; z-index: 2; min-height: 38px; display: flex; align-items: center; justify-content: center; gap: 14px; border-bottom: 1px solid var(--line); background: rgba(255,255,255,.96); font-size: 12px; }
+.history-bar { position: sticky; top: 0; z-index: 2; min-height: 38px; display: flex; align-items: center; justify-content: center; gap: 14px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 12px; }
 .log-footer { min-height: 42px; display: flex; align-items: center; justify-content: space-between; padding: 6px 16px; border-top: 1px solid var(--line); color:var(--muted); background:var(--surface); font-size: 12px; }
 .log-footer label { display: flex; align-items: center; gap: 6px; }
 
