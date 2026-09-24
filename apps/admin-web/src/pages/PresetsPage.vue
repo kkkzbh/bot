@@ -2591,7 +2591,7 @@ onBeforeUnmount(() => {
 
 /* Context editor owns its scrollable working area. */
 .context-workbench {
-  height: max(600px, calc(100dvh - 240px));
+  height: max(420px, calc(100dvh - 116px));
   border: 1px solid var(--line);
   border-radius: 12px;
   display: grid;

@@ -82,7 +82,7 @@ onMounted(() => load().catch(error => message.error(String(error))));
   <div class="qqbot-tabs" role="tablist" aria-label="运行参数分类">
     <button v-for="item in categories" :key="item" role="tab" :aria-selected="!search.trim() && category === item" @click="category = item; search = ''">{{ item }}</button>
   </div>
-  <div class="parameter-options"><span>{{ search.trim() ? '搜索结果' : category + '设置' }}</span><el-checkbox v-model="showAdvanced" :disabled="!!search.trim()">显示进阶参数</el-checkbox></div>
+  <div class="parameter-options"><el-checkbox v-model="showAdvanced" :disabled="!!search.trim()">显示进阶参数</el-checkbox></div>
   <div v-if="visibleFields.length" class="qqbot-form-sheet parameter-sheet">
     <k-form v-model="formDraft" :schema="schema" :initial="formOriginal"><template #title>{{ search.trim() ? '搜索结果' : category + '设置' }}</template></k-form>
     <div v-for="field in visibleFields.filter(field => field.type === 'secret' && field.configured)" :key="field.key" class="secret-action">
@@ -93,11 +93,11 @@ onMounted(() => load().catch(error => message.error(String(error))));
   <footer class="qqbot-form-footer"><span class="qqbot-form-status" role="status"><Circle v-if="changes.length" :size="15" /><Check v-else :size="17" />{{ changes.length ? '有未保存的更改' : '所有更改已保存' }}</span><span>保存后应用配置生效</span></footer>
 </template>
 <style scoped>
-.parameter-toolbar { display:flex; justify-content:space-between; gap:20px; margin-bottom:18px; }
+.parameter-toolbar { display:flex; justify-content:space-between; gap:16px; margin-bottom:8px; }
 .parameter-toolbar > .el-input { max-width:320px; }
-.parameter-options { display:flex; align-items:center; justify-content:space-between; gap:16px; color:var(--muted); font-size:12px; margin-bottom:12px; }
+.parameter-options { display:flex; align-items:center; justify-content:flex-end; gap:16px; color:var(--muted); font-size:12px; margin-bottom:12px; }
 .parameter-sheet :deep(.k-schema-header) { display:none; }
-.parameter-sheet :deep(.k-schema-item) { padding:18px 0; border-bottom:1px solid var(--line); }
+.parameter-sheet :deep(.k-schema-item) { padding:10px 0; border-bottom:1px solid var(--line); }
 .parameter-sheet :deep(.k-schema-item:last-child) { border-bottom:0; }
 .parameter-sheet :deep(.k-schema-item h3) { font-size:14px; }
 .parameter-sheet :deep(.k-schema-item p) { font-size:12px; color:var(--muted); }

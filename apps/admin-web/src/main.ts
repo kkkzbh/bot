@@ -41,7 +41,7 @@ export default (ctx: ConsoleExtensionContext) => {
     ctx.page({ id: `qqbot-${entry.id}`, path: entry.path, name: entry.title, icon, order: 300 - index,
       authority: 4,
       component: defineComponent(() => () => h(ConsolePage, {
-        title: entry.title, description: entry.description, group: entry.group,
+        title: entry.title, group: entry.group,
         content: markRaw(components[entry.id]),
       })),
     });

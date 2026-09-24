@@ -7,7 +7,7 @@ import type { BotServiceStatus, BotServiceUnit } from '@contracts';
 import { useRuntimeStore, type ApplyState } from '@/stores/runtime';
 import { refreshRuntimeOverview } from '@/stores/runtime-refresh';
 import { rawApi, rawJsonBody } from '@/api/client';
-defineProps<{ content: Component; title: string; description: string; group: string; pageProps?: Record<string, unknown> }>();
+defineProps<{ content: Component; title: string; group: string; pageProps?: Record<string, unknown> }>();
 const runtime = useRuntimeStore();
 type ApplyRestartTarget = { unit: BotServiceUnit; previousInvocationId: string | null };
 type ApplyRestartResponse = { targets: ApplyRestartTarget[]; apply: ApplyState };
@@ -83,10 +83,9 @@ onMounted(() => void refreshRuntimeOverview());
 </script>
 <template>
   <k-layout container="qqbot-layout">
-    <template #header><span class="qqbot-breadcrumb">{{ group }}<span>/</span><strong>{{ title }}</strong></span></template>
+    <template #header><span class="qqbot-breadcrumb">{{ group }}<span>/</span><h1>{{ title }}</h1></span></template>
     <template #menu><button class="qqbot-theme-toggle" :aria-label="colorMode === 'light' ? '切换深色主题' : '切换浅色主题'" :title="colorMode === 'light' ? '切换深色主题' : '切换浅色主题'" @click="toggleTheme"><Moon v-if="colorMode === 'light'" :size="20" /><Sun v-else :size="20" /></button></template>
     <div class="qqbot-console-page">
-      <header class="qqbot-page-heading"><h1>{{ title }}</h1><p>{{ description }}</p></header>
       <div v-if="runtime.restartRequired" class="apply-settings" role="status">
         <span>已保存的配置等待重启生效</span>
         <el-button :loading="runtime.restartInProgress" @click="applyPendingRestart">应用配置</el-button>
