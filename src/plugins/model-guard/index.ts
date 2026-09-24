@@ -304,7 +304,8 @@ export function apply(ctx: Context, config: Config = {}): void {
           );
           if (!room.model) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
 
-          const platform = `qqbot-${mainBinding.target.connection.id}`;
+          // Each native model registers its own platform: the canonical name before "/".
+          const platform = syncResult.canonicalModel.slice(0, syncResult.canonicalModel.indexOf('/'));
           if (chatluna.awaitLoadPlatform) {
             try {
               await chatluna.awaitLoadPlatform(platform, 15000);

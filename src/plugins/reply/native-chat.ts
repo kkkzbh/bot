@@ -3,6 +3,7 @@ import type { ModelContextMessage } from '../shared/presets/trace.js';
 import { serializeQqbotHumanMessageContent } from '../shared/speaker-format.js';
 import { gzipSync } from 'node:zlib';
 import { DynamicStructuredTool } from '@langchain/core/tools';
+import type { UsageMetadata } from '@langchain/core/messages';
 import type { Context, Session } from 'koishi';
 import type { ChatLunaService } from 'koishi-plugin-chatluna/services/chat';
 import { z } from 'zod';
@@ -60,6 +61,7 @@ export function registerNativeChat(ctx: Context, delivery: Delivery) {
     if (session.platform !== 'onebot') return;
     if (message.additional_kwargs?.qqbot_request_id === requestId) sessions.set(requestId, session);
     const tools = new Map<string, string>();
+    const ordinals = new Map<string, number>();
     let ordinal = 0;
     return createOrderedCallbackManager({
       async handleChatModelStart(_llm, batches, callId, _parent, extra) {
@@ -73,8 +75,10 @@ export function registerNativeChat(ctx: Context, delivery: Delivery) {
         })));
         const [platform, ...name] = conversation.model.split('/');
         const rawTools = (extra?.invocation_params as { tools?: Array<{ name?: string; description?: string; schema?: unknown; function?: { name: string; description?: string; parameters?: unknown } }> })?.tools ?? [];
+        const callOrdinal = ++ordinal;
+        ordinals.set(callId, callOrdinal);
         await ctx.parallel('qqbot/model-context', {
-          callId, callOrdinal: ++ordinal, requestId, conversationId: conversation.id, platform, model: name.join('/'),
+          callId, callOrdinal, requestId, conversationId: conversation.id, platform, model: name.join('/'),
           stream: false, semanticStage: 'before_model_invoke', contextLimit: model.modelInfo.maxTokens,
           modelContextSize: model.modelInfo.maxTokens, estimatedTokens: messages.reduce((total, message) => total + message.tokenEstimate, 0),
           assembledCount: messages.length, finalCount: messages.length, truncated: false,
@@ -83,6 +87,20 @@ export function registerNativeChat(ctx: Context, delivery: Delivery) {
           createdAt: new Date(),
         });
       },
+      // Upstream usage events carry no call identity; report usage where the call is known.
+      async handleLLMEnd(output, callId) {
+        const callOrdinal = ordinals.get(callId);
+        ordinals.delete(callId);
+        const usage = (output.generations[0]?.[0] as { message?: { usage_metadata?: UsageMetadata } } | undefined)?.message?.usage_metadata;
+        if (!callOrdinal || !usage) return;
+        const [platform, ...name] = conversation.model.split('/');
+        await ctx.parallel('qqbot/model-usage', {
+          source: 'qqbot', callType: 'llm', platform, model: name.join('/'), usageMetadata: usage,
+          estimated: false, success: true, createdAt: new Date(),
+          context: { callId, callOrdinal, requestId, conversationId: conversation.id },
+        });
+      },
+      handleLLMError(_error, callId) { ordinals.delete(callId); },
       handleToolStart(tool, _input, runId) { tools.set(runId, tool.name ?? tool.id.at(-1)!); },
       handleToolEnd(output, runId) { delivery.observe(requestId, tools.get(runId)!, output); tools.delete(runId); },
       handleLLMNewToken(token) {

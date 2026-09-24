@@ -60,3 +60,36 @@ it('uses native chat persistence for five turns and exposes only confirmed final
     expect(boundaries).toHaveBeenCalledTimes(5);
   } finally { await ctx.stop(); }
 });
+
+it('reports provider usage with the call identity of the model context it belongs to', async () => {
+  const { Context } = require('koishi');
+  const ctx = new Context();
+  let provider: any;
+  ctx.provide('chatluna', {
+    contextManager: { pipeline: () => () => {} },
+    platform: { registerTool: () => () => {} },
+    registerCallbacksProvider: (fn: unknown) => { provider = fn; return () => {}; },
+    createChatModel: async () => ({ value: { getNumTokens: async () => 1, modelInfo: { maxTokens: 1000 } } }),
+  });
+  await ctx.start();
+  try {
+    registerNativeChat(ctx, { say: async () => true, file: async () => true, observe: () => {} });
+    const contexts: any[] = [];
+    const usages: any[] = [];
+    ctx.on('qqbot/model-context', async (payload: unknown) => { contexts.push(payload); });
+    ctx.on('qqbot/model-usage', async (payload: unknown) => { usages.push(payload); });
+    const manager = provider({
+      session: { platform: 'onebot' }, requestId: 'r1', conversation: { id: 'c1', model: 'qqbot-codex.main/gpt' },
+      message: { additional_kwargs: {} },
+    });
+    const [handler] = manager.handlers;
+    for (const callId of ['call-a', 'call-b']) {
+      await handler.handleChatModelStart({}, [[new HumanMessage('hi')]], callId);
+      await handler.handleLLMEnd({ generations: [[{ text: '', message: new AIMessage({ content: 'ok', usage_metadata: { input_tokens: 5, output_tokens: 2, total_tokens: 7 } }) }]] }, callId);
+    }
+    expect(usages.map(usage => usage.context)).toEqual(contexts.map(context => ({
+      callId: context.callId, callOrdinal: context.callOrdinal, requestId: 'r1', conversationId: 'c1',
+    })));
+    expect(usages[1]).toMatchObject({ platform: 'qqbot-codex.main', model: 'gpt', usageMetadata: { input_tokens: 5 } });
+  } finally { await ctx.stop(); }
+});

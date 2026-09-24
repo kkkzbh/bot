@@ -88,7 +88,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.on('qqbot/model-context', async (payload: ModelContextPayload) => {
     contextSnapshots.ingestContext(payload);
   });
-  ctx.on('chatluna/model-usage', async (payload: ModelUsagePayload) => {
+  ctx.on('qqbot/model-usage', async (payload: ModelUsagePayload) => {
     contextSnapshots.ingestUsage(payload);
   });
   ctx.setInterval(() => contextSnapshots.prunePending(), 30_000);

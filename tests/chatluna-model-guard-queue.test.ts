@@ -271,7 +271,7 @@ describe('chatluna model guard runtime shape', () => {
       { model: 'qqbot-primary.main-chat/provider-main-chat' },
     );
     expect(harness.chatluna.awaitLoadPlatform).toHaveBeenCalledWith(
-      'qqbot-primary',
+      'qqbot-primary.main-chat',
       15000,
     );
   });
