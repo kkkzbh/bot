@@ -599,7 +599,7 @@ const runtimeSections = computed<RuntimeSection[]>(() => objectRows(props.value)
 
 @keyframes readable-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 
-.readable-modelOutput { max-width: none; background: #f5f7fb; }
+.readable-modelOutput { max-width: none; background:var(--nav); }
 .qq-preview { max-width: 760px; margin: 0 auto; }
 .qq-scene-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .qq-scene-head span { font-size: 13px; }

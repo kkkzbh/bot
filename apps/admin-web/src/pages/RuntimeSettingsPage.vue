@@ -16,18 +16,19 @@ const runtime = useRuntimeStore();
 const schema = computed(() => Schema.object(Object.fromEntries(fields.value.map(field => {
   let item = field.type === 'toggle' ? Schema.boolean() : field.type === 'number' ? Schema.number() : Schema.string();
   if (field.type === 'secret') item = item.role('secret');
-  return [field.key, item.description(field.label + (field.type === 'secret' && field.configured ? '（已配置，留空保持）' : ''))];
+  return [field.label, field.type === 'secret' && field.configured ? item.description('已配置，留空保持。') : item];
 }))));
 const changes = computed(() => fields.value.flatMap<{ key: string; value?: string; clear?: boolean }>(field => {
-  const value = draft.value[field.key];
+  const value = draft.value[field.label];
   if (field.type === 'secret' && clearSecrets.value.includes(field.key)) return [{ key: field.key, clear: true }];
   if (field.type === 'secret' && !value) return [];
-  return value === original.value[field.key] ? [] : [{ key: field.key, value: String(value ?? '') }];
+  return value === original.value[field.label] ? [] : [{ key: field.key, value: String(value ?? '') }];
 }));
 async function load() {
   const result = await rawApi<{ fields: SettingsField[] }>('/settings/features');
+  if (new Set(result.fields.map(field => field.label)).size !== result.fields.length) throw new Error('参数名称重复，无法生成配置表单。');
   fields.value = result.fields;
-  draft.value = Object.fromEntries(fields.value.map(field => [field.key,
+  draft.value = Object.fromEntries(fields.value.map(field => [field.label,
     field.type === 'toggle' ? field.value === 'true' : field.type === 'number' ? Number(field.value) : field.value ?? '',
   ]));
   original.value = { ...draft.value };

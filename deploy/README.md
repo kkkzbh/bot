@@ -98,6 +98,12 @@ form edits environment values referenced by `${{ env.NAME }}` in that configurat
 explicit values entered in Config take precedence over those expressions. Model,
 preset and Agent documents retain their existing persistent stores.
 
+Local plugins are linked packages named `@qqbot/koishi-plugin-*`, generated with
+their manifests during the runtime build. YAML references them as `@qqbot/*` so
+the native package scanner can discover their schemas. The `group:qqbot` ID is
+distinct from the loader's reserved `entry` scope. Deployment explicitly migrates
+the former relative plugin paths and group ID while preserving operator values.
+
 Console edits to `koishi.yml` survive restarts and deployment. The installer adopts
 the Console-enabled template once, then carries the operator-owned YAML from the
 active application into the replacement. Future structural plugin changes need

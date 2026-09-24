@@ -1948,7 +1948,7 @@ onBeforeUnmount(() => {
 
 .picker-label {
   flex: none;
-  color: #657083;
+  color:var(--muted);
   font-size: 12px;
   font-weight: 700;
 }
@@ -2017,7 +2017,7 @@ onBeforeUnmount(() => {
   padding: 3px 7px;
   border-radius: 5px;
   color: #7155b3;
-  background: #f1ecff;
+  background:var(--nav);
   font: 10px/1.4 var(--font-mono, ui-monospace, monospace);
 }
 
@@ -2128,7 +2128,7 @@ onBeforeUnmount(() => {
   border: 1px solid #f1bac2;
   border-radius: 9px;
   color: #9b3142;
-  background: #fff4f5;
+  background:var(--nav);
   font-size: 12px;
 }
 
@@ -2143,7 +2143,7 @@ onBeforeUnmount(() => {
   min-height: 180px;
   display: grid;
   place-items: center;
-  color: #8b95a4;
+  color:var(--muted);
   font-size: 13px;
 }
 
@@ -2358,7 +2358,7 @@ onBeforeUnmount(() => {
 
 .advanced-settings summary {
   width: fit-content;
-  color: #34425a;
+  color:var(--ink);
   cursor: pointer;
   font-size: 12px;
   font-weight: 650;
@@ -2366,7 +2366,7 @@ onBeforeUnmount(() => {
 
 .advanced-settings > p {
   margin: 8px 0 14px;
-  color: #788397;
+  color:var(--muted);
   font-size: 11px;
   line-height: 1.65;
 }
@@ -2469,7 +2469,7 @@ onBeforeUnmount(() => {
   padding: 14px;
   border: 1px solid #e2e7ee;
   border-radius: 9px;
-  background: #fafbfd;
+  background:var(--nav);
 }
 
 .message-meta {
@@ -2491,7 +2491,7 @@ onBeforeUnmount(() => {
 
 .field-note {
   margin: -8px 0 14px;
-  color: #858f9f;
+  color:var(--muted);
   font-size: 11px;
 }
 
@@ -2668,7 +2668,7 @@ onBeforeUnmount(() => {
 
 .stack-block.disabled { opacity: .5; }
 
-.editor-panel { background: #f6f8fb; }
+.editor-panel { background:var(--nav); }
 .editor-head {
   min-height: 52px;
   padding: 0 14px;

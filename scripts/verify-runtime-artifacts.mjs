@@ -50,7 +50,7 @@ function collectLocalPluginSpecs(value, specs = new Set()) {
   if (!value || typeof value !== 'object') return specs;
 
   for (const [key, child] of Object.entries(value)) {
-    if (key.startsWith('./dist/plugins/')) {
+    if (key.replace(/^~/, '').startsWith('@qqbot/')) {
       specs.add(key);
     }
     collectLocalPluginSpecs(child, specs);
@@ -76,8 +76,11 @@ function directoryHasFile(dirPath, pattern) {
 }
 
 function artifactPathForSpec(distDir, spec) {
-  const localPath = spec.split(':')[0];
-  const relativePath = localPath.replace(/^\.\/dist\//, '');
+  const name = spec.replace(/^~/, '').split(':')[0].replace('@qqbot/', '@qqbot/koishi-plugin-');
+  const { dependencies } = JSON.parse(readFileSync(resolve('package.json'), 'utf8'));
+  const target = dependencies[name];
+  if (!target?.startsWith('link:dist/plugins/')) throw new Error(`Missing local plugin package: ${name}`);
+  const relativePath = target.slice('link:dist/'.length);
   return join(distDir, relativePath, 'index.js');
 }
 
@@ -111,7 +114,7 @@ async function main() {
   const specs = [...collectLocalPluginSpecs(config)].sort();
 
   if (specs.length === 0) {
-    throw new Error(`no ./dist/plugins entries found in ${configPath}`);
+    throw new Error(`no @qqbot plugin entries found in ${configPath}`);
   }
 
   const missing = [];
@@ -121,9 +124,11 @@ async function main() {
     if (!fileExists(artifactPath)) {
       missing.push(artifactPath);
     }
+    const manifestPath = join(artifactPath, '..', 'package.json');
+    if (!fileExists(manifestPath)) missing.push(manifestPath);
   }
 
-  if (specs.some((spec) => spec.split(':')[0] === './dist/plugins/admin-api')) {
+  if (specs.some((spec) => spec.split(':')[0] === '@qqbot/admin-api')) {
     for (const assetPath of [
       join(distDir, 'console/index.js'),
       join(distDir, 'console/package.json'),

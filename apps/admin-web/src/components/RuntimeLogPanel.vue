@@ -200,13 +200,13 @@ onBeforeUnmount(() => window.clearInterval(timer));
 .log-title-line h2 { font-size: 16px; }
 .live-state { display: inline-flex; align-items: center; gap: 6px; color: #29785f; font-size: 12px; font-weight: 650; }
 .live-state i { width: 7px; height: 7px; border-radius: 50%; background: #22a77b; box-shadow: 0 0 0 3px rgba(34,167,123,.12); }
-.live-state.paused { color: #8a6470; }
+.live-state.paused { color:var(--muted); }
 .live-state.paused i { background: #a7818b; box-shadow: none; }
 .log-toolbar { display: flex; align-items: center; gap: 10px; }
 .log-search { width: 320px; }
 .log-level { width: 138px; }
-.log-error { padding: 10px 18px; color: #a23649; background: #fff2f4; border-bottom: 1px solid #f2d8de; font-size: 12px; }
-.log-viewport { min-height: 0; flex: 1; overflow: auto; background: #fff; scrollbar-color: #c5ceda transparent; }
+.log-error { padding: 10px 18px; color: #a23649; background:var(--nav); border-bottom: 1px solid #f2d8de; font-size: 12px; }
+.log-viewport { min-height: 0; flex: 1; overflow: auto; background:var(--surface); scrollbar-color:var(--muted) transparent; }
 .log-list { min-width: 980px; padding: 6px 0; }
 .log-row {
   display: grid;
@@ -215,25 +215,25 @@ onBeforeUnmount(() => window.clearInterval(timer));
   min-height: 34px;
   padding: 6px 16px;
   border-bottom: 1px solid #f0f2f5;
-  color: #374151;
+  color:var(--ink);
   font-family: "JetBrains Mono", "Cascadia Code", "Noto Sans Mono", "Liberation Mono", monospace;
   font-size: 13px;
   font-variant-ligatures: none;
   line-height: 1.65;
 }
-.log-row:nth-child(even) { background: #fbfcfd; }
-.log-row:hover { background: #f1f5fb; }
-.log-row time { padding-top: 1px; color: #7b8798; font-variant-numeric: tabular-nums; }
-.log-level-chip { width: fit-content; min-width: 64px; padding: 2px 8px; border-radius: 6px; color: #526072; background: #edf0f4; text-align: center; text-transform: uppercase; font-size: 11px; font-weight: 750; line-height: 18px; }
-.log-level-chip.error { color: #b13d50; background: #feecef; }
-.log-level-chip.warn { color: #9b661d; background: #fff3dd; }
-.log-level-chip.success { color: #24755d; background: #e7f7f1; }
-.log-level-chip.debug { color: #6b5ba6; background: #f0ecfb; }
+.log-row:nth-child(even) { background:var(--surface); }
+.log-row:hover { background:var(--nav); }
+.log-row time { padding-top: 1px; color:var(--muted); font-variant-numeric: tabular-nums; }
+.log-level-chip { width: fit-content; min-width: 64px; padding: 2px 8px; border-radius: 6px; color:var(--ink); background:var(--nav); text-align: center; text-transform: uppercase; font-size: 11px; font-weight: 750; line-height: 18px; }
+.log-level-chip.error { color: #b13d50; background:var(--nav); }
+.log-level-chip.warn { color: #9b661d; background:var(--nav); }
+.log-level-chip.success { color: #24755d; background:var(--nav); }
+.log-level-chip.debug { color: #6b5ba6; background:var(--nav); }
 .log-namespace { overflow: hidden; padding: 1px 20px 0 0; color: #2f568a; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
-.log-row pre { margin: 0; overflow-wrap: anywhere; color: #283548; font: inherit; white-space: pre-wrap; }
-.log-empty { height: 100%; display: grid; place-items: center; color: #8b95a5; font-size: 13px; }
+.log-row pre { margin: 0; overflow-wrap: anywhere; color:var(--ink); font: inherit; white-space: pre-wrap; }
+.log-empty { height: 100%; display: grid; place-items: center; color:var(--muted); font-size: 13px; }
 .history-bar { position: sticky; top: 0; z-index: 2; min-height: 38px; display: flex; align-items: center; justify-content: center; gap: 14px; border-bottom: 1px solid var(--line); background: rgba(255,255,255,.96); font-size: 12px; }
-.log-footer { min-height: 42px; display: flex; align-items: center; justify-content: space-between; padding: 6px 16px; border-top: 1px solid var(--line); color: #737f90; background: #fff; font-size: 12px; }
+.log-footer { min-height: 42px; display: flex; align-items: center; justify-content: space-between; padding: 6px 16px; border-top: 1px solid var(--line); color:var(--muted); background:var(--surface); font-size: 12px; }
 .log-footer label { display: flex; align-items: center; gap: 6px; }
 
 @media (max-width: 960px) {

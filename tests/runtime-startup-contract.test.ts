@@ -84,6 +84,7 @@ describe('runtime startup contract', () => {
     `);
     executable('bin/node', `
       test -f "$TEST_ROOT/dist/previous.txt"
+      if [[ "$1" == ./scripts/package-local-plugins.mjs ]]; then test -f "$2/current.txt"; exit; fi
       while [[ "$1" != --dist ]]; do shift; done
       test -f "$2/current.txt"
       test -f "$2/console/index.js"
@@ -102,14 +103,15 @@ describe('runtime startup contract', () => {
     const configPath = join(dir, 'koishi.yml');
     const distDir = join(dir, 'dist');
     const scriptPath = resolve(process.cwd(), 'scripts/verify-runtime-artifacts.mjs');
+    copyFileSync(resolve('package.json'), join(dir, 'package.json'));
 
     writeFileSync(
       configPath,
       [
         'plugins:',
         '  group:qqbot:',
-        '    ./dist/plugins/admin-api:admin-api: {}',
-        '    ./dist/plugins/reply:voice: {}',
+        '    "@qqbot/admin-api:admin-api": {}',
+        '    "@qqbot/reply:voice": {}',
       ].join('\n'),
       'utf8',
     );
@@ -124,6 +126,8 @@ describe('runtime startup contract', () => {
     mkdirSync(join(distDir, 'plugins/reply'), { recursive: true });
     writeFileSync(join(distDir, 'plugins/admin-api/index.js'), 'export {}\n', 'utf8');
     writeFileSync(join(distDir, 'plugins/reply/index.js'), 'export {}\n', 'utf8');
+    writeFileSync(join(distDir, 'plugins/admin-api/package.json'), '{"main":"index.js"}');
+    writeFileSync(join(distDir, 'plugins/reply/package.json'), '{"main":"index.js"}');
     mkdirSync(join(dir, 'data/chathub/context-presets'), { recursive: true });
     mkdirSync(join(dir, 'data/chathub/role-presets'), { recursive: true });
     copyFileSync(

@@ -47,6 +47,84 @@ importers:
       '@qqbot/console-assets':
         specifier: link:dist/console
         version: link:dist/console
+      '@qqbot/koishi-plugin-admin-api':
+        specifier: link:dist/plugins/admin-api
+        version: link:dist/plugins/admin-api
+      '@qqbot/koishi-plugin-anti-recall':
+        specifier: link:dist/plugins/anti-recall
+        version: link:dist/plugins/anti-recall
+      '@qqbot/koishi-plugin-attachment':
+        specifier: link:dist/plugins/attachment
+        version: link:dist/plugins/attachment
+      '@qqbot/koishi-plugin-campus-auth-core':
+        specifier: link:dist/plugins/campus-auth-core
+        version: link:dist/plugins/campus-auth-core
+      '@qqbot/koishi-plugin-chaoxing':
+        specifier: link:dist/plugins/chaoxing
+        version: link:dist/plugins/chaoxing
+      '@qqbot/koishi-plugin-console-access':
+        specifier: link:dist/plugins/console-access
+        version: link:dist/plugins/console-access
+      '@qqbot/koishi-plugin-feature-menu':
+        specifier: link:dist/plugins/feature-menu
+        version: link:dist/plugins/feature-menu
+      '@qqbot/koishi-plugin-feature-policy':
+        specifier: link:dist/plugins/feature-policy
+        version: link:dist/plugins/feature-policy
+      '@qqbot/koishi-plugin-genshin':
+        specifier: link:dist/plugins/genshin
+        version: link:dist/plugins/genshin
+      '@qqbot/koishi-plugin-hbu-jw':
+        specifier: link:dist/plugins/hbu-jw
+        version: link:dist/plugins/hbu-jw
+      '@qqbot/koishi-plugin-hbu-second-class':
+        specifier: link:dist/plugins/hbu-second-class
+        version: link:dist/plugins/hbu-second-class
+      '@qqbot/koishi-plugin-management-console':
+        specifier: link:dist/plugins/management-console
+        version: link:dist/plugins/management-console
+      '@qqbot/koishi-plugin-model-guard':
+        specifier: link:dist/plugins/model-guard
+        version: link:dist/plugins/model-guard
+      '@qqbot/koishi-plugin-model-runtime':
+        specifier: link:dist/plugins/model-runtime
+        version: link:dist/plugins/model-runtime
+      '@qqbot/koishi-plugin-native-feature-chat':
+        specifier: link:dist/plugins/native-feature-chat
+        version: link:dist/plugins/native-feature-chat
+      '@qqbot/koishi-plugin-natural-trigger-config':
+        specifier: link:dist/plugins/natural-trigger-config
+        version: link:dist/plugins/natural-trigger-config
+      '@qqbot/koishi-plugin-oj-tools':
+        specifier: link:dist/plugins/oj-tools
+        version: link:dist/plugins/oj-tools
+      '@qqbot/koishi-plugin-presets':
+        specifier: link:dist/plugins/presets
+        version: link:dist/plugins/presets
+      '@qqbot/koishi-plugin-prompt-fragment-policy':
+        specifier: link:dist/plugins/prompt-fragment-policy
+        version: link:dist/plugins/prompt-fragment-policy
+      '@qqbot/koishi-plugin-realtime-message':
+        specifier: link:dist/plugins/realtime-message
+        version: link:dist/plugins/realtime-message
+      '@qqbot/koishi-plugin-reply':
+        specifier: link:dist/plugins/reply
+        version: link:dist/plugins/reply
+      '@qqbot/koishi-plugin-sticker':
+        specifier: link:dist/plugins/sticker
+        version: link:dist/plugins/sticker
+      '@qqbot/koishi-plugin-tool-policy':
+        specifier: link:dist/plugins/tool-policy
+        version: link:dist/plugins/tool-policy
+      '@qqbot/koishi-plugin-triggers-group-natural':
+        specifier: link:dist/plugins/triggers/group-natural
+        version: link:dist/plugins/triggers/group-natural
+      '@qqbot/koishi-plugin-web-run':
+        specifier: link:dist/plugins/web-run
+        version: link:dist/plugins/web-run
+      '@qqbot/koishi-plugin-zyh':
+        specifier: link:dist/plugins/zyh
+        version: link:dist/plugins/zyh
       '@vue/reactivity':
         specifier: ^3.5.43
         version: 3.5.43

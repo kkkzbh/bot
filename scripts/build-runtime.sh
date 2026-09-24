@@ -31,6 +31,7 @@ cd "$ROOT_DIR"
 # Type-check published declarations as shipped, then emit Node CommonJS.
 pnpm exec tsc -p config/tsconfig.build.json --noEmit
 pnpm exec tsc -p config/tsconfig.build.json --module NodeNext --moduleResolution NodeNext --noCheck --outDir "$STAGE_DIST"
+node ./scripts/package-local-plugins.mjs "$STAGE_DIST"
 QQBOT_ADMIN_OUT_DIR="$STAGE_ADMIN_DIR" pnpm admin:build
 cat > "$STAGE_ADMIN_DIR/package.json" <<'JSON'
 {"name":"@qqbot/console-assets","version":"1.0.0","private":true,"type":"module"}

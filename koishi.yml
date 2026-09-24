@@ -10,7 +10,7 @@ plugins:
     server:0b8t2q:
       host: ${{ env.KOISHI_HOST || '127.0.0.1' }}
       port: ${{ +env.KOISHI_PORT || 5140 }}
-    ./dist/plugins/console-access:agent-console-access:
+    "@qqbot/console-access:agent-console-access":
       uiPath: /koishi-console
       apiPath: /koishi-console/status
       allowedOrigins:
@@ -23,18 +23,18 @@ plugins:
     config:native-config: {}
     status:native-status: {}
     logger:native-logger: {}
-    ./dist/plugins/management-console:management-console: {}
+    "@qqbot/management-console:management-console": {}
     database-sqlite:8jr5yp:
       path: ${{ env.SQLITE_PATH || './data/koishi.db' }}
-    ./dist/plugins/model-runtime:model-runtime:
+    "@qqbot/model-runtime:model-runtime":
       configPath: ${{ env.QQBOT_MODEL_CONFIG_PATH || './.runtime/model-config.json' }}
       kekPath: ${{ env.QQBOT_MODEL_CONFIG_KEK_PATH || './.runtime/model-config.kek' }}
-    ./dist/plugins/natural-trigger-config:natural-trigger-config:
+    "@qqbot/natural-trigger-config:natural-trigger-config":
       configPath: >-
         ${{ env.QQBOT_NATURAL_TRIGGER_CONFIG_PATH ||
         './.runtime/natural-trigger.json' }}
-    ./dist/plugins/prompt-fragment-policy:prompt-fragment-policy: {}
-    ./dist/plugins/genshin:genshin:
+    "@qqbot/prompt-fragment-policy:prompt-fragment-policy": {}
+    "@qqbot/genshin:genshin":
       bindPagePath: ${{ env.GENSHIN_BIND_PAGE_PATH || '/genshin/bind' }}
       publicBaseUrl: >-
         ${{ env.GENSHIN_PUBLIC_BASE_URL || ('http://127.0.0.1:' +
@@ -54,14 +54,14 @@ plugins:
       allowedGroups: ${{ env.GENSHIN_ALLOWED_GROUPS || '' }}
       naturalTriggerEnabled: ${{ env.GENSHIN_NATURAL_TRIGGER_ENABLED === 'true' }}
       naturalTriggerGroups: ${{ env.GENSHIN_NATURAL_TRIGGER_GROUPS || '' }}
-    ./dist/plugins/feature-policy:feature-policy: {}
-    ./dist/plugins/tool-policy:tool-policy: {}
-    ./dist/plugins/admin-api:admin-api:
+    "@qqbot/feature-policy:feature-policy": {}
+    "@qqbot/tool-policy:tool-policy": {}
+    "@qqbot/admin-api:admin-api":
       apiPath: /api/admin/v1
       allowedOrigins:
         - ${{ env.QQBOT_ADMIN_ORIGIN }}
         - ${{ env.QQBOT_ADMIN_SSH_ORIGIN }}
-    ./dist/plugins/reply:voice:
+    "@qqbot/reply:voice":
       inputEnabled: ${{ env.QQ_VOICE_INPUT_ENABLED !== 'false' }}
       outputEnabled: ${{ env.QQ_VOICE_OUTPUT_ENABLED !== 'false' }}
       asrBaseUrl: ${{ env.QQ_VOICE_ASR_BASE_URL || '' }}
@@ -76,14 +76,14 @@ plugins:
       synthTimeoutMs: ${{ +env.QQ_VOICE_SYNTH_TIMEOUT_MS || 300000 }}
       replyInterruptCollectWindowMs: ${{ +env.QQBOT_REPLY_COLLECT_WINDOW_MS || 400 }}
       replyInterruptMaxPendingInputs: ${{ +env.QQBOT_REPLY_MAX_PENDING_INPUTS || 8 }}
-    ./dist/plugins/realtime-message:realtime-message:
+    "@qqbot/realtime-message:realtime-message":
       tokenBudget: ${{ +env.QQBOT_REALTIME_MESSAGE_TOKEN_BUDGET || 6000 }}
-    ./dist/plugins/anti-recall:anti-recall:
+    "@qqbot/anti-recall:anti-recall":
       enabled: ${{ env.QQBOT_ANTI_RECALL_ENABLED === 'true' }}
       allowedGroups: ${{ env.QQBOT_ANTI_RECALL_ALLOWED_GROUPS || '' }}
-    ./dist/plugins/native-feature-chat:native-feature-chat: {}
-    ./dist/plugins/feature-menu:feature-menu: {}
-    ./dist/plugins/campus-auth-core:campus-auth-core:
+    "@qqbot/native-feature-chat:native-feature-chat": {}
+    "@qqbot/feature-menu:feature-menu": {}
+    "@qqbot/campus-auth-core:campus-auth-core":
       publicBaseUrl: >-
         ${{ env.CAMPUS_AUTH_PUBLIC_BASE_URL || env.HBU_JW_PUBLIC_BASE_URL ||
         ('http://127.0.0.1:' + (+env.KOISHI_PORT || 5140)) }}
@@ -95,20 +95,20 @@ plugins:
         ${{ env.CAMPUS_AUTH_CREDENTIAL_KEK_PATH ||
         './.runtime/campus-auth/credential-kek.key' }}
       maxBindingAttempts: ${{ +env.CAMPUS_AUTH_MAX_BINDING_ATTEMPTS || 5 }}
-    ./dist/plugins/zyh:zyh:
+    "@qqbot/zyh:zyh":
       allowedGroups: ${{ env.ZYH_ALLOWED_GROUPS || '' }}
       naturalTriggerEnabled: ${{ env.ZYH_NATURAL_TRIGGER_ENABLED === 'true' }}
       naturalTriggerGroups: ${{ env.ZYH_NATURAL_TRIGGER_GROUPS || '' }}
-    ./dist/plugins/hbu-second-class:hbu-second-class:
+    "@qqbot/hbu-second-class:hbu-second-class":
       allowedGroups: ${{ env.HBU_SECOND_CLASS_ALLOWED_GROUPS || '' }}
       naturalTriggerEnabled: ${{ env.HBU_SECOND_CLASS_NATURAL_TRIGGER_ENABLED === 'true' }}
       naturalTriggerGroups: ${{ env.HBU_SECOND_CLASS_NATURAL_TRIGGER_GROUPS || '' }}
-    ./dist/plugins/oj-tools:oj-tools:
+    "@qqbot/oj-tools:oj-tools":
       cacheTtlMs: ${{ +env.QQBOT_OJ_TOOLS_CACHE_TTL_MS || 300000 }}
       requestIntervalMs: ${{ +env.QQBOT_OJ_TOOLS_REQUEST_INTERVAL_MS || 2100 }}
       ratingChartWidth: ${{ +env.QQBOT_OJ_TOOLS_RATING_CHART_WIDTH || 1789 }}
       ratingChartHeight: ${{ +env.QQBOT_OJ_TOOLS_RATING_CHART_HEIGHT || 838 }}
-    ./dist/plugins/hbu-jw:hbu-jw:
+    "@qqbot/hbu-jw:hbu-jw":
       bindPagePath: ${{ env.HBU_JW_BIND_PAGE_PATH || '/jw/bind' }}
       publicBaseUrl: >-
         ${{ env.HBU_JW_PUBLIC_BASE_URL || ('http://127.0.0.1:' +
@@ -127,7 +127,7 @@ plugins:
       allowedGroups: ${{ env.HBU_JW_ALLOWED_GROUPS || '' }}
       naturalTriggerEnabled: ${{ env.HBU_JW_NATURAL_TRIGGER_ENABLED === 'true' }}
       naturalTriggerGroups: ${{ env.HBU_JW_NATURAL_TRIGGER_GROUPS || '' }}
-    ./dist/plugins/chaoxing:chaoxing:
+    "@qqbot/chaoxing:chaoxing":
       bindPagePath: ${{ env.CHAOXING_BIND_PAGE_PATH || '/chaoxing/bind' }}
       publicBaseUrl: >-
         ${{ env.CHAOXING_PUBLIC_BASE_URL || ('http://127.0.0.1:' +
@@ -153,7 +153,7 @@ plugins:
       answerProviderUrl: ${{ env.CHAOXING_ANSWER_PROVIDER_URL || '' }}
       answerProviderApiKey: ${{ env.CHAOXING_ANSWER_PROVIDER_API_KEY || '' }}
       answerProviderTimeoutMs: ${{ +env.CHAOXING_ANSWER_PROVIDER_TIMEOUT_MS || 15000 }}
-    ./dist/plugins/triggers/group-natural:natural-trigger: {}
+    "@qqbot/triggers-group-natural:natural-trigger": {}
     chatluna:0qm1bk:
       botNames:
         - 祥子
@@ -175,7 +175,7 @@ plugins:
       infiniteContext: true
       archiveDir: ${{ env.CHATLUNA_ARCHIVE_DIR }}
       isLog: true
-    ./dist/plugins/presets:presets:
+    "@qqbot/presets:presets":
       bundledContextPresetDir: ${{ env.CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR }}
       runtimeContextPresetDir: ${{ env.CHATLUNA_RUNTIME_CONTEXT_PRESET_DIR }}
       bundledRolePresetDir: ${{ env.CHATLUNA_BUNDLED_ROLE_PRESET_DIR }}
@@ -190,7 +190,7 @@ plugins:
       maxStorageCount: ${{ +env.CHATLUNA_STORAGE_MAX_FILES || 2000 }}
     puppeteer:0vx5c7:
       executablePath: ${{ env.PUPPETEER_EXECUTABLE_PATH || '' }}
-    ./dist/plugins/web-run:web:
+    "@qqbot/web-run:web":
       enabled: ${{ env.CHATLUNA_SEARCH_SERVICE_ENABLED !== 'false' }}
       mode: ${{ env.CHATLUNA_SEARCH_SERVICE_MODE || 'live' }}
       requiredCapabilities:
@@ -210,9 +210,9 @@ plugins:
         ${{ env.CHATLUNA_SEARCH_SERVICE_ARTIFACT_DIR ||
         './data/chatluna/web-artifacts' }}
       tavilyApiKey: ${{ env.CHATLUNA_SEARCH_SERVICE_TAVILY_API_KEY || '' }}
-    ./dist/plugins/sticker:sticker:
+    "@qqbot/sticker:sticker":
       stickerDir: ${{ env.CHATLUNA_STICKER_DIR || './data/chathub/stickers' }}
-    ./dist/plugins/attachment:attachment:
+    "@qqbot/attachment:attachment":
       maxInjectCount: ${{ +env.QQBOT_ATTACHMENT_MAX_INJECT_COUNT || 5 }}
       maxTextCharsPerFile: ${{ +env.QQBOT_ATTACHMENT_MAX_TEXT_CHARS_PER_FILE || 24000 }}
       recentCatalogSize: ${{ +env.QQBOT_ATTACHMENT_RECENT_CATALOG_SIZE || 12 }}
@@ -240,4 +240,4 @@ plugins:
       enableGifReadTool: true
       enableFileReadTool: true
       imageModel: 无
-    ./dist/plugins/model-guard:mjddgg: {}
+    "@qqbot/model-guard:mjddgg": {}

@@ -77,7 +77,7 @@ defineEmits<{
 
 .pending-changes-state {
   gap: 9px;
-  color: #39455a;
+  color:var(--ink);
   font-size: 12px;
 }
 

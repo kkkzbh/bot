@@ -15,10 +15,22 @@ export function prepareConsoleConfig(previous, template) {
   }
   const entries = config?.plugins?.['group:qqbot'];
   if (!entries || !Object.keys(entries).some(key => key.replace(/^~/, '') === 'config:native-config')) return template;
-  if (!config.plugins['group:qqbot']['./dist/plugins/management-console:management-console']) {
+  let migrated = false;
+  function migratePlugins(group) {
+    const next = {};
+    for (const [key, value] of Object.entries(group)) {
+      const renamed = key.replace(/^(~?)\.\/dist\/plugins\/([^:]+):/, (_, disabled, path) => `${disabled}@qqbot/${path.replaceAll('/', '-')}:`);
+      if (renamed !== key) migrated = true;
+      if (/^~?group:/.test(key)) next[renamed] = migratePlugins(value);
+      else next[renamed] = value;
+    }
+    return next;
+  }
+  config.plugins = migratePlugins(config.plugins);
+  if (!config.plugins['group:qqbot']['@qqbot/management-console:management-console']) {
     throw new Error('Native management configuration is incomplete; restore the management-console plugin before deploying.');
   }
-  return previous;
+  return migrated ? YAML.stringify(config) : previous;
 }
 if (process.argv[1]?.endsWith('/prepare-console-config.mjs')) {
   const [previousPath, nextPath] = process.argv.slice(2);

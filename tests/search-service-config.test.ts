@@ -7,7 +7,7 @@ describe('search service configuration', () => {
   it('wires live web_run capabilities and credentials to the upstream service', () => {
     const config = YAML.parse(readFileSync(resolve('koishi.yml'), 'utf8'));
     const plugins = config.plugins['group:qqbot'];
-    expect(plugins['./dist/plugins/web-run:web']).toMatchObject({
+    expect(plugins['@qqbot/web-run:web']).toMatchObject({
       enabled: "${{ env.CHATLUNA_SEARCH_SERVICE_ENABLED !== 'false' }}",
       mode: "${{ env.CHATLUNA_SEARCH_SERVICE_MODE || 'live' }}",
       requiredCapabilities: ['search_query', 'open', 'click', 'find'],

@@ -13,8 +13,8 @@ describe('qq voice config wiring', () => {
     }
     const plugins = entry as Record<string, Record<string, unknown>>;
     const pluginOrder = Object.keys(plugins);
-    const voiceIndex = pluginOrder.indexOf('./dist/plugins/reply:voice');
-    const triggerIndex = pluginOrder.indexOf('./dist/plugins/triggers/group-natural:natural-trigger');
+    const voiceIndex = pluginOrder.indexOf('@qqbot/reply:voice');
+    const triggerIndex = pluginOrder.indexOf('@qqbot/triggers-group-natural:natural-trigger');
     const chatlunaIndex = pluginOrder.indexOf('chatluna:0qm1bk');
     const commonIndex = pluginOrder.indexOf('chatluna-plugin-common:qf1a6x');
 
@@ -23,24 +23,24 @@ describe('qq voice config wiring', () => {
     expect(chatlunaIndex).toBeGreaterThan(triggerIndex);
     expect(commonIndex).toBeGreaterThan(chatlunaIndex);
 
-    expect(plugins['./dist/plugins/reply:voice']).toMatchObject({
+    expect(plugins['@qqbot/reply:voice']).toMatchObject({
       asrBaseUrl: "${{ env.QQ_VOICE_ASR_BASE_URL || '' }}",
       ttsBaseUrl: "${{ env.QQ_VOICE_TTS_BASE_URL || '' }}",
       voiceOutputLanguage: '${{ env.QQ_VOICE_OUTPUT_LANGUAGE }}',
       replyInterruptCollectWindowMs: '${{ +env.QQBOT_REPLY_COLLECT_WINDOW_MS || 400 }}',
       replyInterruptMaxPendingInputs: '${{ +env.QQBOT_REPLY_MAX_PENDING_INPUTS || 8 }}',
     });
-    expect(plugins['./dist/plugins/natural-trigger-config:natural-trigger-config']).toEqual({
+    expect(plugins['@qqbot/natural-trigger-config:natural-trigger-config']).toEqual({
       configPath: "${{ env.QQBOT_NATURAL_TRIGGER_CONFIG_PATH || './.runtime/natural-trigger.json' }}",
     });
-    expect(plugins['./dist/plugins/triggers/group-natural:natural-trigger']).toEqual({});
-    expect(plugins['./dist/plugins/hbu-jw:hbu-jw']).toMatchObject({
+    expect(plugins['@qqbot/triggers-group-natural:natural-trigger']).toEqual({});
+    expect(plugins['@qqbot/hbu-jw:hbu-jw']).toMatchObject({
       naturalTriggerEnabled: "${{ env.HBU_JW_NATURAL_TRIGGER_ENABLED === 'true' }}",
     });
-    expect(plugins['./dist/plugins/chaoxing:chaoxing']).toMatchObject({
+    expect(plugins['@qqbot/chaoxing:chaoxing']).toMatchObject({
       naturalTriggerEnabled: "${{ env.CHAOXING_NATURAL_TRIGGER_ENABLED === 'true' }}",
     });
-    expect(plugins['./dist/plugins/genshin:genshin']).toMatchObject({
+    expect(plugins['@qqbot/genshin:genshin']).toMatchObject({
       naturalTriggerEnabled: "${{ env.GENSHIN_NATURAL_TRIGGER_ENABLED === 'true' }}",
     });
     expect(plugins['chatluna:0qm1bk']).toMatchObject({
@@ -48,12 +48,12 @@ describe('qq voice config wiring', () => {
       isNickNameWithContent: false,
     });
     expect(content).not.toContain('CHAT_NATURAL_TRIGGER_');
-    expect(plugins['./dist/plugins/attachment:attachment']).toMatchObject({
+    expect(plugins['@qqbot/attachment:attachment']).toMatchObject({
       voiceTranscribeTimeoutMs: '${{ +env.QQ_VOICE_TRANSCRIBE_TIMEOUT_MS || 45000 }}',
     });
-    expect(plugins['./dist/plugins/attachment:attachment']).not.toHaveProperty('maxInjectTotalBytes');
-    expect(plugins['./dist/plugins/attachment:attachment']).not.toHaveProperty('maxPdfPreviewPagesPerFile');
-    expect(plugins['./dist/plugins/attachment:attachment']).not.toHaveProperty('historyWindow');
+    expect(plugins['@qqbot/attachment:attachment']).not.toHaveProperty('maxInjectTotalBytes');
+    expect(plugins['@qqbot/attachment:attachment']).not.toHaveProperty('maxPdfPreviewPagesPerFile');
+    expect(plugins['@qqbot/attachment:attachment']).not.toHaveProperty('historyWindow');
     expect(content).not.toContain('QQBOT_ATTACHMENT_MAX_REQUEST_BODY_BYTES');
   });
 

@@ -104,7 +104,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   border: 1px solid #dce3ef;
   border-radius: 8px;
-  background: #f8faff;
+  background:var(--nav);
   box-shadow: inset 3px 0 #b8c9f4;
 }
 
@@ -127,7 +127,7 @@ onBeforeUnmount(() => {
 }
 
 .payload-toolbar code {
-  color: #68758a;
+  color:var(--muted);
   font: 11px/1.35 var(--font-mono, ui-monospace, monospace);
 }
 
@@ -136,7 +136,7 @@ onBeforeUnmount(() => {
   padding: 3px 5px;
   border: 0;
   border-radius: 5px;
-  color: #6e7a8e;
+  color:var(--muted);
   background: transparent;
   font-size: 11px;
   cursor: pointer;
@@ -152,7 +152,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #758094;
+  color:var(--muted);
   font: 10px/1.35 var(--font-mono, ui-monospace, monospace);
 }
 
@@ -175,10 +175,10 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 18px 20px 20px;
   overflow: auto;
-  color: #27344a;
+  color:var(--ink);
   background: transparent;
   font: 12.5px/1.65 var(--font-mono, ui-monospace, monospace);
-  scrollbar-color: #c4cfdf transparent;
+  scrollbar-color:var(--muted) transparent;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -194,7 +194,7 @@ onBeforeUnmount(() => {
 .token-number { color: #7451b7; }
 .token-boolean,
 .token-null { color: #9a650e; }
-.token-plain { color: #56637a; }
+.token-plain { color:var(--muted); }
 
 @media (max-width: 620px) {
   .payload-preview pre {

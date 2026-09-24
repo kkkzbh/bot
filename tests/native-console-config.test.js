@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { prepareConsoleConfig } from '../scripts/prepare-console-config.mjs';
-const template = 'plugins:\n  group:qqbot:\n    config:native-config: {}\n    ./dist/plugins/management-console:management-console: {}\n';
+const template = 'plugins:\n  group:qqbot:\n    config:native-config: {}\n    "@qqbot/management-console:management-console": {}\n';
 describe('native Console configuration deployment', () => {
   it('adopts the configured template once and preserves subsequent operator edits across deployment', () => {
     expect(prepareConsoleConfig(null, template)).toBe(template);
@@ -17,5 +17,14 @@ describe('native Console configuration deployment', () => {
     expect(migrated).toContain('group:qqbot:');
     expect(migrated).not.toContain('group:entry:');
     expect(migrated).toContain('tickInterval: 6000');
+  });
+  it('migrates local plugin packages while retaining disabled state and operator values', () => {
+    const configured = template.replace('"@qqbot/management-console:management-console"', './dist/plugins/management-console:management-console')
+      + '    ~./dist/plugins/reply:voice:\n      voiceOutputEnabled: false\n';
+    const migrated = prepareConsoleConfig(configured, template);
+    expect(migrated).toContain('@qqbot/management-console:management-console');
+    expect(migrated).toContain('~@qqbot/reply:voice');
+    expect(migrated).toContain('voiceOutputEnabled: false');
+    expect(migrated).not.toContain('./dist/plugins/');
   });
 });
