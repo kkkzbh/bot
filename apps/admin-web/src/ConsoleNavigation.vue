@@ -76,7 +76,7 @@ onBeforeUnmount(() => { window.clearInterval(timer); observer?.disconnect(); });
           <section v-for="group in groups" :key="group.name" class="qqbot-nav-group">
             <h2 v-if="group.name">{{ group.name }}</h2>
             <k-activity-link v-for="page in group.pages" :id="page.id" :key="page.id" class="qqbot-nav-entry">
-              <k-icon :name="page.icon" /><span>{{ nativePageNames[page.id] ?? page.name }}</span>
+              <span class="qqbot-nav-icon"><k-icon :name="page.icon" /></span><span>{{ nativePageNames[page.id] ?? page.name }}</span>
             </k-activity-link>
           </section>
           <section v-if="more.length" class="qqbot-nav-group">
@@ -86,7 +86,7 @@ onBeforeUnmount(() => { window.clearInterval(timer); observer?.disconnect(); });
             <div class="qqbot-nav-collapse" :class="{ open: moreOpen }">
               <div>
                 <k-activity-link v-for="page in more" :id="page.id" :key="page.id" class="qqbot-nav-entry" :tabindex="moreOpen ? undefined : -1">
-                  <k-icon :name="page.icon" /><span>{{ nativePageNames[page.id] ?? page.name }}</span>
+                  <span class="qqbot-nav-icon"><k-icon :name="page.icon" /></span><span>{{ nativePageNames[page.id] ?? page.name }}</span>
                 </k-activity-link>
               </div>
             </div>
@@ -131,10 +131,11 @@ onBeforeUnmount(() => { window.clearInterval(timer); observer?.disconnect(); });
 .qqbot-nav-group { position:relative; margin:0 0 18px; }
 .qqbot-nav-group h2 { margin:0 12px 6px; font-size:11px; letter-spacing:2px; color:var(--k-text-light); font-weight:600; }
 .qqbot-nav-entry { position:relative; display:flex; align-items:center; gap:11px; min-height:40px; padding:0 13px; margin:2px 0; color:var(--k-text-normal); text-decoration:none; border-radius:10px; font-size:14px; transition:background-color var(--qq-fast),color var(--qq-fast); }
-.qqbot-nav-entry .k-icon { width:19px; height:19px; flex:none; transition:transform var(--qq-medium) var(--qq-spring); }
+.qqbot-nav-icon { flex:none; display:grid; place-items:center; width:20px; height:20px; transition:transform var(--qq-medium) var(--qq-spring); }
+.qqbot-nav-icon > svg { width:20px; height:20px; }
 .qqbot-nav-entry span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .qqbot-nav-entry:hover { color:var(--k-color-primary); background:color-mix(in srgb,var(--k-hover-bg) 70%,transparent); }
-.qqbot-nav-entry:hover .k-icon { transform:scale(1.1); }
+.qqbot-nav-entry:hover .qqbot-nav-icon { transform:scale(1.1); }
 .qqbot-nav-entry.active { color:var(--k-color-primary); background:transparent; font-weight:600; }
 .qqbot-nav-more { display:flex; align-items:center; gap:6px; width:100%; margin:0; padding:6px 12px; border:0; background:none; color:var(--k-text-light); font:inherit; font-size:12px; letter-spacing:1px; cursor:pointer; border-radius:8px; }
 .qqbot-nav-more:hover { color:var(--k-text-normal); }
