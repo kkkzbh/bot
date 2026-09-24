@@ -13,8 +13,12 @@ export function prepareConsoleConfig(previous, template) {
     delete config.plugins['group:entry'];
     previous = YAML.stringify(config);
   }
-  const entries = config?.plugins?.['group:qqbot'];
-  if (!entries || !Object.keys(entries).some(key => key.replace(/^~/, '') === 'config:native-config')) return template;
+  function pluginKeys(group) {
+    return Object.entries(group ?? {}).flatMap(([key, value]) =>
+      /^~?group:/.test(key) ? [key, ...pluginKeys(value)] : [key]);
+  }
+  const originalKeys = pluginKeys(config?.plugins).map(key => key.replace(/^~/, ''));
+  if (!originalKeys.some(key => key === 'config:native-config' || key.endsWith(':management-console'))) return template;
   let migrated = false;
   function migratePlugins(group) {
     const next = {};
@@ -27,7 +31,9 @@ export function prepareConsoleConfig(previous, template) {
     return next;
   }
   config.plugins = migratePlugins(config.plugins);
-  if (!config.plugins['group:qqbot']['@qqbot/management-console:management-console']) {
+  const keys = pluginKeys(config.plugins);
+  if (!keys.some(key => key.replace(/^~/, '') === 'config:native-config')
+    || !keys.includes('@qqbot/management-console:management-console')) {
     throw new Error('Native management configuration is incomplete; restore the management-console plugin before deploying.');
   }
   return migrated ? YAML.stringify(config) : previous;

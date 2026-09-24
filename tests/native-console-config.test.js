@@ -27,4 +27,8 @@ describe('native Console configuration deployment', () => {
     expect(migrated).toContain('voiceOutputEnabled: false');
     expect(migrated).not.toContain('./dist/plugins/');
   });
+  it('preserves operator regrouping of native management plugins', () => {
+    const configured = template.replace('group:qqbot', 'group:management');
+    expect(prepareConsoleConfig(configured, template)).toBe(configured);
+  });
 });
