@@ -180,10 +180,14 @@ workspace tasks. This service participates in `qqbot.target` start/stop/restart.
 ## Scheduled tasks
 
 Scheduled tasks use the official ChatLuna Agent Trigger service and its console.
+The model-runtime host starts the official Agent plugin after model platforms,
+presets and the QQ connection are ready, so overdue tasks cannot race startup.
 New conversational tasks use `execution.conversation.type: existing` with the
 current native conversation ID, preserving that conversation's history and
 persona. Task execution and delivery belong to ChatLuna; the interactive QQ
 reply transport leaves native Trigger invocations intact.
+Tasks select their source conversation model explicitly. Native
+`outputMode: koishi-element` preserves mention elements in scheduled replies.
 
 Configure the native `trigger` tool with authority 0 to let ordinary users
 manage their own reminders. The native service checks ownership, principal and
