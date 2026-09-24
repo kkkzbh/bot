@@ -2,10 +2,11 @@ import type { ConsoleExtensionContext } from './console-contract';
 import { defineComponent, h, markRaw, type Component } from 'vue';
 import { createPinia } from 'pinia';
 import ConsolePage from './ConsolePage.vue';
+import ConsoleNavigation from './ConsoleNavigation.vue';
 import './element-styles';
 import './styles/index.css';
 import './styles/theme.css';
-import { icons, useConfig } from '@koishijs/client';
+import { icons, useConfig, useColorMode } from '@koishijs/client';
 import { navigation } from './navigation';
 import Overview from './pages/OverviewPage.vue';
 import Logs from './pages/LogsPage.vue';
@@ -21,6 +22,10 @@ export default (ctx: ConsoleExtensionContext) => {
   ctx.theme({ id: 'qqbot-day', name: '小祥 · 晴空' });
   ctx.theme({ id: 'qqbot-night', name: '小祥 · 月夜' });
   const preferences = useConfig(true);
+  const colorMode = useColorMode();
+  ctx.slot({ type: 'status-left', component: ConsoleNavigation,
+    disabled: () => !['qqbot-day', 'qqbot-night'].includes(preferences.value.theme[colorMode.value]),
+  });
   const adoptingTheme = preferences.value.theme.light === 'default-light'
     && preferences.value.theme.dark === 'default-dark';
   if (adoptingTheme) {

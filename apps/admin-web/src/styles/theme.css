@@ -45,7 +45,14 @@ html:is([theme="qqbot-day"],[theme="qqbot-night"]) .layout-activity .k-icon { wi
 html:is([theme="qqbot-day"],[theme="qqbot-night"]) .el-button { border-radius:8px; font-weight:500; }
 html[theme="qqbot-night"] .el-button--primary { --el-button-text-color:#242838; --el-button-hover-text-color:#242838; }
 html:is([theme="qqbot-day"],[theme="qqbot-night"]) :focus-visible { outline:2px solid var(--k-color-primary); outline-offset:3px; }
-.qqbot-layout { --aside-width:200px; }
+/* The native status slot hosts this global, teleported navigation. */
+html:is([theme="qqbot-day"],[theme="qqbot-night"]) { --activity-width:220px; }
+html:is([theme="qqbot-day"],[theme="qqbot-night"]) .layout-activity { display:none; }
+.qqbot-global-navigation { position:fixed; inset:0 auto 0 0; width:var(--activity-width); z-index:90; overflow-y:auto; background:var(--k-side-bg); border-right:1px solid var(--k-color-divider); box-sizing:border-box; }
+.qqbot-global-navigation .nav-entry .k-icon { width:19px; height:19px; flex:none; }
+.qqbot-global-navigation .nav-entry span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.qqbot-global-navigation .qqbot-navigation { min-height:100%; }
+
 .qqbot-navigation { display:flex; flex-direction:column; min-height:100%; padding:24px 14px 18px; box-sizing:border-box; color:var(--k-text-dark); }
 .qqbot-brand { display:flex; align-items:flex-start; gap:10px; margin:0 8px 30px; text-decoration:none; color:var(--k-text-dark); font-size:27px; font-weight:750; letter-spacing:1px; }
 .qqbot-brand > svg { color:var(--k-color-primary); margin-top:7px; flex:none; }
@@ -82,7 +89,7 @@ html:is([theme="qqbot-day"],[theme="qqbot-night"]) :focus-visible { outline:2px 
 .qqbot-form-status svg { color:var(--accent); }
 .qqbot-section-enter-active { transition:opacity .16s,transform .16s; }
 .qqbot-section-enter-from { opacity:0; transform:translateY(4px); }
-@media(max-width:1100px) { .qqbot-console-page { padding:24px; } .qqbot-layout { --aside-width:180px; } }
+@media(max-width:1100px) { .qqbot-console-page { padding:24px; } }
 @media(max-width:768px) {
  .qqbot-console-page { padding:20px 16px; } .qqbot-page-heading h1 { font-size:24px; }
  .qqbot-form-sheet { padding:0 16px; } .qqbot-form-row { grid-template-columns:1fr; gap:14px; padding:18px 0; }

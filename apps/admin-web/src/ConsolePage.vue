@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { onMounted, type Component } from 'vue';
 import { ElMessage } from 'element-plus';
-import { Moon, Sun, Sparkles } from '@lucide/vue';
+import { Moon, Sun } from '@lucide/vue';
 import { useConfig, useColorMode } from '@koishijs/client';
-import { navigation, navigationGroups } from './navigation';
 import type { BotServiceStatus, BotServiceUnit } from '@contracts';
 import { useRuntimeStore, type ApplyState } from '@/stores/runtime';
 import { refreshRuntimeOverview } from '@/stores/runtime-refresh';
@@ -83,21 +82,7 @@ async function applyPendingRestart(): Promise<void> {
 onMounted(() => void refreshRuntimeOverview());
 </script>
 <template>
-  <k-layout left="qqbot-aside" container="qqbot-layout">
-    <template #left>
-      <div class="qqbot-navigation">
-        <router-link to="/qqbot-operations" class="qqbot-brand"><Sparkles :size="22" /><span>小祥<small>管理控制台</small></span></router-link>
-        <nav aria-label="管理功能">
-          <section v-for="category in navigationGroups" :key="category" class="nav-group">
-            <h2>{{ category }}</h2>
-            <router-link v-for="item in navigation.filter(item => item.group === category)" :key="item.id" :to="item.path" class="nav-entry">
-              <component :is="item.icon" :size="19" :stroke-width="1.75" /><span>{{ item.title }}</span>
-            </router-link>
-          </section>
-        </nav>
-        <div class="qqbot-nav-footer"><span class="brand-star">✦</span><span>小祥的工作空间</span></div>
-      </div>
-    </template>
+  <k-layout container="qqbot-layout">
     <template #header><span class="qqbot-breadcrumb">{{ group }}<span>/</span><strong>{{ title }}</strong></span></template>
     <template #menu><button class="qqbot-theme-toggle" :aria-label="colorMode === 'light' ? '切换深色主题' : '切换浅色主题'" :title="colorMode === 'light' ? '切换深色主题' : '切换浅色主题'" @click="toggleTheme"><Moon v-if="colorMode === 'light'" :size="20" /><Sun v-else :size="20" /></button></template>
     <div class="qqbot-console-page">
