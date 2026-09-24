@@ -39,7 +39,6 @@ PY
 else
   export KOISHI_PORT
 fi
-export TASK_AUTOMATION_INTENT_ENABLED="${TASK_AUTOMATION_INTENT_ENABLED:-false}"
 export CHATLUNA_SEARCH_SERVICE_ENABLED="${CHATLUNA_SEARCH_SERVICE_ENABLED:-true}"
 export CHATLUNA_SEARCH_SERVICE_MODE="${CHATLUNA_SEARCH_SERVICE_MODE:-live}"
 export CHATLUNA_SEARCH_SERVICE_TOPK="${CHATLUNA_SEARCH_SERVICE_TOPK:-5}"
@@ -232,7 +231,6 @@ const keep = new Set([
   './dist/plugins/feature-policy:feature-policy',
   './dist/plugins/tool-policy:tool-policy',
   'cron:task',
-  './dist/plugins/automation:automation',
   './dist/plugins/reply:voice',
   'chatluna:0qm1bk',
   './dist/plugins/presets:presets',
@@ -371,10 +369,7 @@ if grep -nE "cannot resolve plugin|property database is not registered|TypeError
   exit 1
 fi
 
-if ! grep -F "dist/plugins/automation:automation" "$LOG_FILE" >/dev/null; then
-  echo "Koishi smoke startup did not load task-automation plugin." >&2
-  exit 1
-fi
+
 
 if ! grep -F "dist/plugins/model-runtime:model-runtime" "$LOG_FILE" >/dev/null; then
   echo "Koishi smoke startup did not load model-runtime plugin." >&2

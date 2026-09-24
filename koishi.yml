@@ -57,10 +57,6 @@ plugins:
       allowedOrigins:
         - ${{ env.QQBOT_ADMIN_ORIGIN }}
         - ${{ env.QQBOT_ADMIN_SSH_ORIGIN }}
-    cron:task: {}
-    ./dist/plugins/automation:automation:
-      pollIntervalMs: ${{ +env.TASK_AUTOMATION_POLL_MS || 30000 }}
-      maxJobsPerUser: ${{ +env.TASK_AUTOMATION_MAX_TASKS_PER_USER || 20 }}
     ./dist/plugins/reply:voice:
       inputEnabled: ${{ env.QQ_VOICE_INPUT_ENABLED !== 'false' }}
       outputEnabled: ${{ env.QQ_VOICE_OUTPUT_ENABLED !== 'false' }}

@@ -21,6 +21,7 @@ it('uses native chat persistence for five turns and exposes only confirmed final
     await ctx.model.prepared();
     await ctx.database.create('chatluna_conversation', { id: 'native', title: 'test', model: 'test/model', preset: 'test' });
     const service: any = {
+      contextManager: { pipeline: () => () => {} },
       currentConfig: { infiniteContext: false, rawOnCensor: false },
       platform: { registerTool: () => () => {} },
       registerCallbacksProvider: () => () => {},

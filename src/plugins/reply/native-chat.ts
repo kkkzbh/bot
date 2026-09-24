@@ -10,6 +10,7 @@ import { createOrderedCallbackManager } from '../shared/chatluna-callbacks.js';
 import { dialogueEvents, dialogueHealth } from '../shared/dialogue-events.js';
 import { requireWorkspaceComputer } from '../shared/workspace.js';
 import { includeAttachmentReferences } from './dialogue/attachment-input.js';
+import { registerScheduledContext } from './scheduled-context.js';
 
 type Turn = { session: Session; requestId: string };
 type Delivery = {
@@ -21,6 +22,7 @@ type Delivery = {
 export function registerNativeChat(ctx: Context, delivery: Delivery) {
   const service = ctx.get('chatluna') as ChatLunaService;
   const disposers: Array<() => void> = [];
+  disposers.push(registerScheduledContext(service));
   const sessions = new Map<string, Session>();
   const failures = new WeakMap<Session, Error>();
   for (const [name, description, createTool] of [
