@@ -1227,6 +1227,9 @@ describe('hbu-jw binding service', () => {
     expect(database.tables.get('hbu_jw_auth_audit')?.at(-1)).toMatchObject({
       eventType: 'credential_refresh_rejected',
     });
+
+    await expect(service.ensureAuthenticated(identity())).resolves.toMatchObject({ kind: 'invalid' });
+    expect(loginCalls).toBe(2);
   });
 
   it('unbind revokes credentials and removes the current QQ session only', async () => {

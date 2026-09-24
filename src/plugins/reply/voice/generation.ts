@@ -1831,8 +1831,10 @@ async function runTtsHealthProbe(
   }
 
   const task = (async () => {
+    const previouslyHealthy = state.lastKnownHealthy;
     let healthy = false;
     let failure: VoiceOutputFailure | null = null;
+    let detail = '';
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -1849,6 +1851,7 @@ async function runTtsHealthProbe(
       healthy = response.ok;
       if (!healthy) {
         const providerCode = await readHttpProviderCode(response);
+        detail = `HTTP ${response.status}${providerCode ? ` ${providerCode}` : ''}`;
         failure = {
           code: 'tts_health_http',
           stage: 'health_probe',
@@ -1858,7 +1861,7 @@ async function runTtsHealthProbe(
         };
       }
     } catch (error) {
-      logger.warn('tts health probe failed: %s', (error as Error).message);
+      detail = timedOut ? 'timeout' : (error as Error).message;
       healthy = false;
       failure = {
         code: timedOut ? 'tts_health_timeout' : 'tts_health_transport',
@@ -1870,6 +1873,9 @@ async function runTtsHealthProbe(
     }
 
     updateTtsCapabilityObservation(state, healthy, failure);
+    // Probes repeat while TTS is down; log only when availability changes.
+    if (healthy && previouslyHealthy === false) logger.info('tts health probe recovered.');
+    if (!healthy && previouslyHealthy !== false) logger.warn('tts health probe failed: %s', detail);
     return healthy;
   })().finally(() => {
     if (state.pendingProbe === task) {

@@ -397,6 +397,37 @@ describe('operational event service', () => {
     expect(event.details).toContain('at createEmbeddings');
   });
 
+  it('merges namespace-less logger warnings with their journal copy and drops known noise', async () => {
+    const database = createDatabase();
+    const journal = (cursor: string, message: string, extra: Record<string, unknown> = {}) => ({
+      cursor, unit: 'qqbot-koishi.service', invocationId: 'a030b1fd7f4c49d2b54c3e7c339eb284', priority: 6,
+      syslogIdentifier: 'env', messageId: null, message, occurredAt: 1_800_000_000_100, ...extra,
+    });
+    const manager = {
+      readServiceFailureJournal: vi.fn(async () => ({ entries: [], cursor: 'cursor-1' })),
+      readRuntimeIssueJournal: vi.fn(async () => ({
+        entries: [
+          journal('j1', '2026-09-24 01:41:18 [W]  [Request] quota exceeded'),
+          journal('j2', '2026-09-24 01:41:18 [W]  [Request] A local log file has been created at /tmp/chatluna/logs/x.log'),
+          journal('j3', '2026-09-24 01:41:18 [W] chatluna_agent No MCP servers available'),
+          journal('j4', '[37:0917/233811.123:ERROR:bus.cc(407)] Failed to connect to the bus: no socket', { unit: 'qqbot-pmhq.service', syslogIdentifier: 'pmhq', priority: 3 }),
+        ],
+        cursor: 'j4',
+      })),
+      getServiceStatuses: vi.fn(async () => []),
+    };
+    const service = new OperationalEventService(database as any, manager as any, createLogger());
+    service.captureRuntimeLog({
+      id: 302, cursor: 'logger-302', timestamp: 1_800_000_000_000, level: 'warn', namespace: '', content: '[Request] quota exceeded',
+    });
+
+    await service.sync();
+    const { items } = await service.list({ view: 'pending', page: 1, pageSize: 20 });
+
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ component: 'koishi', occurrenceCount: 1 });
+  });
+
   it('collects structured errors emitted by other managed services', async () => {
     const database = createDatabase();
     const manager = {

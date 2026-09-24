@@ -11,6 +11,7 @@ import { ChaoxingCatalogService, formatChapterList, formatCourseList } from './c
 import { ChaoxingClient } from './client.js';
 import { requiresChaoxingSession, parseChaoxingCommand, type ChaoxingCommand } from './commands.js';
 import { loadOrCreateKek, resolveKekPath } from './crypto.js';
+import { createDeadlineSyncBackoff, type DeadlineSyncBackoff } from './deadline-backoff.js';
 import { ChaoxingDeadlineService, formatTaskList } from './deadline-service.js';
 import { ChaoxingMenuService, type ChaoxingMenuPuppeteerLike } from './menu.js';
 import {
@@ -205,7 +206,8 @@ export function apply(ctx: Context, config: Config): void {
     await store.cleanupExpiredSignActions(Date.now());
     await store.recoverInterruptedJobs(Date.now());
     worker.start();
-    const sync = (): void => { void syncDeadlines(store, deadline, coordinator); };
+    const backoff = createDeadlineSyncBackoff(runtime.deadlineSyncIntervalMs);
+    const sync = (): void => { void syncDeadlines(store, deadline, coordinator, backoff); };
     initialSyncTimer = setTimeout(sync, Math.min(10_000, runtime.deadlineSyncIntervalMs));
     syncTimer = setInterval(sync, runtime.deadlineSyncIntervalMs);
   });
@@ -563,13 +565,19 @@ function createNotifier(ctx: ChaoxingServicesContext): ChaoxingNotifier {
   };
 }
 
-async function syncDeadlines(store: ChaoxingTaskStore, deadline: ChaoxingDeadlineService, coordinator: ChaoxingOwnerCoordinator): Promise<void> {
+
+async function syncDeadlines(store: ChaoxingTaskStore, deadline: ChaoxingDeadlineService, coordinator: ChaoxingOwnerCoordinator, backoff: DeadlineSyncBackoff): Promise<void> {
   for (const session of await store.listActiveSessions()) {
     const identity = { ownerKey: session.ownerKey, platform: session.platform, qqUserId: session.qqUserId, channelId: session.channelId };
+    if (!backoff.ready(identity.ownerKey)) continue;
     try {
       await coordinator.run(identity.ownerKey, () => deadline.syncIdentity(identity, true));
+      backoff.succeeded(identity.ownerKey);
     } catch (error) {
-      logger.warn('deadline sync failed: owner=%s reason=%s', identity.ownerKey, error instanceof Error ? error.message : String(error));
+      const reason = error instanceof Error ? error.message : String(error);
+      const delayMs = backoff.failed(identity.ownerKey, reason);
+      if (delayMs == null) logger.warn('deadline sync failed: owner=%s reason=%s', identity.ownerKey, reason);
+      else logger.info('deadline sync rate limited: owner=%s reason=%s retryInMinutes=%d', identity.ownerKey, reason, Math.round(delayMs / 60_000));
     }
   }
 }

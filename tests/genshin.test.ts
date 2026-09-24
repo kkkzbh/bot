@@ -509,6 +509,21 @@ describe('genshin binding service', () => {
     });
   });
 
+  it('stops daily auto sign-in after the Mihoyo login expires until the user signs in again', async () => {
+    const signIn = vi.fn(async (): Promise<unknown> => { throw new GenshinTakumiError('请登录后重试（-100）', { retcode: -100, diagnostic: 'test' }); });
+    const { service } = createService({ signIn });
+    const started = await service.startBinding(identity());
+    await completeQrBinding(service, extractToken(started.link));
+
+    await service.runAutoSignIn();
+    await service.runAutoSignIn();
+    expect(signIn).toHaveBeenCalledTimes(1);
+
+    signIn.mockImplementation(async () => ({ status: 'ok', retcode: 0, message: 'OK', totalSignDay: 1 }));
+    await expect(service.manualSignIn(identity())).resolves.toMatchObject({ status: 'ok' });
+    expect(signIn).toHaveBeenCalledTimes(2);
+  });
+
   it('queries the live status for the bound UID and records credential use', async () => {
     const fetchDailyNote = vi.fn(async () => dailyNote());
     const { service, database } = createService({ fetchDailyNote });

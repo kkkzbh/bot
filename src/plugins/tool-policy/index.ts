@@ -24,6 +24,9 @@ import {
 import { normalizeReplyChatMode } from '../shared/reply-chat-mode.js';
 import { normalizeGroupId } from '../shared/group-id.js';
 import { isQqbotInternalToolName } from '../shared/internal-tool-names.js';
+
+/** Upstream run-control tools: trigger runs allow them explicitly, outside the product policy. */
+const RUN_CONTROL_TOOL_NAMES = new Set(['finish_trigger_run']);
 import { createReplyFinalizerToolEntry } from '../reply/index.js';
 import type { ChatLunaTool } from 'koishi-plugin-chatluna/llm-core/platform/types';
 import { createAllowToolMask } from '../shared/tool-mask.js';
@@ -481,7 +484,7 @@ export class ToolPolicyService implements ToolPolicyServiceLike {
     const registered = this.getRuntimeToolNames();
     if (!registered.length) return;
     const unknown = registered
-      .filter((name) => !TOOL_CATALOG_MAP.has(name) && !isQqbotInternalToolName(name))
+      .filter((name) => !TOOL_CATALOG_MAP.has(name) && !isQqbotInternalToolName(name) && !RUN_CONTROL_TOOL_NAMES.has(name))
       .sort((left, right) => left.localeCompare(right, 'zh-CN'));
     const signature = unknown.join('|');
     if (!unknown.length || signature === this.lastUnknownRegistrySignature) return;

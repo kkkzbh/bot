@@ -571,6 +571,10 @@ export class HbuJwService {
         return { kind: 'invalid', reason: '教务账号凭据无法读取，需要重新绑定。' };
       }
     }
+    // CAS rejected this credential (wrong password, disabled account); retrying cannot succeed until the user binds again.
+    if (session?.status === 'invalid' && credential?.lastFailureReason) {
+      return { kind: 'invalid', reason: session.lastFailureReason ?? '教务账号凭据已失效，请重新发送“教务绑定”。' };
+    }
     if (session?.status === 'active') {
       if (!credential || !credentialPayload) {
         throw new Error(`active hbu-jw session is missing credential: owner=${identity.ownerKey}`);

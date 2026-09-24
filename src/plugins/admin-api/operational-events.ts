@@ -106,7 +106,26 @@ const SYSTEMD_JOB_FAILED_MESSAGE_ID = 'be02cf6855d2428ba40df7e9d022f03d';
 const MAX_PENDING_RUNTIME_LOGS = 5_000;
 const MAX_RUNTIME_EVENT_DETAILS = 64_000;
 const LIVE_JOURNAL_DUPLICATE_WINDOW_MS = 500;
-const KOISHI_LOG_PATTERN = /^(?:\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\s+)?\[([EW])\]\s+(\S+)\s+([\s\S]+)$/u;
+// Koishi prints "[W] <namespace> <content>"; an empty namespace leaves two spaces after the level.
+const KOISHI_LOG_PATTERN = /^(?:\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\s+)?\[([EW])\] (\S*)\s*([\s\S]+)$/u;
+/** Messages that are expected in this deployment and never need operator action. */
+const KNOWN_NOISE_PATTERNS = [
+  /A local log file has been created at /u, // ChatLuna points at its debug dump; the failure itself is logged separately.
+  /No MCP servers available/u, // No MCP servers are configured by design.
+  /:ERROR:bus\.cc\(\d+\)\] Failed to connect to the bus/u, // Headless QQ has no D-Bus session.
+  /Failed to add pause process to systemd sandbox cgroup/u, // Rootless podman without a user bus.
+  /duplicate plugin detected: status\b/u, // Koishi re-forks the status plugin while reloading the console group.
+  /ERR_IPC_CHANNEL_CLOSED/u, // The Koishi worker reports its closed IPC channel while stopping.
+];
+
+function isKnownNoise(content: string): boolean {
+  return KNOWN_NOISE_PATTERNS.some((pattern) => pattern.test(content));
+}
+
+/** Logger namespaces and journal identifiers name the same component differently. */
+function componentName(name: string | null | undefined): string {
+  return name?.trim().replace(/_/gu, '-') || 'koishi';
+}
 const EXTERNAL_LOG_LEVEL_PATTERN = /\[(ERROR|WARN(?:ING)?|FATAL|CRITICAL)\]/iu;
 const RUNTIME_FAILURE_PATTERN = /\b(?:uncaught|unhandled rejection|fatal|panic|traceback|exception|error:|failed(?:\s|:)|failure(?:\s|:))\b/iu;
 const DECORATIVE_ERROR_PATTERN = /^=+[^=].*=+$/u;
@@ -216,10 +235,10 @@ function runtimeTitle(issue: RuntimeIssue): string {
 function runtimeIssueFromLog(entry: AdminLogEntry): RuntimeIssue | null {
   if (entry.level !== 'error' && entry.level !== 'warn') return null;
   if (entry.namespace === 'admin-api' && entry.content.startsWith('operational event ')) return null;
-  if (DECORATIVE_ERROR_PATTERN.test(entry.content.trim())) return null;
+  if (DECORATIVE_ERROR_PATTERN.test(entry.content.trim()) || isKnownNoise(entry.content)) return null;
   return {
     severity: entry.level === 'error' ? 'error' : 'warning',
-    component: entry.namespace,
+    component: componentName(entry.namespace),
     content: entry.content,
     occurredAt: entry.timestamp,
     occurrenceId: `logger-${entry.id}`,
@@ -231,14 +250,14 @@ function runtimeIssueFromLog(entry: AdminLogEntry): RuntimeIssue | null {
 function runtimeIssueFromJournal(
   entry: Awaited<ReturnType<AdminRuntimeManager['readRuntimeIssueJournal']>>['entries'][number],
 ): RuntimeIssue | null {
-  if (!entry.message || entry.messageId === SYSTEMD_JOB_FAILED_MESSAGE_ID) return null;
+  if (!entry.message || entry.messageId === SYSTEMD_JOB_FAILED_MESSAGE_ID || isKnownNoise(entry.message)) return null;
   const koishiLog = entry.message.match(KOISHI_LOG_PATTERN);
   if (koishiLog) {
     const [, level, component, content] = koishiLog;
     if (DECORATIVE_ERROR_PATTERN.test(content.trim())) return null;
     return {
       severity: level === 'E' ? 'error' : 'warning',
-      component,
+      component: componentName(component),
       content,
       occurredAt: entry.occurredAt,
       occurrenceId: entry.cursor,
@@ -253,7 +272,7 @@ function runtimeIssueFromJournal(
       if (['error', 'fatal', 'critical', 'warn', 'warning'].includes(level)) {
         return {
           severity: ['error', 'fatal', 'critical'].includes(level) ? 'error' : 'warning',
-          component: String(payload.component ?? payload.logger ?? entry.syslogIdentifier ?? entry.unit),
+          component: componentName(String(payload.component ?? payload.logger ?? entry.syslogIdentifier ?? entry.unit)),
           content: entry.message,
           occurredAt: entry.occurredAt,
           occurrenceId: entry.cursor,
@@ -269,7 +288,7 @@ function runtimeIssueFromJournal(
   if (externalLevel) {
     return {
       severity: externalLevel === 'WARN' || externalLevel === 'WARNING' ? 'warning' : 'error',
-      component: entry.syslogIdentifier || entry.unit,
+      component: componentName(entry.syslogIdentifier || entry.unit),
       content: entry.message,
       occurredAt: entry.occurredAt,
       occurrenceId: entry.cursor,

@@ -13,6 +13,7 @@ import {
   videoProgressEnc,
 } from '../src/plugins/chaoxing/client.js';
 import { requiresChaoxingSession, parseChaoxingCommand } from '../src/plugins/chaoxing/commands.js';
+import { createDeadlineSyncBackoff } from '../src/plugins/chaoxing/deadline-backoff.js';
 import { ChaoxingDeadlineService, filterPendingTasks } from '../src/plugins/chaoxing/deadline-service.js';
 import { ChaoxingOwnerCoordinator } from '../src/plugins/chaoxing/owner-coordinator.js';
 import {
@@ -712,5 +713,22 @@ describe('chaoxing local contracts', () => {
     releaseFirst();
     await Promise.all([first, second]);
     expect(events).toEqual(['first-start', 'other', 'first-end', 'second']);
+  });
+});
+
+describe('deadline sync backoff', () => {
+  it('skips a rate-limited owner for doubling intervals and resets after success', () => {
+    let now = 0;
+    const backoff = createDeadlineSyncBackoff(900_000, () => now);
+    expect(backoff.failed('a', '学习通请求失败（502）。')).toBeNull();
+    expect(backoff.ready('a')).toBe(true);
+    expect(backoff.failed('a', '请勿频繁操作')).toBe(1_800_000);
+    expect(backoff.ready('a')).toBe(false);
+    expect(backoff.ready('b')).toBe(true);
+    now = 1_800_000;
+    expect(backoff.ready('a')).toBe(true);
+    expect(backoff.failed('a', '请勿频繁操作')).toBe(3_600_000);
+    backoff.succeeded('a');
+    expect(backoff.failed('a', '请勿频繁操作')).toBe(1_800_000);
   });
 });

@@ -417,6 +417,8 @@ export class GenshinService {
     const signDate = formatDateInTimeZone(now, this.config.timezone);
     const credentials = await this.store.listActiveCredentials();
     for (const credential of credentials) {
+      // An expired Mihoyo login fails every day until the user signs manually or binds again.
+      if (credential.lastFailureReason?.startsWith(LOGIN_EXPIRED_REASON_PREFIX)) continue;
       try {
         const existing = await this.store.findSuccessfulSignIn(credential.ownerKey, credential.uid, signDate);
         if (existing) continue;
@@ -480,7 +482,8 @@ export class GenshinService {
       return signInReply(role, result);
     } catch (error) {
       const result = signFailure(error);
-      await this.store.markCredentialFailure(credential.id, result.message, now);
+      const reason = result.retcode === LOGIN_EXPIRED_RETCODE ? `${LOGIN_EXPIRED_REASON_PREFIX}${result.message}` : result.message;
+      await this.store.markCredentialFailure(credential.id, reason, now);
       await this.store.recordSignIn(signInRecordRow({
         ownerKey: credential.ownerKey,
         role,
@@ -647,6 +650,10 @@ function signInReply(role: GenshinGameRole, result: GenshinSignResult): SignInRe
     totalSignDay: result.totalSignDay,
   };
 }
+
+/** Takumi retcode for an expired or revoked Mihoyo login. */
+const LOGIN_EXPIRED_RETCODE = -100;
+const LOGIN_EXPIRED_REASON_PREFIX = 'login_expired: ';
 
 function signFailure(error: unknown): { retcode: number; message: string } {
   if (error instanceof GenshinTakumiError) {
