@@ -165,6 +165,7 @@ plugins:
       sendThinkingMessage: false
       messageQueue: false
       defaultChatMode: plugin
+      outputMode: koishi-element
       defaultPreset: sakiko
       rawOnCensor: false
       infiniteContext: true
