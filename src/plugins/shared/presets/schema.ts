@@ -175,12 +175,29 @@ export const ContextPresetBlockSchema = z.discriminatedUnion('type', [
         .strict()
 ]) as z.ZodType<ContextPresetBlock>
 
+const RoutineClockSchema = z
+    .string()
+    .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, 'Expected HH:MM in 24-hour time.')
+
+export const RoleRoutineSlotSchema = z
+    .object({
+        days: z.enum(['daily', 'weekday', 'weekend']),
+        start: RoutineClockSchema,
+        end: RoutineClockSchema,
+        state: PromptTextSchema
+    })
+    .strict()
+    .refine((slot) => slot.start !== slot.end, {
+        message: 'Routine slot start and end must differ.'
+    }) as z.ZodType<RoleRoutineSlot>
+
 export const RolePresetDefinitionV1Schema = z
     .object({
         schemaVersion: z.literal(1),
         id: PresetIdSchema,
         displayName: z.string().trim().min(1),
-        messages: z.array(PresetMessageSchema)
+        messages: z.array(PresetMessageSchema),
+        routine: z.array(RoleRoutineSlotSchema).optional()
     })
     .strict() as z.ZodType<RolePresetDefinitionV1>
 
@@ -399,11 +416,18 @@ export type ContextPresetBlock =
           maxOutputTokens: number
           postHandler: PresetPostHandlerConfig | null
       }
+export interface RoleRoutineSlot {
+    days: 'daily' | 'weekday' | 'weekend'
+    start: string
+    end: string
+    state: string
+}
 export interface RolePresetDefinitionV1 {
     schemaVersion: 1
     id: string
     displayName: string
     messages: PresetMessage[]
+    routine?: RoleRoutineSlot[]
 }
 export interface ContextPresetDefinitionV1 {
     schemaVersion: 1

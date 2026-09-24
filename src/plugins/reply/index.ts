@@ -56,6 +56,7 @@ export {
   buildProactiveOpeningState,
   buildUserContextReference,
   formatUtc8Now,
+  resolvePersonaRoutineState,
   resolveUserTurnIntentState,
   type NaturalTriggerReference,
   type ProactiveOpeningState,

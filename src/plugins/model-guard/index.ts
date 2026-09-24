@@ -4,6 +4,7 @@ import {
   formatStructuredLogBlock,
   buildProactiveOpeningState,
   buildUserContextReference,
+  resolvePersonaRoutineState,
   resolveUserTurnIntentState,
 } from '../reply/index.js';
 import {
@@ -18,6 +19,7 @@ import {
   type QqbotChatLunaContextOptionsLike,
 } from '../shared/chatluna-conversation.js';
 import { beginPromptAssemblyTurn, registerPromptFragment } from '../shared/prompt-context/index.js';
+import type { RoleRoutineSlot } from '../shared/presets/schema.js';
 import { resolveSessionDisplayName } from '../shared/session/index.js';
 import { getNaturalTriggerState } from '../triggers/group-natural/index.js';
 import { syncRoomModelToMainBinding } from './hot-switch.js';
@@ -27,7 +29,10 @@ const ChatLunaChains = require('koishi-plugin-chatluna/chains') as {
 };
 
 export const name = 'chatluna-model-guard';
-export const inject = ['chatluna', 'database', 'modelConfig', 'promptFragmentPolicy'];
+export const inject = {
+  required: ['chatluna', 'database', 'modelConfig', 'promptFragmentPolicy'],
+  optional: ['qqbotPresets'],
+} as const;
 
 export interface Config {}
 
@@ -60,6 +65,11 @@ type ContextServices = {
   chatluna?: ChatLunaLike;
   modelConfig?: ModelConfigService;
   promptFragmentPolicy?: PromptFragmentPolicyServiceLike;
+  qqbotPresets?: {
+    getContextPreset: (id: string, throwError: false) => {
+      value?: { role: { definition: { routine?: RoleRoutineSlot[] } } };
+    };
+  };
 };
 
 type MiddlewareContextLike = {
@@ -165,11 +175,13 @@ export function apply(ctx: Context, config: Config = {}): void {
         if (!inputMessage) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
         const room = resolveChatLunaRoomLike(context.options);
         const conversationId = room?.conversationId?.trim();
+        let routine: RoleRoutineSlot[] | undefined;
         if (conversationId) {
           const contextPresetId = room?.preset?.trim();
           if (!contextPresetId) {
             throw new Error(`conversation ${conversationId} has no canonical context preset id.`);
           }
+          routine = services.qqbotPresets?.getContextPreset(contextPresetId, false).value?.role.definition.routine;
           const fragmentPolicy = await promptFragmentPolicy.get(contextPresetId);
           beginPromptAssemblyTurn(conversationId, {
             turnId: context.options?.messageId,
@@ -178,7 +190,8 @@ export function apply(ctx: Context, config: Config = {}): void {
         }
         const turnIntent = resolveUserTurnIntentState(session.stripped?.content, inputMessage.content);
         const userName = resolveSessionDisplayName(session);
-        const contextReference = buildUserContextReference(userName);
+        const now = Date.now();
+        const contextReference = buildUserContextReference(userName, now, resolvePersonaRoutineState(routine, now));
         const naturalTrigger = getNaturalTriggerState(session as unknown as Record<string, unknown>);
         if (conversationId) {
           registerPromptFragment(conversationId, {

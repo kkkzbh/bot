@@ -1,3 +1,6 @@
+import type { RoleRoutineSlot } from '../../shared/presets/schema.js';
+import { resolveRoutineState } from '../../shared/presets/routine.js';
+
 const FIXED_TIMEZONE = 'Asia/Shanghai';
 const XML_MENTION_PATTERN = /<at\b[^>]*\/?>/gi;
 const CQ_MENTION_PATTERN = /\[CQ:at,[^\]]+\]/gi;
@@ -146,14 +149,27 @@ export function formatUtc8Now(now = Date.now()): string {
   return `${lookup.get('year')}-${lookup.get('month')}-${lookup.get('day')} ${lookup.get('hour')}:${lookup.get('minute')}:${lookup.get('second')}`;
 }
 
-export function buildUserContextReference(userName: string, now = Date.now()): {
+export function buildUserContextReference(
+  userName: string,
+  now = Date.now(),
+  personaState: string | null = null,
+): {
   user_name: string;
   local_time: string;
   timezone: string;
+  persona_state?: string;
 } {
   return {
     user_name: userName.trim() || '用户',
     local_time: formatUtc8Now(now),
     timezone: FIXED_TIMEZONE,
+    ...(personaState ? { persona_state: personaState } : {}),
   };
+}
+
+export function resolvePersonaRoutineState(
+  routine: readonly RoleRoutineSlot[] | undefined,
+  now = Date.now(),
+): string | null {
+  return resolveRoutineState(routine, FIXED_TIMEZONE, now);
 }
