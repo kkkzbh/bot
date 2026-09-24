@@ -41,7 +41,7 @@ async function run(action: 'start' | 'stop' | 'restart') {
   if (action !== 'start') {
     try {
       await ElMessageBox.confirm(action === 'stop'
-        ? '停止 QQBot？消息收发、业务任务和公网功能将停止，管理网页仍可使用。'
+        ? '停止 QQBot？消息收发、业务任务、公网功能及原生控制台将停止。恢复需要通过 SSH 或独立控制接口启动服务。'
         : '重启 QQBot？运行中的业务会短暂中断，QQ 登录进程将保留。',
       action === 'stop' ? '停止 QQBot' : '重启 QQBot', { type: 'warning', confirmButtonText: '确认', cancelButtonText: '取消' });
     } catch { return; }
