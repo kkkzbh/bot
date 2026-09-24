@@ -2899,11 +2899,14 @@ describe('qq voice plugin', () => {
         response: createChatReplyV1Response('第 2 轮回复', 'abc12342'),
       },
       {
+        sent: [
+          '篮球……国一？',
+          '这问题问得没头没脑的。我对篮球没什么兴趣，也不清楚你指的是哪个所谓"国一"。',
+          '如果你是想讨论体育话题，建议你找别人。不过如果是和音乐或演出相关的事，我倒可以听听。',
+        ],
         visible: [
           '篮球……国一？',
-          '',
           '这问题问得没头没脑的。我对篮球没什么兴趣，也不清楚你指的是哪个所谓"国一"。',
-          '',
           '如果你是想讨论体育话题，建议你找别人。不过如果是和音乐或演出相关的事，我倒可以听听。',
         ].join('\n'),
         response: createRawChatReplyV1Response([
@@ -2968,7 +2971,7 @@ describe('qq voice plugin', () => {
       expect(context.options.responseMessage).toBeNull();
     }
 
-    expect(extractSentMessagePayloads(bot)).toEqual(turnResponses.map((turn) => turn.visible));
+    expect(extractSentMessagePayloads(bot)).toEqual(turnResponses.flatMap((turn) => turn.sent ?? [turn.visible]));
     expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledTimes(5);
     for (let turn = 1; turn <= 5; turn += 1) {
       expect(chatluna.reconcileDeliveredHistory).toHaveBeenNthCalledWith(
