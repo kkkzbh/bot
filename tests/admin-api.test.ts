@@ -50,7 +50,6 @@ import {
 } from '../src/plugins/admin-api/server.js';
 import { voiceFeatureSettingKeys } from '../src/admin/contracts/index.js';
 import { ModelConfigError } from '../src/plugins/model-config/index.js';
-import { NaturalTriggerConfigError } from '../src/plugins/natural-trigger-config/errors.js';
 import type { RedactedResolvedBinding } from '../src/plugins/model-config/types.js';
 
 const tempDirs: string[] = [];
@@ -230,58 +229,6 @@ function createModelConfigService() {
   };
 }
 
-function createNaturalTriggerConfigService() {
-  let state = {
-    schemaVersion: 1 as const,
-    savedRevision: 1,
-    appliedRevision: 1,
-    pending: false,
-    updatedAt: '2026-07-28T00:00:00.000Z',
-    config: {
-      enabled: true,
-      allowedGroupIds: ['100'],
-      voiceAdmission: { enabled: true },
-      mechanisms: {
-        quote: { enabled: true },
-        alias: { enabled: true, aliases: ['祥子'] },
-        heuristic: { enabled: true },
-        focus: { enabled: true, windowMs: 300_000 },
-        random: { enabled: true, probability: 0.25 },
-      },
-      modelDecision: { minConfidence: 0.62 },
-      pacing: { minReplyIntervalMs: 2_000 },
-      antiSpam: {
-        enabled: true,
-        windowMs: 10_000,
-        threshold: 10,
-        muteMs: 180_000,
-      },
-    },
-  };
-  return {
-    getState: vi.fn(() => structuredClone(state)),
-    put: vi.fn(async (input: { expectedRevision: number; config: typeof state.config }) => {
-      if (input.expectedRevision !== state.savedRevision) {
-        throw new NaturalTriggerConfigError(
-          'revision_conflict',
-          'natural trigger revision conflict',
-          {
-            expectedRevision: input.expectedRevision,
-            actualRevision: state.savedRevision,
-          },
-        );
-      }
-      state = {
-        ...state,
-        savedRevision: state.savedRevision + 1,
-        pending: true,
-        config: structuredClone(input.config),
-      };
-      return structuredClone(state);
-    }),
-  };
-}
-
 function createPromptFragmentPolicyService() {
   const states = new Map<string, {
     revision: number;
@@ -371,7 +318,6 @@ function createRuntime(dir: string, extra: Record<string, unknown> = {}) {
     upsert: vi.fn(async () => undefined),
   };
   const modelConfig = createModelConfigService();
-  const naturalTriggerConfig = createNaturalTriggerConfigService();
   const promptFragmentPolicy = createPromptFragmentPolicyService();
   const codexBridge = createOAuthBridge('codex_oauth');
   const copilotBridge = createOAuthBridge('oauth_device');
@@ -387,7 +333,6 @@ function createRuntime(dir: string, extra: Record<string, unknown> = {}) {
     chatluna: createChatLunaService(),
     qqbotPresets: createChatLunaService().preset,
     modelConfig,
-    naturalTriggerConfig,
     promptFragmentPolicy,
     codexBridge,
     copilotBridge,
@@ -400,7 +345,6 @@ function createRuntime(dir: string, extra: Record<string, unknown> = {}) {
     database,
     preset: ctx.qqbotPresets,
     modelConfig: ctx.modelConfig,
-    naturalTriggerConfig: ctx.naturalTriggerConfig,
     promptFragmentPolicy: ctx.promptFragmentPolicy,
     codexBridge: ctx.codexBridge,
     copilotBridge: ctx.copilotBridge,
@@ -632,7 +576,6 @@ describe('independent admin API plugin', () => {
     expect(getPaths).toContain('/api/admin/v1/events/summary');
     expect(getPaths).toContain('/api/admin/v1/events/:id');
     expect(getPaths).toContain('/api/admin/v1/models');
-    expect(getPaths).toContain('/api/admin/v1/natural-trigger');
     expect(getPaths).toContain('/api/admin/v1/agent');
     expect(getPaths).toContain('/api/admin/v1/agent/tools/policy');
     expect(getPaths).toContain('/api/admin/v1/agent/skills/:id/content');
@@ -670,7 +613,6 @@ describe('independent admin API plugin', () => {
     expect(postPaths).not.toContain('/api/admin/v1/agent/sub-agents');
     expect(postPaths).not.toContain('/api/admin/v1/agent/trigger/tasks');
     expect(putPaths).toContain('/api/admin/v1/models');
-    expect(putPaths).toContain('/api/admin/v1/natural-trigger');
     expect(putPaths).toContain('/api/admin/v1/agent/mcp/server');
     expect(putPaths).toContain('/api/admin/v1/agent/skills/:id/config');
     expect(putPaths).toContain('/api/admin/v1/agent/plugins/workspace');
@@ -804,86 +746,6 @@ describe('independent admin API plugin', () => {
     });
     expect(promptFragmentPolicy.put).toHaveBeenCalledTimes(1);
     expect(promptFragmentPolicy.reset).toHaveBeenCalledWith('sakiko', 1);
-  });
-
-  it.each([true, false])('serves and saves the typed natural trigger aggregate with active voice input %s', async (inputEnabled) => {
-    vi.stubEnv('QQ_VOICE_INPUT_ENABLED', String(!inputEnabled));
-    const featurePolicy = {
-      listAdminGroupScopes: vi.fn(async () => [
-        {
-          groupId: '100',
-          roomId: 1,
-          roomName: '测试群',
-          conversationId: 'conversation-1',
-          visibility: 'public',
-          updatedAt: 10,
-        },
-      ]),
-    };
-    const { server, naturalTriggerConfig } = createRuntime(
-      createTempDir(),
-      { featurePolicy, qqbotVoice: { inputEnabled } },
-    );
-    const readNaturalTrigger = server.get.mock.calls.find(
-      (call) => call[0] === '/api/admin/v1/natural-trigger',
-    )?.[1];
-    const saveNaturalTrigger = server.put.mock.calls.find(
-      (call) => call[0] === '/api/admin/v1/natural-trigger',
-    )?.[1];
-
-    const read = createKoaCtx();
-    await readNaturalTrigger(read);
-    expect(read.status).toBe(200);
-    expect(read.body).toEqual(expect.objectContaining({
-      schemaVersion: 1,
-      savedRevision: 1,
-      appliedRevision: 1,
-      pending: false,
-      groupOptions: [{ groupId: '100', roomName: '测试群' }],
-      voiceInputEnabled: inputEnabled,
-      decisionBinding: expect.objectContaining({
-        mode: 'disabled',
-        available: false,
-      }),
-    }));
-
-    const nextConfig = structuredClone((read.body as any).config);
-    nextConfig.mechanisms.random.probability = 0.1;
-    const save = createKoaCtx({
-      method: 'PUT',
-      origin: 'https://admin.example.com',
-      body: { expectedRevision: 1, config: nextConfig },
-    });
-    await saveNaturalTrigger(save);
-    expect(save.status).toBe(200);
-    expect(save.body).toEqual(expect.objectContaining({
-      savedRevision: 2,
-      appliedRevision: 1,
-      pending: true,
-      restartRequired: true,
-      reasons: ['naturalTrigger'],
-    }));
-    expect(naturalTriggerConfig.put).toHaveBeenCalledWith({
-      expectedRevision: 1,
-      config: nextConfig,
-    });
-
-    const conflict = createKoaCtx({
-      method: 'PUT',
-      origin: 'https://admin.example.com',
-      body: { expectedRevision: 1, config: nextConfig },
-    });
-    await saveNaturalTrigger(conflict);
-    expect(conflict.status).toBe(409);
-    expect(conflict.body).toMatchObject({
-      error: {
-        code: 'conflict',
-        details: {
-          expectedRevision: 1,
-          actualRevision: 2,
-        },
-      },
-    });
   });
 
   it('restarts the services implied by pending configuration and clears apply state', async () => {

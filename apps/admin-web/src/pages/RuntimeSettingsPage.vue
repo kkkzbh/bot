@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { onBeforeRouteLeave } from 'vue-router';
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import Schema from 'schemastery';
 import { Search, Check, Circle } from '@lucide/vue';
 import { ElMessage as message, ElMessageBox as messageBox } from 'element-plus';
@@ -14,20 +14,8 @@ const original = ref<Record<string, unknown>>({});
 const saving = ref(false);
 const clearSecrets = ref<string[]>([]);
 const runtime = useRuntimeStore();
-const categories = ['对话', '语音', '校园服务', '原神'];
-const category = ref('对话');
 const search = ref('');
-const showAdvanced = ref(false);
-function fieldCategory(key: string) {
-  if (key.startsWith('QQ_VOICE_')) return '语音';
-  if (key.startsWith('GENSHIN_')) return '原神';
-  if (/^(HBU_|CAMPUS_|CHAOXING_|ZYH_)/.test(key)) return '校园服务';
-  return '对话';
-}
-const visibleFields = computed(() => fields.value.filter(field => {
-  if (search.value.trim()) return field.label.includes(search.value.trim());
-  return fieldCategory(field.key) === category.value && (showAdvanced.value || !/(?:_PATH|_URL|_TIMEOUT_MS|_INTERVAL_MS|_TTL_MS|_TOKEN_FILE|_APP_VERSION|_ACT_ID)$/.test(field.key));
-}));
+const visibleFields = computed(() => fields.value.filter(field => field.label.includes(search.value.trim())));
 const formDraft = computed({
   get: () => Object.fromEntries(visibleFields.value.map(field => [field.label, draft.value[field.label]])),
   set: (value: Record<string, unknown>) => {
@@ -68,10 +56,17 @@ async function save() {
   } catch (error) { message.error(error instanceof Error ? error.message : String(error)); }
   finally { saving.value = false; }
 }
-onBeforeRouteLeave(async () => {
+async function confirmLeave() {
   if (!changes.value.length) return true;
-  try { await messageBox.confirm('放弃尚未保存的参数？'); return true; } catch { return false; }
-});
+  try {
+    await messageBox.confirm('放弃尚未保存的参数？', '离开部署凭据？', {
+      confirmButtonText: '放弃并离开', cancelButtonText: '继续编辑', type: 'warning',
+    });
+    return true;
+  } catch { return false; }
+}
+onBeforeRouteLeave(confirmLeave);
+onBeforeRouteUpdate(confirmLeave);
 onMounted(() => load().catch(error => message.error(String(error))));
 </script>
 <template>
@@ -79,12 +74,8 @@ onMounted(() => load().catch(error => message.error(String(error))));
     <el-input v-model="search" placeholder="搜索全部参数" aria-label="搜索全部参数" clearable><template #prefix><Search :size="16" /></template></el-input>
     <el-button type="primary" :disabled="!changes.length" :loading="saving" @click="save">保存更改</el-button>
   </div>
-  <div class="qqbot-tabs" role="tablist" aria-label="运行参数分类">
-    <button v-for="item in categories" :key="item" role="tab" :aria-selected="!search.trim() && category === item" @click="category = item; search = ''">{{ item }}</button>
-  </div>
-  <div class="parameter-options"><el-checkbox v-model="showAdvanced" :disabled="!!search.trim()">显示进阶参数</el-checkbox></div>
   <div v-if="visibleFields.length" class="qqbot-form-sheet parameter-sheet">
-    <k-form v-model="formDraft" :schema="schema" :initial="formOriginal"><template #title>{{ search.trim() ? '搜索结果' : category + '设置' }}</template></k-form>
+    <k-form v-model="formDraft" :schema="schema" :initial="formOriginal"><template #title>部署连接与凭据</template></k-form>
     <div v-for="field in visibleFields.filter(field => field.type === 'secret' && field.configured)" :key="field.key" class="secret-action">
       <el-checkbox v-model="clearSecrets" :label="field.key">清空{{ field.label }}</el-checkbox>
     </div>
@@ -95,7 +86,6 @@ onMounted(() => load().catch(error => message.error(String(error))));
 <style scoped>
 .parameter-toolbar { display:flex; justify-content:space-between; gap:16px; margin-bottom:8px; }
 .parameter-toolbar > .el-input { max-width:320px; }
-.parameter-options { display:flex; align-items:center; justify-content:flex-end; gap:16px; color:var(--muted); font-size:12px; margin-bottom:12px; }
 .parameter-sheet :deep(.k-form) { margin:0; }
 .parameter-sheet :deep(.k-schema-header) { display:none; }
 .parameter-sheet :deep(.k-schema-item) { padding:10px 0; border-bottom:1px solid var(--line); }

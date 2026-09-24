@@ -12,7 +12,6 @@ LOG_FILE="$SMOKE_RUNTIME_DIR/koishi.log"
 TMP_KOISHI_YML="$SMOKE_RUNTIME_DIR/koishi.yml"
 export QQBOT_MODEL_CONFIG_PATH="$SMOKE_RUNTIME_DIR/model-config.json"
 export QQBOT_MODEL_CONFIG_KEK_PATH="$SMOKE_RUNTIME_DIR/model-config.kek"
-export QQBOT_NATURAL_TRIGGER_CONFIG_PATH="$SMOKE_RUNTIME_DIR/natural-trigger.json"
 export SQLITE_PATH="$SMOKE_RUNTIME_DIR/koishi.db"
 export SMOKE_AGENT_DATA_DIR="$SMOKE_RUNTIME_DIR/data/chatluna"
 export SMOKE_COMPUTER_DIR="$SMOKE_RUNTIME_DIR/computer"
@@ -158,39 +157,6 @@ await modelConfig.createInitial({
 });
 NODE
 
-node --input-type=module <<'NODE'
-import { writeNaturalTriggerConfigDocumentAtomic } from './dist/plugins/natural-trigger-config/store.js';
-
-await writeNaturalTriggerConfigDocumentAtomic(
-  process.env.QQBOT_NATURAL_TRIGGER_CONFIG_PATH,
-  {
-    schemaVersion: 1,
-    savedRevision: 1,
-    appliedRevision: 0,
-    updatedAt: new Date().toISOString(),
-    config: {
-      enabled: false,
-      allowedGroupIds: [],
-      voiceAdmission: { enabled: false },
-      mechanisms: {
-        quote: { enabled: true },
-        alias: { enabled: false, aliases: [] },
-        heuristic: { enabled: false },
-        focus: { enabled: false, windowMs: 0 },
-        random: { enabled: false, probability: 0 },
-      },
-      modelDecision: { minConfidence: 0.62 },
-      pacing: { minReplyIntervalMs: 0 },
-      antiSpam: {
-        enabled: false,
-        windowMs: 10000,
-        threshold: 10,
-        muteMs: 180000,
-      },
-    },
-  },
-);
-NODE
 
 ln -s "$ROOT_DIR/dist" "$SMOKE_RUNTIME_DIR/dist"
 ln -s "$ROOT_DIR/node_modules" "$SMOKE_RUNTIME_DIR/node_modules"
@@ -357,17 +323,17 @@ fi
 
 
 
-if ! grep -F "dist/plugins/model-runtime:model-runtime" "$LOG_FILE" >/dev/null; then
+if ! grep -F "loader apply plugin @qqbot/model-runtime:model-runtime" "$LOG_FILE" >/dev/null; then
   echo "Koishi smoke startup did not load model-runtime plugin." >&2
   exit 1
 fi
 
-if ! grep -F "dist/plugins/reply:voice" "$LOG_FILE" >/dev/null; then
+if ! grep -F "loader apply plugin @qqbot/reply:voice" "$LOG_FILE" >/dev/null; then
   echo "Koishi smoke startup did not load qq-voice plugin." >&2
   exit 1
 fi
 
-if ! grep -F "dist/plugins/web-run:web" "$LOG_FILE" >/dev/null; then
+if ! grep -F "loader apply plugin @qqbot/web-run:web" "$LOG_FILE" >/dev/null; then
   echo "Koishi smoke startup did not load chatluna-web-run-service plugin." >&2
   exit 1
 fi
@@ -377,13 +343,13 @@ if ! grep -F "registered web_run capabilities=" "$LOG_FILE" >/dev/null; then
   exit 1
 fi
 
-if ! grep -F "dist/plugins/model-guard" "$LOG_FILE" >/dev/null; then
+if ! grep -F "loader apply plugin @qqbot/model-guard" "$LOG_FILE" >/dev/null; then
   echo "Koishi smoke startup did not load chatluna-model-guard plugin." >&2
   exit 1
 fi
 
 
-if ! grep -F "dist/plugins/admin-api:admin-api" "$LOG_FILE" >/dev/null; then
+if ! grep -F "loader apply plugin @qqbot/admin-api:admin-api" "$LOG_FILE" >/dev/null; then
   echo "Koishi smoke startup did not load admin-api plugin." >&2
   exit 1
 fi

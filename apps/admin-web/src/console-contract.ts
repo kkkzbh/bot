@@ -1,8 +1,11 @@
 import type { App, Component } from 'vue';
+import type { Router } from 'vue-router';
 
 /** Public Console extension registration contract (Koishi client 5.x). */
 export interface ConsoleExtensionContext {
   app: App;
+  $router: { router: Router };
+  on(event: 'activity', listener: (activity: { id: string }) => boolean | undefined): () => void;
   slot(options: { type: string; component: Component; disabled?: () => boolean }): () => void;
   theme(options: { id: string; name: string }): () => void;
   page(options: {
@@ -13,5 +16,6 @@ export interface ConsoleExtensionContext {
     icon: string;
     order: number;
     component: Component;
+    disabled?: () => boolean;
   }): () => void;
 }

@@ -7,7 +7,7 @@
 | 构建运行产物 | `build-runtime.sh` | `pnpm build` |
 | 验证运行产物 | `verify-runtime-artifacts.mjs` | `pnpm runtime:check`；构建、启动和部署调用 |
 | 迁移原生 Agent 配置 | `migrate-native-agent.mjs <config.json>` | 部署安装器离线调用，执行前备份配置 |
-| 保留并迁移插件配置 | `prepare-console-config.mjs <previous.yml> <next.yml> [base.env] [override.env]` | 部署安装器离线调用；内部使用 `migrate-plugin-settings.mjs` 将数值、开关和行为参数转换为插件配置 |
+| 保留并迁移插件配置 | `prepare-console-config.mjs <previous.yml> <next.yml> [base.env] [override.env]` | 部署安装器离线调用；迁移环境绑定和自然触发 JSON，按模板分组并补全插件名称，统一由原生插件配置持久化 |
 | 验证最小 Koishi 启动 | `smoke-koishi-start.sh` | `pnpm smoke:start` |
 | 加载环境并启动 Koishi | `run-koishi-with-env.sh` | package.json 启动入口 |
 | 启动 LLBot | `run-llbot-host.sh` | 生产 systemd 调用 |

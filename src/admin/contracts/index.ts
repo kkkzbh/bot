@@ -16,11 +16,6 @@ import {
   type ModelConfigDraft,
   type ModelConfigPutInput,
 } from '../../plugins/model-config/types.js';
-import {
-  NATURAL_TRIGGER_CONFIG_SCHEMA_VERSION,
-  naturalTriggerConfigPutSchema,
-  naturalTriggerConfigSchema,
-} from '../../plugins/natural-trigger-config/types.js';
 
 export * from './agent.js';
 export * from './group-summary.js';
@@ -119,35 +114,6 @@ export const voiceFeatureSettingKeys = [
   'QQ_VOICE_TTS_BASE_URL',
   'QQ_VOICE_TTS_API_KEY',
 ] as const;
-
-
-export { naturalTriggerConfigPutSchema, naturalTriggerConfigSchema };
-
-export const naturalTriggerDecisionBindingSchema = z.object({
-  mode: z.enum(['dedicated', 'disabled']),
-  canonicalModel: z.string().nullable(),
-  displayName: z.string().nullable(),
-  available: z.boolean(),
-  compatible: z.boolean(),
-}).strict();
-
-export const naturalTriggerAdminResponseSchema = z.object({
-  schemaVersion: z.literal(NATURAL_TRIGGER_CONFIG_SCHEMA_VERSION),
-  savedRevision: z.number().int().positive(),
-  appliedRevision: z.number().int().nonnegative(),
-  pending: z.boolean(),
-  updatedAt: z.string().datetime(),
-  config: naturalTriggerConfigSchema,
-  groupOptions: z.array(z.object({
-    groupId: z.string().min(1),
-    roomName: z.string().min(1),
-  }).strict()),
-  decisionBinding: naturalTriggerDecisionBindingSchema,
-  voiceInputEnabled: z.boolean(),
-  restartRequired: z.boolean(),
-  reasons: z.array(z.enum(['features', 'tts', 'naturalTrigger', 'model'])),
-}).strict();
-export type NaturalTriggerAdminResponse = z.infer<typeof naturalTriggerAdminResponseSchema>;
 
 
 export const settingsChangeSchema = z.object({

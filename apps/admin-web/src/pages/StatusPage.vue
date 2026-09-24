@@ -88,9 +88,9 @@ onMounted(() => void loadOverview());
 
 <style scoped>
 .overview-page { display: grid; gap: 12px; }
-.overview-error { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 13px 16px; border-color:var(--muted); color: #9b3141; background:var(--nav); }
+.overview-error { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 13px 16px; border-color:var(--muted); color: var(--danger); background:var(--nav); }
 .overview-error strong { font-size: 12px; }
-.overview-error p { margin: 4px 0 0; font-size: 10px; line-height: 1.5; }
+.overview-error p { margin: 4px 0 0; font-size:12px; line-height: 1.5; }
 .overview-operations { display: grid; grid-template-columns: 1fr; gap: 12px; }
 .overview-operations > * { min-width: 0; }
 </style>

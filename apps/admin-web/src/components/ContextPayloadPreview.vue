@@ -102,10 +102,10 @@ onBeforeUnmount(() => {
 .payload-preview {
   min-width: 0;
   overflow: hidden;
-  border: 1px solid #dce3ef;
+  border: 1px solid var(--line);
   border-radius: 8px;
   background:var(--nav);
-  box-shadow: inset 3px 0 #b8c9f4;
+  box-shadow: inset 3px 0 var(--k-color-border);
 }
 
 .payload-toolbar {
@@ -115,7 +115,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 12px;
   padding: 8px 12px 8px 15px;
-  border-bottom: 1px solid #e1e7f0;
+  border-bottom: 1px solid var(--line);
 }
 
 .payload-toolbar > div {
@@ -138,7 +138,7 @@ onBeforeUnmount(() => {
   border-radius: 5px;
   color:var(--muted);
   background: transparent;
-  font-size: 11px;
+  font-size:12px;
   cursor: pointer;
 }
 
@@ -160,15 +160,15 @@ onBeforeUnmount(() => {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #7c8aa1;
+  background: var(--muted);
   content: '';
 }
 
-.payload-role.is-system::before { background: #7556ba; }
+.payload-role.is-system::before { background: var(--accent); }
 .payload-role.is-human::before { background: #3c67e3; }
 .payload-role.is-ai::before { background: #24846b; }
-.payload-role.is-tool::before { background: #a56d16; }
-.payload-role.is-data::before { background: #7c8aa1; }
+.payload-role.is-tool::before { background: var(--warning); }
+.payload-role.is-data::before { background: var(--muted); }
 
 .payload-preview pre {
   max-height: 560px;
@@ -191,9 +191,9 @@ onBeforeUnmount(() => {
 
 .token-key { color: #356ce0; }
 .token-string { color: #087c68; }
-.token-number { color: #7451b7; }
+.token-number { color: var(--accent); }
 .token-boolean,
-.token-null { color: #9a650e; }
+.token-null { color: var(--warning); }
 .token-plain { color:var(--muted); }
 
 @media (max-width: 620px) {

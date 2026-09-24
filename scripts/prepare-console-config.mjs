@@ -1,11 +1,14 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import YAML from 'yaml';
 import { parseEnv } from 'node:util';
+import { dirname, resolve } from 'node:path';
 import { migratePluginSettings } from './migrate-plugin-settings.mjs';
+import { migrateNaturalTriggerSettings } from './migrate-natural-trigger-settings.mjs';
+import { migrateConsoleLayout } from './migrate-console-layout.mjs';
 
 // After adoption, runtime YAML is operator-owned and survives deployments.
 // Structural configuration upgrades must be explicit migrations.
-export function prepareConsoleConfig(previous, template, env = {}) {
+export function prepareConsoleConfig(previous, template, env = {}, baseDir = process.cwd()) {
   if (!previous) return template;
   const config = YAML.parse(previous);
   // Explicit migration: "entry" is reserved by Koishi's root loader scope.
@@ -38,7 +41,7 @@ export function prepareConsoleConfig(previous, template, env = {}) {
     || !keys.includes('@qqbot/management-console:management-console')) {
     throw new Error('Native management configuration is incomplete; restore the management-console plugin before deploying.');
   }
-  return migratePluginSettings(migrated ? YAML.stringify(config) : previous, env);
+  return migrateConsoleLayout(migrateNaturalTriggerSettings(migratePluginSettings(migrated ? YAML.stringify(config) : previous, env), env, baseDir), template);
 }
 if (process.argv[1]?.endsWith('/prepare-console-config.mjs')) {
   const [previousPath, nextPath, ...envPaths] = process.argv.slice(2);
@@ -51,6 +54,6 @@ if (process.argv[1]?.endsWith('/prepare-console-config.mjs')) {
       env[key] = value;
     }
   }
-  const next = prepareConsoleConfig(existsSync(previousPath) ? readFileSync(previousPath, 'utf8') : null, readFileSync(nextPath, 'utf8'), env);
+  const next = prepareConsoleConfig(existsSync(previousPath) ? readFileSync(previousPath, 'utf8') : null, readFileSync(nextPath, 'utf8'), env, dirname(resolve(previousPath)));
   writeFileSync(nextPath, next, { mode: 0o600 });
 }

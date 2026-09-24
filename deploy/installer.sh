@@ -710,7 +710,6 @@ write_runtime_env() {
     SQLITE_PATH
     QQBOT_MODEL_CONFIG_PATH
     QQBOT_MODEL_CONFIG_KEK_PATH
-    QQBOT_NATURAL_TRIGGER_CONFIG_PATH
     CHATLUNA_AGENT_DATA_DIR
     PMHQ_QQ_CONFIG_DIR
     QQBOT_QQ_CONFIG_MOUNT_SOURCE
@@ -762,7 +761,6 @@ write_runtime_env() {
   printf '%s\n' "SQLITE_PATH=${DATA_DIR}/koishi.db" >> "${tmp}"
   printf '%s\n' "QQBOT_MODEL_CONFIG_PATH=${DATA_DIR}/model-config.json" >> "${tmp}"
   printf '%s\n' "QQBOT_MODEL_CONFIG_KEK_PATH=${SHARED_DIR}/model-config.kek" >> "${tmp}"
-  printf '%s\n' "QQBOT_NATURAL_TRIGGER_CONFIG_PATH=${DATA_DIR}/natural-trigger.json" >> "${tmp}"
   printf '%s\n' "PMHQ_QQ_CONFIG_DIR=${DATA_DIR}/pmhq/QQ" >> "${tmp}"
   printf '%s\n' "QQBOT_QQ_CONFIG_MOUNT_SOURCE=${DATA_DIR}/pmhq/QQ" >> "${tmp}"
   printf '%s\n' "PMHQ_BIND_HOST=127.0.0.1" >> "${tmp}"
@@ -1015,6 +1013,8 @@ ln -s "${AGENT_DATA_ROOT}" "${WORK_DIR}/qqbot/data/chatluna"
 # Native Console owns the runtime YAML. Carry it through application replacement.
 node "${WORK_DIR}/qqbot/scripts/prepare-console-config.mjs" \
   "${APP_DIR}/koishi.yml" "${WORK_DIR}/qqbot/koishi.yml" "${ENV_SERVER}" "${ENV_RUNTIME}"
+remove_env_key "${ENV_SERVER}" "QQBOT_NATURAL_TRIGGER_CONFIG_PATH"
+remove_env_key "${ENV_RUNTIME}" "QQBOT_NATURAL_TRIGGER_CONFIG_PATH"
 chown qqbot:qqbot "${WORK_DIR}/qqbot" "${WORK_DIR}/qqbot/koishi.yml"
 chmod 600 "${WORK_DIR}/qqbot/koishi.yml"
 deployment_transaction_fsync_tree "${WORK_DIR}"

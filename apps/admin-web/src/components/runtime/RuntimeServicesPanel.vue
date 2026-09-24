@@ -16,11 +16,13 @@ let timer: number | undefined;
 const labels: Record<BotServiceRuntimeState, string> = {
   healthy: '运行正常', degraded: '部分组件异常', stopped: '已停止', unknown: '状态未知',
 };
+const tone = (state: BotServiceRuntimeState) => state === 'healthy' ? 'ok' : state === 'stopped' ? 'error' : state === 'degraded' ? 'warn' : '';
 const names: Partial<Record<BotServiceUnit, string>> = {
   'qqbot-pmhq.service': 'QQ 客户端', 'qqbot-llbot.service': 'QQ 接入',
   'qqbot-koishi.service': '机器人运行时',
   'cloudflared-qqbot-hbu-jw.service': '校园公网连接',
   'cloudflared-qqbot-genshin.service': '原神公网连接',
+  'qqbot-voice-tts.service': '语音合成', 'qqbot-voice-tts-tailnet.service': '语音网关',
 };
 function publish(value: BotApplicationStatus) {
   application.value = value;
@@ -62,38 +64,49 @@ defineExpose({ refresh: load });
 
 <template>
   <article class="panel service-panel">
-    <div class="panel-head"><h2>服务管理</h2></div>
     <div v-if="loadError" class="panel-error" role="alert">{{ loadError }} <el-button size="small" @click="load">重试</el-button></div>
     <section v-if="application" class="application-row">
-      <strong>QQBot</strong>
-      <span class="service-state"><i class="status-dot" :class="application.runtimeState === 'healthy' ? 'ok' : application.runtimeState === 'stopped' ? 'error' : 'warn'" />{{ labels[application.runtimeState] }}</span>
+      <div class="application-title">
+        <i class="status-dot" :class="[tone(application.runtimeState), { live: application.runtimeState === 'healthy' }]" />
+        <div><strong>QQBot</strong><span>{{ labels[application.runtimeState] }}</span></div>
+      </div>
       <div class="service-actions">
         <el-button size="small" :disabled="!application.canStart || !!activeAction" :loading="activeAction === 'start'" @click="run('start')">启动</el-button>
         <el-button size="small" :disabled="!application.canRestart || !!activeAction" :loading="activeAction === 'restart'" @click="run('restart')">重启</el-button>
         <el-button size="small" type="danger" plain :disabled="!application.canStop || !!activeAction" :loading="activeAction === 'stop'" @click="run('stop')">停止</el-button>
       </div>
     </section>
-    <details v-if="application" class="components">
-      <summary>组件状态</summary>
-      <div v-for="component in application.components" :id="`runtime-service-${component.unit}`" :key="component.unit" class="component-row">
-        <span>{{ names[component.unit] ?? component.description }}</span>
-        <span>{{ labels[component.runtimeState] }}</span>
-        <p v-if="component.runtimeState !== 'healthy' && component.runtimeState !== 'stopped'">{{ component.healthDetail }}</p>
-      </div>
-    </details>
+    <div v-else-if="!loadError" class="application-row"><div class="qqbot-skeleton skeleton" /></div>
+    <ul v-if="application" class="components">
+      <li v-for="component in application.components" :id="`runtime-service-${component.unit}`" :key="component.unit" :class="tone(component.runtimeState)">
+        <i class="status-dot" :class="tone(component.runtimeState)" />
+        <div>
+          <strong>{{ names[component.unit] ?? component.description }}</strong>
+          <span>{{ component.runtimeState === 'healthy' || component.runtimeState === 'stopped' ? labels[component.runtimeState] : component.healthDetail }}</span>
+        </div>
+      </li>
+    </ul>
   </article>
 </template>
 
 <style scoped>
 .service-panel { min-width: 0; overflow: hidden; }
-.application-row { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(150px, 1fr) auto; align-items: center; gap: 16px; padding: 18px; }
-.service-state { display: inline-flex; align-items: center; gap: 8px; }
+.application-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; border-bottom: 1px solid var(--line); }
+.application-title { display: flex; align-items: center; gap: 14px; }
+.application-title .status-dot { width: 10px; height: 10px; }
+.application-title strong { display: block; font-size: 16px; }
+.application-title span { color: var(--muted); font-size: 12px; }
+.skeleton { width: 200px; height: 36px; }
 .service-actions { display: flex; gap: 6px; }
 .service-actions :deep(.el-button + .el-button) { margin-left: 0; }
-.panel-error { padding: 12px 18px; color: #9b3141; }
-.components { border-top: 1px solid var(--line); padding: 12px 18px; }
-.components summary { cursor: pointer; color: var(--muted); }
-.component-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 0; }
-.component-row p { grid-column: 1 / -1; margin: 0; }
-@media (max-width: 620px) { .application-row { grid-template-columns: 1fr; } }
+.panel-error { padding: 12px 18px; color: var(--danger); background: var(--qq-danger-soft); }
+.components { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin: 0; padding: 14px 20px 18px; list-style: none; }
+.components li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--qq-surface-2); border: 1px solid var(--line); }
+.components li.warn { background: var(--qq-warn-soft); }
+.components li.error { background: var(--qq-danger-soft); }
+.components .status-dot { margin-top: 6px; }
+.components div { min-width: 0; display: grid; gap: 2px; }
+.components strong { font-size: 13px; font-weight: 600; }
+.components span { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+@media (max-width: 620px) { .application-row { flex-direction: column; align-items: flex-start; } }
 </style>

@@ -10,7 +10,7 @@ import RuntimeLogPanel from '@/components/RuntimeLogPanel.vue';
 
 <style scoped>
 .logs-page {
-  height: max(360px, calc(100dvh - 116px));
+  height: max(360px, calc(100dvh - 184px));
   min-height: 0;
 }
 </style>

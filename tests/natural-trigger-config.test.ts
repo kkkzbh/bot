@@ -1,18 +1,17 @@
-import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+vi.mock('koishi', async () => {
+  const { createRequire } = await import('node:module');
+  return createRequire(import.meta.url)('koishi');
+});
+import { Context } from 'koishi';
+import { Config, apply } from '../src/plugins/natural-trigger-config/index.js';
 import {
   NaturalTriggerConfigService,
 } from '../src/plugins/natural-trigger-config/service.js';
 import {
-  naturalTriggerConfigDocumentSchema,
   naturalTriggerConfigSchema,
   type NaturalTriggerConfig,
 } from '../src/plugins/natural-trigger-config/types.js';
-import {
-  writeNaturalTriggerConfigDocumentAtomic,
-} from '../src/plugins/natural-trigger-config/store.js';
 
 function config(): NaturalTriggerConfig {
   return {
@@ -38,6 +37,22 @@ function config(): NaturalTriggerConfig {
 }
 
 describe('natural trigger config domain', () => {
+  it('publishes new settings to dependent plugins on native configuration reload', async () => {
+    const ctx = new Context();
+    const received: boolean[] = [];
+    ctx.plugin({ name: 'trigger-consumer', inject: ['naturalTriggerConfig'], apply(scope) {
+      received.push(scope.naturalTriggerConfig.getRuntimeSnapshot().config.enabled);
+    } });
+    const fork = ctx.plugin({ name: 'trigger-config-test', Config, apply }, config())!;
+    await ctx.start();
+    try {
+      await vi.waitFor(() => expect(received).toEqual([true]));
+      fork.update({ ...config(), enabled: false });
+      await vi.waitFor(() => expect(received).toEqual([true, false]));
+      expect(ctx.naturalTriggerConfig.getRuntimeSnapshot().config.enabled).toBe(false);
+    } finally { await ctx.stop(); }
+  });
+
   it('rejects duplicate group ids and case-insensitive aliases', () => {
     const duplicateGroups = config();
     duplicateGroups.allowedGroupIds = ['100', '100'];
@@ -48,77 +63,25 @@ describe('natural trigger config domain', () => {
     expect(naturalTriggerConfigSchema.safeParse(duplicateAliases).success).toBe(false);
   });
 
-  it('loads the saved revision, marks it applied, and keeps saves pending', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'qqbot-natural-trigger-'));
-    const path = join(directory, 'natural-trigger.json');
-    await writeNaturalTriggerConfigDocumentAtomic(path, {
-      schemaVersion: 1,
-      savedRevision: 1,
-      appliedRevision: 0,
-      updatedAt: '2026-07-28T00:00:00.000Z',
-      config: config(),
-    });
-    const service = new NaturalTriggerConfigService({
-      configPath: path,
-      now: () => new Date('2026-07-28T01:00:00.000Z'),
-    });
-    const runtime = await service.loadAndApply();
-    expect(runtime.revision).toBe(1);
-    expect(service.getState()).toEqual(expect.objectContaining({
-      savedRevision: 1,
-      appliedRevision: 1,
-      pending: false,
-    }));
-
-    const next = config();
-    next.mechanisms.random.probability = 0.1;
-    const saved = await service.put({ expectedRevision: 1, config: next });
-    expect(saved).toEqual(expect.objectContaining({
-      savedRevision: 2,
-      appliedRevision: 1,
-      pending: true,
-    }));
-    expect(service.getRuntimeSnapshot().revision).toBe(1);
-    expect(service.getRuntimeSnapshot().config.mechanisms.random.probability).toBe(0.25);
-
-    const persisted = naturalTriggerConfigDocumentSchema.parse(
-      JSON.parse(await readFile(path, 'utf8')),
-    );
-    expect(persisted.savedRevision).toBe(2);
-    expect(await readdir(directory)).toEqual(['natural-trigger.json']);
+  it('supplies complete, safe native defaults and rejects out-of-range values', () => {
+    const defaults = Config({});
+    expect(naturalTriggerConfigSchema.safeParse(defaults).success).toBe(true);
+    expect(defaults.enabled).toBe(false);
+    expect(defaults.allowedGroupIds).toEqual([]);
+    expect(() => Config({ allowedGroupIds: ['100 200'] })).toThrow();
+    expect(Config({ allowedGroupIds: ['test'] }).allowedGroupIds).toEqual(['test']);
+    expect(() => Config({ mechanisms: { random: { probability: 2 } } } as any)).toThrow();
   });
 
-  it('returns a typed conflict when expectedRevision is stale', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'qqbot-natural-trigger-'));
-    const path = join(directory, 'natural-trigger.json');
-    await writeFile(path, `${JSON.stringify({
-      schemaVersion: 1,
-      savedRevision: 3,
-      appliedRevision: 3,
-      updatedAt: '2026-07-28T00:00:00.000Z',
-      config: config(),
-    })}\n`);
-    const service = new NaturalTriggerConfigService({ configPath: path });
-    await service.loadAndApply();
-    await expect(service.put({ expectedRevision: 2, config: config() }))
-      .rejects.toMatchObject({
-        code: 'revision_conflict',
-        httpStatus: 409,
-      });
-  });
-
-  it('fails startup for a missing or invalid document', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'qqbot-natural-trigger-'));
-    await expect(
-      new NaturalTriggerConfigService({
-        configPath: join(directory, 'missing.json'),
-      }).loadAndApply(),
-    ).rejects.toMatchObject({ code: 'config_not_found' });
-
-    const invalidPath = join(directory, 'invalid.json');
-    await writeFile(invalidPath, '{}\n');
-    await expect(
-      new NaturalTriggerConfigService({ configPath: invalidPath }).loadAndApply(),
-    ).rejects.toMatchObject({ code: 'schema_invalid' });
+  it('isolates runtime settings from caller mutations and rejects invalid input', () => {
+    const input = config();
+    const service = new NaturalTriggerConfigService(input);
+    input.mechanisms.alias.aliases.push('changed');
+    input.allowedGroupIds.push('200');
+    const snapshot = service.getRuntimeSnapshot();
+    expect(snapshot.config.mechanisms.alias.aliases).toEqual(['祥子', 'saki']);
+    expect(snapshot.allowedGroupIds.has('200')).toBe(false);
+    expect(() => snapshot.config.allowedGroupIds.push('300')).toThrow();
+    expect(() => new NaturalTriggerConfigService({ ...config(), enabled: 'yes' } as any)).toThrow();
   });
 });

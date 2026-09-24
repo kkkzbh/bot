@@ -13,7 +13,7 @@ export type ServiceAction = 'start' | 'stop' | 'restart' | 'enable';
 
 export type BotServiceRuntimeState = 'healthy' | 'degraded' | 'stopped' | 'unknown';
 
-export type AdminApplyReason = 'features' | 'tts' | 'naturalTrigger' | 'model';
+export type AdminApplyReason = 'features' | 'tts' | 'model';
 
 export type BotServiceUnit =
   | 'qqbot.target'

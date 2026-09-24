@@ -1,7 +1,5 @@
 import { z } from 'zod';
 
-export const NATURAL_TRIGGER_CONFIG_SCHEMA_VERSION = 1 as const;
-
 const canonicalGroupIdSchema = z.string()
   .trim()
   .min(1)
@@ -90,40 +88,7 @@ export const naturalTriggerConfigSchema = naturalTriggerConfigObjectSchema.super
 );
 export type NaturalTriggerConfig = z.infer<typeof naturalTriggerConfigSchema>;
 
-export const naturalTriggerConfigDocumentSchema = z.object({
-  schemaVersion: z.literal(NATURAL_TRIGGER_CONFIG_SCHEMA_VERSION),
-  savedRevision: z.number().int().positive(),
-  appliedRevision: z.number().int().nonnegative(),
-  updatedAt: z.string().datetime(),
-  config: naturalTriggerConfigSchema,
-}).strict().superRefine((document, context) => {
-  if (document.appliedRevision > document.savedRevision) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['appliedRevision'],
-      message: 'appliedRevision cannot exceed savedRevision',
-    });
-  }
-});
-export type NaturalTriggerConfigDocument = z.infer<typeof naturalTriggerConfigDocumentSchema>;
-
-export const naturalTriggerConfigPutSchema = z.object({
-  expectedRevision: z.number().int().positive(),
-  config: naturalTriggerConfigSchema,
-}).strict();
-export type NaturalTriggerConfigPutInput = z.infer<typeof naturalTriggerConfigPutSchema>;
-
 export interface NaturalTriggerRuntimeSnapshot {
-  revision: number;
   config: NaturalTriggerConfig;
   allowedGroupIds: ReadonlySet<string>;
-}
-
-export interface NaturalTriggerConfigState {
-  schemaVersion: typeof NATURAL_TRIGGER_CONFIG_SCHEMA_VERSION;
-  savedRevision: number;
-  appliedRevision: number;
-  pending: boolean;
-  updatedAt: string;
-  config: NaturalTriggerConfig;
 }

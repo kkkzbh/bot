@@ -1,57 +1,96 @@
-# 插件实例别名全局唯一；分组顺序同时用于插件装载。
-# 回复输入先于自然触发和 ChatLuna 装载；工具扩展随后装载。
+# 维护原则
+# - 按职责分组，配置放在所属插件下，优先使用 Koishi 原生 Schema 和 Console。
+# - 开关、白名单、语言、定时规则、路由路径、限额和超时直接填写；可修改无需环境变量化。
+# - 环境变量仅用于密钥、部署身份、服务地址、监听参数及部署相关文件位置；禁止写入真实密钥。
+# - Schema 定义默认值和校验规则；此处显式值表示项目选择，省略字段时使用 Schema 默认值。
+# - 运行时读取插件配置；跨插件通过服务共享生效配置，避免重复读取环境变量形成多个来源。
+# - 插件实例别名在整个配置树中唯一；维护装载顺序时同时核对依赖声明。
+#   回复输入先于自然触发和 ChatLuna 装载，工具扩展随后装载。
+# - 服务器配置由 Console 持久维护；模板修改不会覆盖已有配置，升级需显式迁移并保留运维设置。
+# - 修改配置契约时同步 Schema、读取方、管理入口、环境模板和迁移测试，并执行 pnpm build。
+#   部署与迁移规则见 deploy/README.md。
 plugins:
   group:qqbot:
-    $collapsed: true
+    $label: 小祥
+    group:foundation:
+      $label: 系统底座
+      $collapsed: true
 
-    group:connection:
-      http:main: {}
-      adapter-onebot:onebot:
-        protocol: ws
-        selfId: ${{ env.ONEBOT_SELF_ID }}
-        token: ${{ env.ONEBOT_TOKEN || '' }}
-        endpoint: ${{ env.ONEBOT_WS_ENDPOINT || 'ws://127.0.0.1:3001' }}
-      server:http-server:
-        host: ${{ env.KOISHI_HOST || '127.0.0.1' }}
-        port: ${{ +env.KOISHI_PORT || 5140 }}
-      database-sqlite:database:
-        path: ${{ env.SQLITE_PATH || './data/koishi.db' }}
+      group:connection:
+        $label: 平台连接
+        http:main:
+          $label: 网络请求
+        adapter-onebot:onebot:
+          $label: QQ 接入
+          protocol: ws
+          selfId: ${{ env.ONEBOT_SELF_ID }}
+          token: ${{ env.ONEBOT_TOKEN || '' }}
+          endpoint: ${{ env.ONEBOT_WS_ENDPOINT || 'ws://127.0.0.1:3001' }}
+        server:http-server:
+          $label: HTTP 服务
+          host: ${{ env.KOISHI_HOST || '127.0.0.1' }}
+          port: ${{ +env.KOISHI_PORT || 5140 }}
+        database-sqlite:database:
+          $label: 数据库
+          path: ${{ env.SQLITE_PATH || './data/koishi.db' }}
 
-    group:management:
-      "@qqbot/console-access:agent-console-access":
-        uiPath: /koishi-console
-        apiPath: /koishi-console/status
-        allowedOrigins:
-          - ${{ env.QQBOT_ADMIN_ORIGIN }}
-          - ${{ env.QQBOT_ADMIN_SSH_ORIGIN }}
-      console:agent-console:
-        uiPath: /koishi-console
-        apiPath: /koishi-console/status
-        open: false
-      config:native-config: {}
-      status:native-status: {}
-      logger:native-logger: {}
-      "@qqbot/management-console:management-console": {}
-      "@qqbot/admin-api:admin-api":
-        apiPath: /api/admin/v1
-        allowedOrigins:
-          - ${{ env.QQBOT_ADMIN_ORIGIN }}
-          - ${{ env.QQBOT_ADMIN_SSH_ORIGIN }}
+      group:management:
+        $label: 控制台
+        "@qqbot/console-access:agent-console-access":
+          $label: 控制台访问保护
+          uiPath: /koishi-console
+          apiPath: /koishi-console/status
+          allowedOrigins:
+            - ${{ env.QQBOT_ADMIN_ORIGIN }}
+            - ${{ env.QQBOT_ADMIN_SSH_ORIGIN }}
+        console:agent-console:
+          $label: 控制台
+          uiPath: /koishi-console
+          apiPath: /koishi-console/status
+          open: false
+        config:native-config:
+          $label: 插件配置
+        status:native-status:
+          $label: 运行状态
+        logger:native-logger:
+          $label: 日志
+        "@qqbot/management-console:management-console":
+          $label: 管理扩展
+        "@qqbot/admin-api:admin-api":
+          $label: 管理接口
+          apiPath: /api/admin/v1
+          allowedOrigins:
+            - ${{ env.QQBOT_ADMIN_ORIGIN }}
+            - ${{ env.QQBOT_ADMIN_SSH_ORIGIN }}
 
-    group:policies:
-      "@qqbot/model-runtime:model-runtime":
-        configPath: ${{ env.QQBOT_MODEL_CONFIG_PATH || './.runtime/model-config.json' }}
-        kekPath: ${{ env.QQBOT_MODEL_CONFIG_KEK_PATH || './.runtime/model-config.kek' }}
-      "@qqbot/natural-trigger-config:natural-trigger-config":
-        configPath: ${{ env.QQBOT_NATURAL_TRIGGER_CONFIG_PATH || './.runtime/natural-trigger.json' }}
-      "@qqbot/prompt-fragment-policy:prompt-fragment-policy": {}
-      "@qqbot/feature-policy:feature-policy":
-        realtimeMessageEnabled: true
-        replyInterruptEnabled: false
-      "@qqbot/tool-policy:tool-policy": {}
+      group:policies:
+        $label: 运行策略
+        "@qqbot/model-runtime:model-runtime":
+          $label: 模型运行时
+          configPath: ${{ env.QQBOT_MODEL_CONFIG_PATH || './.runtime/model-config.json' }}
+          kekPath: ${{ env.QQBOT_MODEL_CONFIG_KEK_PATH || './.runtime/model-config.kek' }}
+        "@qqbot/prompt-fragment-policy:prompt-fragment-policy":
+          $label: 提示片段策略
+        "@qqbot/tool-policy:tool-policy":
+          $label: 工具策略
+      "@qqbot/campus-auth-core:campus-auth-core":
+        $label: 校园账号底座
+        publicBaseUrl: ${{ env.CAMPUS_AUTH_PUBLIC_BASE_URL || env.HBU_JW_PUBLIC_BASE_URL || ('http://127.0.0.1:' + (+env.KOISHI_PORT || 5140)) }}
+        bindPagePath: "/campus/bind"
+        bindTokenTtlMs: 600000
+        actionPagePath: "/campus/action"
+        actionTokenTtlMs: 300000
+        credentialKekPath: ${{ env.CAMPUS_AUTH_CREDENTIAL_KEK_PATH || './.runtime/campus-auth/credential-kek.key' }}
+        maxBindingAttempts: 5
 
     group:conversation:
+      $label: 群聊功能
+      "@qqbot/feature-policy:feature-policy":
+        $label: 对话功能开关
+        realtimeMessageEnabled: true
+        replyInterruptEnabled: false
       "@qqbot/reply:voice":
+        $label: 语音回复
         inputEnabled: false
         outputEnabled: false
         asrBaseUrl: ${{ env.QQ_VOICE_ASR_BASE_URL || '' }}
@@ -67,31 +106,31 @@ plugins:
         replyInterruptCollectWindowMs: 400
         replyInterruptMaxPendingInputs: 8
       "@qqbot/realtime-message:realtime-message":
+        $label: 群聊消息上下文
         tokenBudget: 6000
       "@qqbot/anti-recall:anti-recall":
+        $label: 防撤回
         enabled: false
         allowedGroups: ""
-      "@qqbot/native-feature-chat:native-feature-chat": {}
-      "@qqbot/feature-menu:feature-menu": {}
+      "@qqbot/native-feature-chat:native-feature-chat":
+        $label: 功能对话
+      "@qqbot/feature-menu:feature-menu":
+        $label: 功能菜单
 
     group:campus:
-      "@qqbot/campus-auth-core:campus-auth-core":
-        publicBaseUrl: ${{ env.CAMPUS_AUTH_PUBLIC_BASE_URL || env.HBU_JW_PUBLIC_BASE_URL || ('http://127.0.0.1:' + (+env.KOISHI_PORT || 5140)) }}
-        bindPagePath: "/campus/bind"
-        bindTokenTtlMs: 600000
-        actionPagePath: "/campus/action"
-        actionTokenTtlMs: 300000
-        credentialKekPath: ${{ env.CAMPUS_AUTH_CREDENTIAL_KEK_PATH || './.runtime/campus-auth/credential-kek.key' }}
-        maxBindingAttempts: 5
+      $label: 校园服务
       "@qqbot/zyh:zyh":
+        $label: 志愿汇
         allowedGroups: ""
         naturalTriggerEnabled: false
         naturalTriggerGroups: ""
       "@qqbot/hbu-second-class:hbu-second-class":
+        $label: 第二课堂
         allowedGroups: ""
         naturalTriggerEnabled: false
         naturalTriggerGroups: ""
       "@qqbot/hbu-jw:hbu-jw":
+        $label: 教务系统
         bindPagePath: "/jw/bind"
         publicBaseUrl: ${{ env.HBU_JW_PUBLIC_BASE_URL || ('http://127.0.0.1:' + (+env.KOISHI_PORT || 5140)) }}
         bindTokenTtlMs: 600000
@@ -107,6 +146,7 @@ plugins:
         naturalTriggerEnabled: false
         naturalTriggerGroups: ""
       "@qqbot/chaoxing:chaoxing":
+        $label: 学习通
         bindPagePath: "/chaoxing/bind"
         publicBaseUrl: ${{ env.CHAOXING_PUBLIC_BASE_URL || ('http://127.0.0.1:' + (+env.KOISHI_PORT || 5140)) }}
         bindTokenTtlMs: 600000
@@ -130,7 +170,9 @@ plugins:
         answerProviderTimeoutMs: 15000
 
     group:features:
+      $label: 娱乐与工具
       "@qqbot/genshin:genshin":
+        $label: 原神
         bindPagePath: "/genshin/bind"
         publicBaseUrl: ${{ env.GENSHIN_PUBLIC_BASE_URL || ('http://127.0.0.1:' + (+env.KOISHI_PORT || 5140)) }}
         bindTokenTtlMs: 600000
@@ -145,14 +187,22 @@ plugins:
         naturalTriggerEnabled: false
         naturalTriggerGroups: ""
       "@qqbot/oj-tools:oj-tools":
+        $label: 编程竞赛
         cacheTtlMs: 300000
         requestIntervalMs: 2100
         ratingChartWidth: 1789
         ratingChartHeight: 838
 
     group:intelligence:
-      "@qqbot/triggers-group-natural:natural-trigger": {}
+      $label: 对话核心
+      "@qqbot/natural-trigger-config:natural-trigger-config":
+        $label: 自然触发
+        enabled: false
+        allowedGroupIds: []
+      "@qqbot/triggers-group-natural:natural-trigger":
+        $label: 自然触发监听
       chatluna:chat:
+        $label: ChatLuna 对话
         botNames:
           - 祥子
           - 祥
@@ -174,13 +224,16 @@ plugins:
         archiveDir: ${{ env.CHATLUNA_ARCHIVE_DIR }}
         isLog: true
       "@qqbot/presets:presets":
+        $label: 人设与上下文
         bundledContextPresetDir: ${{ env.CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR }}
         runtimeContextPresetDir: ${{ env.CHATLUNA_RUNTIME_CONTEXT_PRESET_DIR }}
         bundledRolePresetDir: ${{ env.CHATLUNA_BUNDLED_ROLE_PRESET_DIR }}
         runtimeRolePresetDir: ${{ env.CHATLUNA_RUNTIME_ROLE_PRESET_DIR }}
 
     group:capabilities:
+      $label: Agent 能力
       chatluna-storage-service:attachment-storage:
+        $label: 附件存储
         storageBackend: local
         serverPath: ${{ env.CHATLUNA_STORAGE_SERVER_PATH || 'http://127.0.0.1:5140' }}
         storagePath: ${{ env.CHATLUNA_STORAGE_PATH || './data/chatluna-storage' }}
@@ -189,8 +242,10 @@ plugins:
         maxStorageSize: 2048
         maxStorageCount: 2000
       puppeteer:browser:
+        $label: 浏览器渲染
         executablePath: ${{ env.PUPPETEER_EXECUTABLE_PATH || '' }}
       "@qqbot/web-run:web":
+        $label: 联网搜索
         enabled: true
         mode: "live"
         requiredCapabilities:
@@ -209,8 +264,10 @@ plugins:
         artifactDir: ${{ env.CHATLUNA_SEARCH_SERVICE_ARTIFACT_DIR || './data/chatluna/web-artifacts' }}
         tavilyApiKey: ${{ env.CHATLUNA_SEARCH_SERVICE_TAVILY_API_KEY || '' }}
       "@qqbot/sticker:sticker":
+        $label: 表情包
         stickerDir: ${{ env.CHATLUNA_STICKER_DIR || './data/chathub/stickers' }}
       "@qqbot/attachment:attachment":
+        $label: 附件读取
         maxInjectCount: 5
         maxTextCharsPerFile: 24000
         recentCatalogSize: 12
@@ -221,6 +278,7 @@ plugins:
         voiceAsrApiKey: ${{ env.QQ_VOICE_ASR_API_KEY || '' }}
         voiceTranscribeTimeoutMs: 45000
       chatluna-plugin-common:common-tools:
+        $label: 通用工具
         think: false
         send: true
         todos: false
@@ -234,8 +292,10 @@ plugins:
         draw: false
         music: false
       chatluna-multimodal-service:multimodal:
+        $label: 多模态读取
         enableImageReadTool: true
         enableGifReadTool: true
         enableFileReadTool: true
         imageModel: 无
-      "@qqbot/model-guard:model-guard": {}
+      "@qqbot/model-guard:model-guard":
+        $label: 模型保护

@@ -1026,7 +1026,7 @@ async function removeCurrentContext(): Promise<void> {
 async function revertCurrentContext(): Promise<void> {
   if (!contextDetail.value) return;
   try {
-    await ElMessageBox.confirm('删除运行时 override 并恢复 bundled 上下文？', '恢复 bundled 版本', {
+    await ElMessageBox.confirm('删除本地修改并恢复内置上下文？', '恢复默认版本', {
       type: 'warning',
     });
     mutating.value = true;
@@ -1039,7 +1039,7 @@ async function revertCurrentContext(): Promise<void> {
     savedContextText.value = JSON.stringify(detail.contextPreset);
     await refreshCatalogs();
     await requestPreview();
-    ElMessage.success('已恢复 bundled 上下文');
+    ElMessage.success('已恢复内置上下文');
   } catch (error) {
     if (error === 'cancel' || error === 'close') return;
     ElMessage.error(errorText(error));
@@ -1123,7 +1123,7 @@ async function removeCurrentRole(): Promise<void> {
 async function revertCurrentRole(): Promise<void> {
   if (!roleDetail.value) return;
   try {
-    await ElMessageBox.confirm('删除角色 override，并让所有引用者恢复 bundled 内容？', '恢复 bundled 角色', {
+    await ElMessageBox.confirm('删除角色的本地修改，并让所有引用者恢复内置内容？', '恢复默认角色', {
       type: 'warning',
     });
     const detail = await deleteRolePresetOverride(
@@ -1135,7 +1135,7 @@ async function revertCurrentRole(): Promise<void> {
     savedRoleText.value = JSON.stringify(detail.rolePreset);
     await refreshCatalogs();
     await requestPreview();
-    ElMessage.success('已恢复 bundled 角色');
+    ElMessage.success('已恢复内置角色');
   } catch (error) {
     if (error === 'cancel' || error === 'close') return;
     ElMessage.error(errorText(error));
@@ -1451,7 +1451,7 @@ onBeforeUnmount(() => {
           :loading="mutating"
           @click="revertCurrentContext"
         >
-          恢复 bundled
+          恢复默认
         </el-button>
         <el-button @click="createContext">新建</el-button>
         <el-button
@@ -1735,7 +1735,7 @@ onBeforeUnmount(() => {
                       v-if="roleDetail?.hasOverride"
                       @click="revertCurrentRole"
                     >
-                      恢复 bundled
+                      恢复默认
                     </el-button>
                     <el-button
                       v-if="roleDetail?.source === 'runtime' && !roleDetail.hasOverride"
@@ -1898,7 +1898,7 @@ onBeforeUnmount(() => {
   display: flex;
   gap: 16px;
   color: var(--muted);
-  font-size: 11px;
+  font-size:12px;
 }
 
 .context-budget strong {
@@ -1951,7 +1951,7 @@ onBeforeUnmount(() => {
 
 .preset-status {
   color: var(--muted);
-  font-size: 11px;
+  font-size:12px;
 }
 
 .workbench-grid {
@@ -2121,16 +2121,16 @@ onBeforeUnmount(() => {
   gap: 6px;
   margin: 18px;
   padding: 14px;
-  border: 1px solid #f1bac2;
+  border: 1px solid var(--qq-danger-soft);
   border-radius: 9px;
-  color: #9b3142;
+  color: var(--danger);
   background:var(--nav);
   font-size: 12px;
 }
 
 .preview-error code {
-  color: #a0505c;
-  font-size: 11px;
+  color: var(--danger);
+  font-size:12px;
 }
 
 .stack-loading,
@@ -2286,7 +2286,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 18px 2px;
   color: var(--muted);
-  font-size: 11px;
+  font-size:12px;
 }
 
 .runtime-link-row {
@@ -2311,11 +2311,11 @@ onBeforeUnmount(() => {
 
 .runtime-link-row small {
   color: var(--muted);
-  font-size: 11px;
+  font-size:12px;
 }
 
 .fragment-policy {
-  border-top: 1px solid #d8e0eb;
+  border-top: 1px solid var(--line);
 }
 
 .fragment-policy-row {
@@ -2325,7 +2325,7 @@ onBeforeUnmount(() => {
   gap: 18px;
   min-height: 64px;
   padding: 9px 0;
-  border-bottom: 1px solid #e2e7ef;
+  border-bottom: 1px solid var(--line);
 }
 
 .fragment-policy-row strong {
@@ -2336,7 +2336,7 @@ onBeforeUnmount(() => {
 .fragment-policy-row p {
   margin: 3px 0 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size:12px;
   line-height: 1.45;
 }
 
@@ -2349,7 +2349,7 @@ onBeforeUnmount(() => {
 .advanced-settings {
   margin: 8px 0 18px;
   padding: 13px 0 0;
-  border-top: 1px solid #e5e9f0;
+  border-top: 1px solid var(--line);
 }
 
 .advanced-settings summary {
@@ -2363,7 +2363,7 @@ onBeforeUnmount(() => {
 .advanced-settings > p {
   margin: 8px 0 14px;
   color:var(--muted);
-  font-size: 11px;
+  font-size:12px;
   line-height: 1.65;
 }
 
@@ -2413,7 +2413,7 @@ onBeforeUnmount(() => {
 
 .token-limit-control :deep(.el-segmented__item-label) {
   padding: 0;
-  font-size: 11px;
+  font-size:12px;
 }
 
 .custom-token-limit {
@@ -2454,7 +2454,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   margin: 18px 0 10px;
   padding-top: 14px;
-  border-top: 1px solid #e7eaf0;
+  border-top: 1px solid var(--line);
   font-size: 13px;
 }
 
@@ -2463,7 +2463,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   margin-bottom: 12px;
   padding: 14px;
-  border: 1px solid #e2e7ee;
+  border: 1px solid var(--line);
   border-radius: 9px;
   background:var(--nav);
 }
@@ -2488,7 +2488,7 @@ onBeforeUnmount(() => {
 .field-note {
   margin: -8px 0 14px;
   color:var(--muted);
-  font-size: 11px;
+  font-size:12px;
 }
 
 .field-note code {
@@ -2680,7 +2680,7 @@ onBeforeUnmount(() => {
   border-radius: 5px;
   color: var(--accent);
   background: var(--accent-soft);
-  font-size: 11px;
+  font-size:12px;
   font-weight: 600;
 }
 .editor-controls { display: flex; align-items: center; gap: 10px; }

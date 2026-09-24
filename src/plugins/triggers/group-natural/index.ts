@@ -341,8 +341,7 @@ export function apply(ctx: Context): void {
 
   ctx.on('ready', () => {
     logger.info(
-      'group natural trigger loaded: revision=%d groups=%d aliases=%d',
-      runtime.revision,
+      'group natural trigger loaded: groups=%d aliases=%d',
       config.allowedGroupIds.length,
       config.mechanisms.alias.aliases.length,
     );

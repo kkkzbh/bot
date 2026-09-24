@@ -5,7 +5,6 @@ import type { ModelUsagePayload } from 'koishi-plugin-chatluna/llm-core/platform
 import type { CopilotOAuthBridgeService } from '../copilot-oauth/index.js';
 import type { CodexOAuthBridgeService } from '../codex-oauth/index.js';
 import type { ModelConfigService } from '../model-config/index.js';
-import type { NaturalTriggerConfigService } from '../natural-trigger-config/index.js';
 import type { PromptFragmentPolicyServiceLike } from '../prompt-fragment-policy/index.js';
 import type { FeaturePolicyServiceLike } from '../../types/feature-policy.js';
 import type { ToolPolicyServiceLike } from '../../types/tool-policy.js';
@@ -35,7 +34,6 @@ export const inject = {
     'qqbotPresets',
     'chatluna_agent',
     'modelConfig',
-    'naturalTriggerConfig',
     'promptFragmentPolicy',
     'codexBridge',
     'copilotBridge',
@@ -65,7 +63,6 @@ type RuntimeContext = Context & {
   };
   chatluna_agent: ChatLunaAgentRuntimeService;
   modelConfig: ModelConfigService;
-  naturalTriggerConfig: NaturalTriggerConfigService;
   promptFragmentPolicy: PromptFragmentPolicyServiceLike;
   codexBridge: CodexOAuthBridgeService;
   copilotBridge: CopilotOAuthBridgeService;
@@ -127,7 +124,6 @@ export function apply(ctx: Context, config: Config): void {
     logger,
     contextSnapshots,
     modelConfig: runtimeCtx.modelConfig,
-    naturalTriggerConfig: runtimeCtx.naturalTriggerConfig,
     promptFragmentPolicy: runtimeCtx.promptFragmentPolicy,
   });
   registerInternalBridges({

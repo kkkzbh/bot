@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import YAML from 'yaml';
 import { prepareConsoleConfig } from '../scripts/prepare-console-config.mjs';
 const template = 'plugins:\n  group:qqbot:\n    config:native-config: {}\n    "@qqbot/management-console:management-console": {}\n';
 describe('native Console configuration deployment', () => {
@@ -6,7 +7,9 @@ describe('native Console configuration deployment', () => {
     expect(prepareConsoleConfig(null, template)).toBe(template);
     expect(prepareConsoleConfig('plugins: {}', template)).toBe(template);
     const configured = template + '    status:native-status:\n      tickInterval: 12000\n';
-    expect(prepareConsoleConfig(configured, template)).toBe(configured);
+    const adopted = prepareConsoleConfig(configured, template);
+    expect(YAML.parse(adopted).plugins['group:qqbot']['status:native-status'].tickInterval).toBe(12000);
+    expect(prepareConsoleConfig(adopted, template)).toBe(adopted);
   });
   it('fails explicitly when native management is incomplete', () => {
     expect(() => prepareConsoleConfig('plugins:\n  group:qqbot:\n    config:native-config: {}\n', template)).toThrow('incomplete');
@@ -30,5 +33,61 @@ describe('native Console configuration deployment', () => {
   it('preserves operator regrouping of native management plugins', () => {
     const configured = template.replace('group:qqbot', 'group:management');
     expect(prepareConsoleConfig(configured, template)).toBe(configured);
+  });
+});
+describe('native Console layout migration', () => {
+  const layoutTemplate = [
+    'plugins:',
+    '  group:qqbot:',
+    '    $label: 小祥',
+    '    group:foundation:',
+    '      $label: 系统底座',
+    '      $collapsed: true',
+    '      group:management:',
+    '        config:native-config: {}',
+    '        "@qqbot/management-console:management-console": {}',
+    '      "@qqbot/campus-auth-core:campus-auth-core":',
+    '        $label: 校园账号底座',
+    '    group:campus:',
+    '      $label: 校园服务',
+    '      "@qqbot/hbu-jw:hbu-jw":',
+    '        $label: 教务系统',
+    '      "@qqbot/chaoxing:chaoxing":',
+    '        $label: 学习通',
+    '',
+  ].join('\n');
+  const flat = [
+    'plugins:',
+    '  group:qqbot:',
+    '    $collapsed: true',
+    '    "@qqbot/chaoxing:chaoxing":',
+    '      allowedGroups: "1"',
+    '    config:native-config: {}',
+    '    ~@qqbot/campus-auth-core:campus-auth-core:',
+    '      maxBindingAttempts: 3',
+    '    "@qqbot/management-console:management-console": {}',
+    '    "@qqbot/hbu-jw:1a2b3c":',
+    '      $label: 我的教务',
+    '    custom-plugin:x: {}',
+    '',
+  ].join('\n');
+
+  it('regroups a flat operator tree into the labeled template layout without losing operator settings', () => {
+    const root = YAML.parse(prepareConsoleConfig(flat, layoutTemplate)).plugins['group:qqbot'];
+    expect(Object.keys(root)).toEqual(['$label', 'group:foundation', 'group:campus', 'custom-plugin:x']);
+    const foundation = root['group:foundation'];
+    expect(foundation.$collapsed).toBe(true);
+    expect(Object.keys(foundation)).toEqual(['$label', '$collapsed', 'group:management', '~@qqbot/campus-auth-core:campus-auth-core']);
+    expect(foundation['~@qqbot/campus-auth-core:campus-auth-core']).toEqual({ $label: '校园账号底座', maxBindingAttempts: 3 });
+    expect(Object.keys(root['group:campus'])).toEqual(['$label', '@qqbot/hbu-jw:1a2b3c', '@qqbot/chaoxing:chaoxing']);
+    expect(root['group:campus']['@qqbot/hbu-jw:1a2b3c'].$label).toBe('我的教务');
+    expect(root['group:campus']['@qqbot/chaoxing:chaoxing']).toEqual({ $label: '学习通', allowedGroups: '1' });
+  });
+
+  it('is idempotent and leaves operator regrouping alone after adoption', () => {
+    const once = prepareConsoleConfig(flat, layoutTemplate);
+    expect(prepareConsoleConfig(once, layoutTemplate)).toBe(once);
+    const regrouped = once.replace('group:campus:', 'group:mine:');
+    expect(prepareConsoleConfig(regrouped, layoutTemplate)).toBe(regrouped);
   });
 });

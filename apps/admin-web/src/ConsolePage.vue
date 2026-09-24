@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { onMounted, type Component } from 'vue';
 import { ElMessage } from 'element-plus';
-import { Moon, Sun } from '@lucide/vue';
-import { useConfig, useColorMode } from '@koishijs/client';
+import { RotateCw } from '@lucide/vue';
 import type { BotServiceStatus, BotServiceUnit } from '@contracts';
 import { useRuntimeStore, type ApplyState } from '@/stores/runtime';
 import { refreshRuntimeOverview } from '@/stores/runtime-refresh';
 import { rawApi, rawJsonBody } from '@/api/client';
-defineProps<{ content: Component; title: string; group: string; pageProps?: Record<string, unknown> }>();
+defineProps<{ content: Component; title: string; home?: boolean }>();
 const runtime = useRuntimeStore();
 type ApplyRestartTarget = { unit: BotServiceUnit; previousInvocationId: string | null };
 type ApplyRestartResponse = { targets: ApplyRestartTarget[]; apply: ApplyState };
@@ -15,9 +14,6 @@ const restartUnitLabels: Partial<Record<BotServiceUnit, string>> = {
   'qqbot-koishi.service': 'Koishi',
   'qqbot-voice-tts.service': '语音服务',
 };
-const preferences = useConfig(true);
-const colorMode = useColorMode();
-function toggleTheme() { preferences.value.theme.mode = colorMode.value === 'light' ? 'dark' : 'light'; }
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -83,17 +79,25 @@ onMounted(() => void refreshRuntimeOverview());
 </script>
 <template>
   <k-layout container="qqbot-layout">
-    <template #header><span class="qqbot-breadcrumb">{{ group }}<span>/</span><h1>{{ title }}</h1></span></template>
-    <template #menu><button class="qqbot-theme-toggle" :aria-label="colorMode === 'light' ? '切换深色主题' : '切换浅色主题'" :title="colorMode === 'light' ? '切换深色主题' : '切换浅色主题'" @click="toggleTheme"><Moon v-if="colorMode === 'light'" :size="20" /><Sun v-else :size="20" /></button></template>
+    <template #header><span class="qqbot-breadcrumb"><template v-if="!home">小祥<span>/</span></template><h1>{{ title }}</h1></span></template>
     <div class="qqbot-console-page">
-      <div v-if="runtime.restartRequired" class="apply-settings" role="status">
-        <span>已保存的配置等待重启生效</span>
-        <el-button :loading="runtime.restartInProgress" @click="applyPendingRestart">应用配置</el-button>
-      </div>
-      <component :is="content" v-bind="pageProps" />
+      <Transition name="qqbot-fade">
+        <div v-if="runtime.restartRequired" class="apply-settings" role="status">
+          <RotateCw :size="17" class="apply-icon" :class="{ spinning: runtime.restartInProgress }" />
+          <span>有已保存的配置等待重启生效</span>
+          <el-button type="primary" size="small" :loading="runtime.restartInProgress" @click="applyPendingRestart">立即应用</el-button>
+        </div>
+      </Transition>
+      <Transition name="qqbot-page" appear>
+        <div class="qqbot-page-body"><component :is="content" /></div>
+      </Transition>
     </div>
   </k-layout>
 </template>
 <style scoped>
-.apply-settings { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:20px; padding:12px 16px; border-radius:10px; background:var(--accent-soft); color:var(--ink); }
+.apply-settings { display:flex; align-items:center; gap:12px; margin-bottom:18px; padding:10px 12px 10px 16px; border-radius:12px; background:var(--accent-soft); color:var(--ink); border:1px solid color-mix(in srgb,var(--accent) 22%,transparent); }
+.apply-settings > span { flex:1; font-size:13px; }
+.apply-icon { color:var(--accent); flex:none; }
+.apply-icon.spinning { animation:qqbot-spin 1s linear infinite; }
+@keyframes qqbot-spin { to { transform:rotate(360deg); } }
 </style>

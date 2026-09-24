@@ -77,7 +77,7 @@ The `qqbot` package is always built and bundled from the current `HEAD` commit. 
 
 When a full deploy is required, the script runs typecheck, tests, build, packages `qqbot` with its npm lockfile, uploads one tarball, and asks the server installer to replace the single active instance. LLBot release zips are cached locally under `.runtime/tmp/deploy-cache`.
 
-Deployment accepts Model Config V4 and the current Context/Role and natural-trigger configuration. Initialize and validate these documents before installation.
+Deployment accepts Model Config V4 and the current Context/Role documents. Initialize and validate these documents before installation. Natural-trigger settings are owned by the native plugin configuration in `koishi.yml`.
 
 The installer disables `qqbot.target` and persists a deployment transaction before offline changes. It snapshots the application and runtime data together. Failures before startup restore that snapshot; failures after startup retain the new data and require roll-forward repair. Successful verification re-enables the target and clears the transaction.
 
@@ -90,13 +90,23 @@ The installer grants `qqbot` passwordless root execution of `/usr/bin/systemctl`
 The management origin redirects to `/koishi-console/`. Koishi Config, Status and
 Logger provide native plugin configuration and monitoring. ChatLuna Agent owns
 its tools, MCP, skills, computer, subagents and scheduled tasks. QQBot Console
-extensions provide model authentication, context presets, natural triggers,
-group summaries, deployment parameters, voice gateway and service operations.
+extensions provide a home dashboard that replaces Koishi's welcome page, model
+authentication, context presets, group summaries (listed only while the plugin is
+loaded) and one operations page containing services, logs, voice diagnostics and
+deployment credentials.
 
-Ordinary plugin configuration uses the native Config page. The “运行参数” native
+Ordinary plugin configuration, including natural triggers, uses the native Config page. The “运维 / 部署凭据” native
 form edits environment values referenced by `${{ env.NAME }}` in that configuration;
 explicit values entered in Config take precedence over those expressions. Model,
 preset and Agent documents retain their existing persistent stores.
+
+On upgrade, an existing natural-trigger `configPath` is migrated from its saved JSON
+document into the same plugin instance in YAML. Pending saved changes are applied
+when the plugin starts. Aliases, disabled state, filters and group placement remain
+intact. Missing or invalid files, unsupported expressions and mixed native/file
+settings stop deployment. The original JSON is retained for rollback; after migration
+the runtime reads only native configuration and the installer removes the obsolete
+`QQBOT_NATURAL_TRIGGER_CONFIG_PATH` environment assignment.
 
 Plugin switches, allowlists, languages, schedules, route paths and numeric settings are
 literal values in `koishi.yml`, with defaults declared by each plugin schema.
@@ -125,6 +135,14 @@ their manifests during the runtime build. YAML references them as `@qqbot/*` so
 the native package scanner can discover their schemas. The `group:qqbot` ID is
 distinct from the loader's reserved `entry` scope. Deployment explicitly migrates
 the former relative plugin paths and group ID while preserving operator values.
+
+The template groups plugins by purpose and labels every group and plugin with
+`$label`. Infrastructure (connections, console, runtime policies and the campus
+account foundation) sits in the collapsed “系统底座” group, ahead of the feature
+groups it serves. On deployment, a flat operator tree under `group:qqbot` is
+regrouped once to match the template, keeping aliases, disabled state and values;
+missing labels are filled from the template on every deployment. After adoption,
+operator regrouping and renamed labels are preserved.
 
 Console edits to `koishi.yml` survive restarts and deployment. The installer adopts
 the Console-enabled template once, then carries the operator-owned YAML from the
