@@ -6,10 +6,10 @@ import YAML from 'yaml';
 describe('qq voice config wiring', () => {
   it('loads the qq-voice plugin before group trigger and chatluna', () => {
     const content = readFileSync(resolve(process.cwd(), 'koishi.yml'), 'utf8');
-    const config = YAML.parse(content) as { plugins?: { 'group:entry'?: unknown } };
-    const entry = config.plugins?.['group:entry'];
+    const config = YAML.parse(content) as { plugins?: { 'group:qqbot'?: unknown } };
+    const entry = config.plugins?.['group:qqbot'];
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-      throw new Error('koishi.yml must define plugins.group:entry as a mapping');
+      throw new Error('koishi.yml must define plugins.group:qqbot as a mapping');
     }
     const plugins = entry as Record<string, Record<string, unknown>>;
     const pluginOrder = Object.keys(plugins);

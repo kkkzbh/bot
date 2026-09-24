@@ -44,6 +44,9 @@ importers:
       '@napi-rs/canvas':
         specifier: ^0.1.97
         version: 0.1.97
+      '@qqbot/console-assets':
+        specifier: link:dist/console
+        version: link:dist/console
       '@vue/reactivity':
         specifier: ^3.5.43
         version: 3.5.43

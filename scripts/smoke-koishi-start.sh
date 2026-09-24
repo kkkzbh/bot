@@ -212,10 +212,10 @@ import YAML from 'yaml';
 
 const filePath = process.argv[2];
 const config = YAML.parse(readFileSync(filePath, 'utf8'));
-const entry = config?.plugins?.['group:entry'];
+const entry = config?.plugins?.['group:qqbot'];
 
 if (!entry || typeof entry !== 'object') {
-  throw new Error('Invalid koishi.yml: missing plugins.group:entry');
+  throw new Error('Invalid koishi.yml: missing plugins.group:qqbot');
 }
 
 const keep = new Set([

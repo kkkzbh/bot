@@ -107,7 +107,7 @@ describe('runtime startup contract', () => {
       configPath,
       [
         'plugins:',
-        '  group:entry:',
+        '  group:qqbot:',
         '    ./dist/plugins/admin-api:admin-api: {}',
         '    ./dist/plugins/reply:voice: {}',
       ].join('\n'),
@@ -146,7 +146,8 @@ describe('runtime startup contract', () => {
     expect(missingClient.stderr).toContain('Run: pnpm build');
 
     mkdirSync(join(distDir, 'console'), { recursive: true });
-    writeFileSync(join(distDir, 'console/index.js'), '<div id="app"></div>\n', 'utf8');
+    writeFileSync(join(distDir, 'console/index.js'), 'export {}\n', 'utf8');
+    writeFileSync(join(distDir, 'console/package.json'), '{"name":"@qqbot/console-assets"}', 'utf8');
     mkdirSync(join(distDir, 'console'), { recursive: true });
     writeFileSync(join(distDir, 'console/index.js'), 'export {}\n', 'utf8');
     writeFileSync(join(distDir, 'console/style.css'), 'body{}\n', 'utf8');

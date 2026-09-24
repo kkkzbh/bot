@@ -1,5 +1,5 @@
 plugins:
-  group:entry:
+  group:qqbot:
     $collapsed: true
     http:main: {}
     adapter-onebot:onebot:

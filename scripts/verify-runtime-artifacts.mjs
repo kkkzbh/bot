@@ -126,6 +126,7 @@ async function main() {
   if (specs.some((spec) => spec.split(':')[0] === './dist/plugins/admin-api')) {
     for (const assetPath of [
       join(distDir, 'console/index.js'),
+      join(distDir, 'console/package.json'),
       join(distDir, 'console/style.css'),
       join(distDir, 'control/main.js'),
     ]) {

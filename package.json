@@ -38,6 +38,7 @@
     "@lobehub/icons-static-svg": "1.94.0",
     "@lucide/vue": "1.24.0",
     "@napi-rs/canvas": "^0.1.97",
+    "@qqbot/console-assets": "link:dist/console",
     "@vue/reactivity": "^3.5.43",
     "cheerio": "1.1.2",
     "cron-parser": "^4.9.0",

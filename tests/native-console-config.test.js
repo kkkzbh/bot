@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { prepareConsoleConfig } from '../scripts/prepare-console-config.mjs';
-const template = 'plugins:\n  group:entry:\n    config:native-config: {}\n    ./dist/plugins/management-console:management-console: {}\n';
+const template = 'plugins:\n  group:qqbot:\n    config:native-config: {}\n    ./dist/plugins/management-console:management-console: {}\n';
 describe('native Console configuration deployment', () => {
   it('adopts the configured template once and preserves subsequent operator edits across deployment', () => {
     expect(prepareConsoleConfig(null, template)).toBe(template);
@@ -9,6 +9,13 @@ describe('native Console configuration deployment', () => {
     expect(prepareConsoleConfig(configured, template)).toBe(configured);
   });
   it('fails explicitly when native management is incomplete', () => {
-    expect(() => prepareConsoleConfig('plugins:\n  group:entry:\n    config:native-config: {}\n', template)).toThrow('incomplete');
+    expect(() => prepareConsoleConfig('plugins:\n  group:qqbot:\n    config:native-config: {}\n', template)).toThrow('incomplete');
+  });
+  it('migrates the reserved loader group without losing operator settings', () => {
+    const configured = template.replace('group:qqbot', 'group:entry') + '    status:native-status:\n      tickInterval: 6000\n';
+    const migrated = prepareConsoleConfig(configured, template);
+    expect(migrated).toContain('group:qqbot:');
+    expect(migrated).not.toContain('group:entry:');
+    expect(migrated).toContain('tickInterval: 6000');
   });
 });

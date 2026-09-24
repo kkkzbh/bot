@@ -32,6 +32,9 @@ cd "$ROOT_DIR"
 pnpm exec tsc -p config/tsconfig.build.json --noEmit
 pnpm exec tsc -p config/tsconfig.build.json --module NodeNext --moduleResolution NodeNext --noCheck --outDir "$STAGE_DIST"
 QQBOT_ADMIN_OUT_DIR="$STAGE_ADMIN_DIR" pnpm admin:build
+cat > "$STAGE_ADMIN_DIR/package.json" <<'JSON'
+{"name":"@qqbot/console-assets","version":"1.0.0","private":true,"type":"module"}
+JSON
 mkdir -p "$STAGE_DIST/plugins/genshin/assets"
 cp -R "$ROOT_DIR/src/plugins/genshin/assets/." "$STAGE_DIST/plugins/genshin/assets/"
 mkdir -p "$STAGE_DIST/plugins/hbu-jw/assets"
