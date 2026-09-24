@@ -540,11 +540,10 @@ async function readNaturalTriggerAdminAggregate(
   applyState: AdminApplyState,
   modelOperations: ModelConnectionOperations,
 ) {
-  const [state, groupScopes, modelAggregate, env] = await Promise.all([
+  const [state, groupScopes, modelAggregate] = await Promise.all([
     Promise.resolve(options.naturalTriggerConfig.getState()),
     requireService(options.services.featurePolicy, 'feature policy').listAdminGroupScopes(),
     readModelAdminAggregate(options.modelConfig, modelOperations),
-    options.manager.getManagedEnv(),
   ]);
   const resolved = modelAggregate.liveBindings.find(
     (binding) => binding.workload === 'naturalTrigger.decision',
@@ -591,7 +590,7 @@ async function readNaturalTriggerAdminAggregate(
       ),
       compatible,
     },
-    voiceInputEnabled: env.QQ_VOICE_INPUT_ENABLED === 'true',
+    voiceInputEnabled: options.ctx.qqbotVoice?.inputEnabled === true,
     restartRequired: apply.restartRequired,
     reasons: apply.reasons,
   });

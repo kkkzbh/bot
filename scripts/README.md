@@ -7,7 +7,7 @@
 | 构建运行产物 | `build-runtime.sh` | `pnpm build` |
 | 验证运行产物 | `verify-runtime-artifacts.mjs` | `pnpm runtime:check`；构建、启动和部署调用 |
 | 迁移原生 Agent 配置 | `migrate-native-agent.mjs <config.json>` | 部署安装器离线调用，执行前备份配置 |
-| 保留并迁移插件配置 | `prepare-console-config.mjs <previous.yml> <next.yml> [base.env] [override.env]` | 部署安装器离线调用；内部使用 `migrate-plugin-settings.mjs` 将普通数值环境表达式转换为插件配置 |
+| 保留并迁移插件配置 | `prepare-console-config.mjs <previous.yml> <next.yml> [base.env] [override.env]` | 部署安装器离线调用；内部使用 `migrate-plugin-settings.mjs` 将数值、开关和行为参数转换为插件配置 |
 | 验证最小 Koishi 启动 | `smoke-koishi-start.sh` | `pnpm smoke:start` |
 | 加载环境并启动 Koishi | `run-koishi-with-env.sh` | package.json 启动入口 |
 | 启动 LLBot | `run-llbot-host.sh` | 生产 systemd 调用 |
@@ -15,7 +15,7 @@
 | 检查服务健康 | `verify-qqbot-host-runtime.sh` | 部署验证和登录恢复调用 |
 | QQ 登录恢复 | `server-recover-qq-login.sh` | 在服务器执行 `prepare` / `restore`，见部署说明 |
 | 验证管理端 Origin | `validate-admin-config.mjs` | 安装和部署验证调用 |
-| 验证服务器语音配置 | `validate-server-voice-env.mjs` | 手动运行，检查目标 env 文件 |
+| 验证服务器 TTS 地址与密钥 | `validate-server-voice-env.mjs <env-file>` | 离线检查部署凭据；语音开关由回复插件在启动时校验 |
 | 完整聊天链路探针 | `probe-local-bot.sh` | 先看 `--help`；隔离身份、拦截发送、清理会话 |
 | 探针状态清理 | `cleanup-probe-chat-state.sh` | 探针按所有权日志调用 |
 | 单轮模型探针 | `probe-direct-model.sh` | 先看 `--help`；通过运行进程的 inspector 调用模型 |

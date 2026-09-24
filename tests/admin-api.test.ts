@@ -806,7 +806,8 @@ describe('independent admin API plugin', () => {
     expect(promptFragmentPolicy.reset).toHaveBeenCalledWith('sakiko', 1);
   });
 
-  it('serves and saves the typed natural trigger aggregate', async () => {
+  it.each([true, false])('serves and saves the typed natural trigger aggregate with active voice input %s', async (inputEnabled) => {
+    vi.stubEnv('QQ_VOICE_INPUT_ENABLED', String(!inputEnabled));
     const featurePolicy = {
       listAdminGroupScopes: vi.fn(async () => [
         {
@@ -821,7 +822,7 @@ describe('independent admin API plugin', () => {
     };
     const { server, naturalTriggerConfig } = createRuntime(
       createTempDir(),
-      { featurePolicy },
+      { featurePolicy, qqbotVoice: { inputEnabled } },
     );
     const readNaturalTrigger = server.get.mock.calls.find(
       (call) => call[0] === '/api/admin/v1/natural-trigger',
@@ -839,6 +840,7 @@ describe('independent admin API plugin', () => {
       appliedRevision: 1,
       pending: false,
       groupOptions: [{ groupId: '100', roomName: '测试群' }],
+      voiceInputEnabled: inputEnabled,
       decisionBinding: expect.objectContaining({
         mode: 'disabled',
         available: false,
@@ -898,7 +900,7 @@ describe('independent admin API plugin', () => {
     const patchCtx = createKoaCtx({
       origin: 'https://admin.example.com',
       params: { section: 'features' },
-      body: { changes: [{ key: 'QQBOT_REALTIME_MESSAGE_ENABLED', value: 'false' }] },
+      body: { changes: [{ key: 'QQ_VOICE_TTS_BASE_URL', value: 'http://tts.example.test' }] },
     });
     await patchSettings(patchCtx);
     expect((patchCtx.body as any).restartRequired).toBe(true);
@@ -1401,7 +1403,7 @@ describe('independent admin API plugin', () => {
     expect(JSON.stringify(ttsCtx.body)).not.toContain('local-tts-secret');
   });
 
-  it('updates voice interaction settings through the voice service endpoint', async () => {
+  it('updates TTS deployment credentials through the voice service endpoint', async () => {
     const dir = createTempDir();
     const { server } = createRuntime(dir);
     const patchTts = server.patch.mock.calls.find(
@@ -1411,8 +1413,8 @@ describe('independent admin API plugin', () => {
       origin: 'https://admin.example.com',
       body: {
         botChanges: [
-          { key: 'QQ_VOICE_INPUT_ENABLED', value: 'true' },
-          { key: 'QQ_VOICE_OUTPUT_LANGUAGE', value: 'ja' },
+          { key: 'QQ_VOICE_TTS_BASE_URL', value: 'http://tts.example.test' },
+          { key: 'QQ_VOICE_TTS_API_KEY', value: 'new-tts-key' },
         ],
         localChanges: [],
       },
@@ -1422,8 +1424,8 @@ describe('independent admin API plugin', () => {
 
     expect(request.status).toBe(200);
     expect((request.body as any).tts.botFields).toEqual(expect.arrayContaining([
-      expect.objectContaining({ key: 'QQ_VOICE_INPUT_ENABLED', value: 'true' }),
-      expect.objectContaining({ key: 'QQ_VOICE_OUTPUT_LANGUAGE', value: 'ja' }),
+      expect.objectContaining({ key: 'QQ_VOICE_TTS_BASE_URL', value: 'http://tts.example.test' }),
+      expect.objectContaining({ key: 'QQ_VOICE_TTS_API_KEY', configured: true, value: null }),
     ]));
   });
 

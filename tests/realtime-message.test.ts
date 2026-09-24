@@ -145,8 +145,8 @@ describe('group realtime collection', () => {
     ]);
   });
 
-  it('skips voice realtime cache entries when the ASR runtime is unavailable', async () => {
-    const { capture: middleware } = harness({ asrBaseUrl: '' });
+  it.each([{ asrBaseUrl: '' }, { inputEnabled: false }])('skips voice realtime cache entries when unavailable or disabled (%j)', async (runtime) => {
+    const { capture: middleware } = harness(runtime);
     const session = createSession({
       userId: 'u12',
       messageId: 'msg-voice-skip',

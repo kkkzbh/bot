@@ -173,8 +173,8 @@ export interface Config {
 }
 
 export const Config: Schema<Config> = Schema.object({
-  inputEnabled: Schema.boolean().description('是否启用 QQ 语音转文字。'),
-  outputEnabled: Schema.boolean().description('是否启用 QQ 文本附带语音回复。'),
+  inputEnabled: Schema.boolean().default(false).description('是否启用 QQ 语音转文字。'),
+  outputEnabled: Schema.boolean().default(false).description('是否启用 QQ 文本附带语音回复。'),
   asrBaseUrl: Schema.string().role('link').description('ASR HTTP 服务地址。'),
   asrApiKey: Schema.string().role('secret').description('ASR HTTP 服务鉴权 token。'),
   ttsBaseUrl: Schema.string().role('link').description('TTS HTTP 服务地址。'),
@@ -182,7 +182,7 @@ export const Config: Schema<Config> = Schema.object({
   inputMaxSeconds: Schema.natural().min(1).default(60).description('单条入站语音最大时长（秒）。'),
   outputMaxWords: Schema.natural().min(1).default(80).description('单个语音段最大词数。'),
   outputMaxSeconds: Schema.natural().min(1).default(45).description('单个语音段最大时长（秒）。'),
-  voiceOutputLanguage: Schema.string().description('模型生成语音回复文本的目标语言：zh、ja、en 或 auto。'),
+  voiceOutputLanguage: Schema.string().default('zh').description('模型生成语音回复文本的目标语言：zh、ja、en 或 auto。'),
   transcribeTimeoutMs: Schema.natural().min(1).default(45000).role('time').description('ASR 请求超时（毫秒）。'),
   synthTimeoutMs: Schema.natural().min(1).default(300000).role('time').description('TTS 请求超时（毫秒）。'),
   replyInterruptCollectWindowMs: Schema.natural().min(1).default(400).role('time').description('回复中断聚合窗口（毫秒）。'),
@@ -537,7 +537,7 @@ function assertVoiceRuntimeConfig(runtime: RuntimeConfig): void {
   const runtimeRole = detectRuntimeRole();
 
   if (runtimeRole === 'server' && runtime.inputEnabled) {
-    throw new Error('server runtime does not support QQ voice input; keep QQ_VOICE_INPUT_ENABLED=false.');
+    throw new Error('server runtime does not support QQ voice input; set reply.inputEnabled=false in plugin configuration.');
   }
 
   if (runtime.inputEnabled && !runtime.asrBaseUrl) {
@@ -747,10 +747,9 @@ async function shouldHandleIncomingVoiceInput(args: {
   runtime: RuntimeConfig;
   naturalTriggerConfig: NaturalTriggerConfigService;
   session: SessionWithVoiceState;
-  voiceFeatureState: { inputEnabled: boolean };
 }): Promise<boolean> {
-  const { runtime, naturalTriggerConfig, session, voiceFeatureState } = args;
-  if (!voiceFeatureState.inputEnabled || !isVoiceInputRuntimeAvailable(runtime)) return false;
+  const { runtime, naturalTriggerConfig, session } = args;
+  if (!isVoiceInputRuntimeAvailable(runtime)) return false;
   if (session.isDirect) return true;
   if (isIncomingGroupVoiceExplicitlyAddressed(session)) return true;
 
@@ -2708,25 +2707,10 @@ export function apply(ctx: Context, config: Config = {}): void {
     return byGetter ?? services.chatluna;
   };
 
-  const resolveVoiceFeatureState = async (session: SessionWithVoiceState): Promise<{
-    inputEnabled: boolean;
-    outputEnabled: boolean;
-  }> => {
-    const [inputEnabled, outputEnabled] = await Promise.all([
-      featurePolicy.resolveFeatureEnabled(session, 'QQ_VOICE_INPUT_ENABLED'),
-      featurePolicy.resolveFeatureEnabled(session, 'QQ_VOICE_OUTPUT_ENABLED'),
-    ]);
-
-    return {
-      inputEnabled,
-      outputEnabled,
-    };
-  };
-
   const resolveReplyRunMode = async (session: SessionWithVoiceState): Promise<ReplyRunMode> => {
     const replyInterruptEnabled = await featurePolicy.resolveFeatureEnabled(
       session,
-      'QQBOT_REPLY_INTERRUPT_ENABLED',
+      'replyInterruptEnabled',
     );
     return replyInterruptEnabled ? 'interrupt' : 'queue';
   };
@@ -2995,12 +2979,10 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (session.platform !== 'onebot') return next();
       if (!session.userId || session.userId === session.bot?.selfId) return next();
       if (!session.content || !extractFirstIncomingVoice(session.content)) return next();
-      const voiceFeatureState = await resolveVoiceFeatureState(session);
       const admitted = await shouldHandleIncomingVoiceInput({
         runtime,
         naturalTriggerConfig,
         session,
-        voiceFeatureState,
       });
       if (!admitted) return next();
 
@@ -3043,12 +3025,11 @@ export function apply(ctx: Context, config: Config = {}): void {
       const session = rawSession as SessionWithVoiceState;
       if (!isReplyPlanSessionAvailable(session)) return next();
       if (!session.userId || session.userId === session.bot?.selfId) return next();
-      const voiceFeatureState = await resolveVoiceFeatureState(session);
 
       const snapshot = await resolveReplyCapabilitySnapshot({
         runtime,
         session,
-        voiceOutputEnabled: voiceFeatureState.outputEnabled,
+        voiceOutputEnabled: runtime.outputEnabled,
         requireFreshVoiceCapability: isExplicitVoiceRequest(getTextInputContent(session)),
       });
       rememberReplyCapabilitySnapshot(session, snapshot, replyCapabilitySnapshots);
@@ -3178,14 +3159,13 @@ export function apply(ctx: Context, config: Config = {}): void {
         const runId = getReplyRunId(session);
         try {
           suppressReplyErrorNotice(session);
-          const voiceFeatureState = await resolveVoiceFeatureState(session);
 
           const snapshot =
             getAuthorizedReplyCapabilitySnapshot(session, replyCapabilitySnapshots) ??
             (await resolveReplyCapabilitySnapshot({
               runtime,
               session,
-              voiceOutputEnabled: voiceFeatureState.outputEnabled,
+              voiceOutputEnabled: runtime.outputEnabled,
               requireFreshVoiceCapability: isExplicitVoiceRequest(getTextInputContent(session)),
             }));
           rememberReplyCapabilitySnapshot(session, snapshot, replyCapabilitySnapshots);
@@ -3431,7 +3411,6 @@ export function apply(ctx: Context, config: Config = {}): void {
           const turnInput = buildReplyTurnInput(session, room, context.options?.inputMessage);
           applyReplyTurnInputMetadata(context.options?.inputMessage, turnInput);
           const routeHint = normalizeReplyRouteHint(normalizeReplyChatMode((room as { chatMode?: unknown }).chatMode));
-          const voiceFeatureState = await resolveVoiceFeatureState(session);
           const queueKey = resolveReplyQueueKey(session);
           const actorKey = resolveReplyActorKey(session);
 
@@ -3440,7 +3419,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             (await resolveReplyCapabilitySnapshot({
               runtime,
               session,
-              voiceOutputEnabled: voiceFeatureState.outputEnabled,
+              voiceOutputEnabled: runtime.outputEnabled,
               requireFreshVoiceCapability: isExplicitVoiceRequest(turnInput.text),
             }));
           rememberReplyCapabilitySnapshot(session, snapshot, replyCapabilitySnapshots);

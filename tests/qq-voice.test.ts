@@ -515,7 +515,7 @@ function createHarness(overrides: {
         if (overrides.featureResolverImpl) {
           return overrides.featureResolverImpl(session, featureKey);
         }
-        if (featureKey === 'QQBOT_REPLY_INTERRUPT_ENABLED') {
+        if (featureKey === 'replyInterruptEnabled') {
           return overrides.replyInterruptEnabled ?? false;
         }
         return true;

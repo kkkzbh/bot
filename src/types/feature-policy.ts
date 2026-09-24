@@ -2,10 +2,8 @@ import 'koishi';
 import type { Session } from 'koishi';
 
 export type RuntimeFeatureKey =
-  | 'QQBOT_REALTIME_MESSAGE_ENABLED'
-  | 'QQ_VOICE_INPUT_ENABLED'
-  | 'QQ_VOICE_OUTPUT_ENABLED'
-  | 'QQBOT_REPLY_INTERRUPT_ENABLED';
+  | 'realtimeMessageEnabled'
+  | 'replyInterruptEnabled';
 
 export type ConversationTargetScopeKind = 'private' | 'group';
 

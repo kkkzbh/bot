@@ -116,17 +116,10 @@ export const operationalEventActionRequestSchema = z.object({
 export const settingsSectionSchema = z.enum(['features']);
 
 export const voiceFeatureSettingKeys = [
-  'QQ_VOICE_INPUT_ENABLED',
-  'QQ_VOICE_OUTPUT_ENABLED',
   'QQ_VOICE_TTS_BASE_URL',
   'QQ_VOICE_TTS_API_KEY',
-  'QQ_VOICE_OUTPUT_LANGUAGE',
 ] as const;
 
-export const generalFeatureSettingKeys = [
-  'QQBOT_ANTI_RECALL_ENABLED',
-  'QQBOT_ANTI_RECALL_ALLOWED_GROUPS',
-] as const;
 
 export { naturalTriggerConfigPutSchema, naturalTriggerConfigSchema };
 
@@ -156,10 +149,6 @@ export const naturalTriggerAdminResponseSchema = z.object({
 }).strict();
 export type NaturalTriggerAdminResponse = z.infer<typeof naturalTriggerAdminResponseSchema>;
 
-export const runtimeFeatureSettingKeys = [
-  'QQBOT_REALTIME_MESSAGE_ENABLED',
-  'QQBOT_REPLY_INTERRUPT_ENABLED',
-] as const;
 
 export const settingsChangeSchema = z.object({
   key: z.string().min(1),

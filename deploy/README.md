@@ -98,16 +98,23 @@ form edits environment values referenced by `${{ env.NAME }}` in that configurat
 explicit values entered in Config take precedence over those expressions. Model,
 preset and Agent documents retain their existing persistent stores.
 
-Plugin limits, timeouts, cache durations and other ordinary numeric settings are
+Plugin switches, allowlists, languages, schedules, route paths and numeric settings are
 literal values in `koishi.yml`, with defaults declared by each plugin schema.
 Edit them on the native Config page; the environment form does not expose these
-settings. Secrets, service endpoints, deployment parameters and the remaining
-environment-backed feature switches keep their existing ownership.
+settings. Environment values are reserved for secrets, service endpoints,
+listener parameters, storage locations and host-process launch configuration.
+The reply plugin owns voice enablement and language. The feature-policy plugin
+owns `realtimeMessageEnabled` and `replyInterruptEnabled`. Voice is disabled on
+fresh installs; keep input disabled on the server and configure the Tailnet TTS
+endpoint before enabling output. The offline voice environment validator checks
+endpoint credentials; the reply plugin validates enablement at startup.
 
-During an upgrade, the installer converts recognized numeric environment
+During an upgrade, the installer converts recognized plugin environment
 expressions in the operator-owned YAML into their effective values, reading
 `.env.server` followed by `.env.runtime` with the startup override rules.
 Literal overrides, plugin aliases, disabled plugins and groups are preserved.
+The feature-policy switches are initialized from the previous environment only
+when absent in the plugin configuration. Existing voice enablement is preserved.
 Unsupported expressions or invalid numeric values stop installation before
 startup. The conversion is idempotent; migrated environment keys no longer
 control these settings and can be removed from the shared environment files

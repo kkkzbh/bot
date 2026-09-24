@@ -15,8 +15,7 @@ export QQBOT_MODEL_CONFIG_KEK_PATH="$SMOKE_RUNTIME_DIR/model-config.kek"
 export QQBOT_NATURAL_TRIGGER_CONFIG_PATH="$SMOKE_RUNTIME_DIR/natural-trigger.json"
 export SQLITE_PATH="$SMOKE_RUNTIME_DIR/koishi.db"
 export SMOKE_AGENT_DATA_DIR="$SMOKE_RUNTIME_DIR/data/chatluna"
-export CHATLUNA_COMMON_FS=true
-export CHATLUNA_COMMON_FS_SCOPE_PATH="$SMOKE_RUNTIME_DIR/computer"
+export SMOKE_COMPUTER_DIR="$SMOKE_RUNTIME_DIR/computer"
 
 cleanup() {
   rm -rf -- "$SMOKE_RUNTIME_DIR"
@@ -39,10 +38,6 @@ PY
 else
   export KOISHI_PORT
 fi
-export CHATLUNA_SEARCH_SERVICE_ENABLED="${CHATLUNA_SEARCH_SERVICE_ENABLED:-true}"
-export CHATLUNA_SEARCH_SERVICE_MODE="${CHATLUNA_SEARCH_SERVICE_MODE:-live}"
-export CHATLUNA_SEARCH_SERVICE_TOPK="${CHATLUNA_SEARCH_SERVICE_TOPK:-5}"
-export CHATLUNA_SEARCH_SERVICE_PER_DOMAIN_LIMIT="${CHATLUNA_SEARCH_SERVICE_PER_DOMAIN_LIMIT:-2}"
 export CHATLUNA_SEARCH_SERVICE_TAVILY_API_KEY="${CHATLUNA_SEARCH_SERVICE_TAVILY_API_KEY:-tvly-ci-smoke}"
 export CHATLUNA_SEARCH_SERVICE_ARTIFACT_DIR="${CHATLUNA_SEARCH_SERVICE_ARTIFACT_DIR:-$SMOKE_RUNTIME_DIR/web-artifacts}"
 export CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR="${CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR:-$ROOT_DIR/data/chathub/context-presets}"
@@ -50,12 +45,9 @@ export CHATLUNA_RUNTIME_CONTEXT_PRESET_DIR="${CHATLUNA_RUNTIME_CONTEXT_PRESET_DI
 export CHATLUNA_BUNDLED_ROLE_PRESET_DIR="${CHATLUNA_BUNDLED_ROLE_PRESET_DIR:-$ROOT_DIR/data/chathub/role-presets}"
 export CHATLUNA_RUNTIME_ROLE_PRESET_DIR="${CHATLUNA_RUNTIME_ROLE_PRESET_DIR:-$SMOKE_RUNTIME_DIR/role-presets}"
 export CHATLUNA_ARCHIVE_DIR="${CHATLUNA_ARCHIVE_DIR:-$SMOKE_RUNTIME_DIR/archive}"
-export QQ_VOICE_INPUT_ENABLED="${QQ_VOICE_INPUT_ENABLED:-false}"
-export QQ_VOICE_OUTPUT_ENABLED="${QQ_VOICE_OUTPUT_ENABLED:-false}"
-export QQ_VOICE_OUTPUT_LANGUAGE="${QQ_VOICE_OUTPUT_LANGUAGE:-zh}"
 export QQBOT_ADMIN_ORIGIN="${QQBOT_ADMIN_ORIGIN:-http://127.0.0.1:${KOISHI_PORT}}"
 export QQBOT_ADMIN_SSH_ORIGIN="${QQBOT_ADMIN_SSH_ORIGIN:-http://127.0.0.1:${KOISHI_PORT}}"
-mkdir -p "$CHATLUNA_COMMON_FS_SCOPE_PATH"
+mkdir -p "$SMOKE_COMPUTER_DIR"
 mkdir -p "$SMOKE_AGENT_DATA_DIR/agents"
 
 node --input-type=module <<'NODE'
@@ -73,7 +65,7 @@ await writeFile(
         sandboxMode: 'workspace-write',
         approvalMode: 'never',
         dangerouslySkipPermissions: false,
-        scopePath: process.env.CHATLUNA_COMMON_FS_SCOPE_PATH,
+        scopePath: process.env.SMOKE_COMPUTER_DIR,
         commandTimeoutMs: 30_000,
         networkPolicy: 'block',
       },
@@ -245,6 +237,10 @@ function selectPlugins(group) {
       selectPlugins(value);
     } else if (!key.startsWith('$') && !keep.has(key)) {
       delete group[key];
+    } else if (key === '@qqbot/reply:voice') {
+      Object.assign(value, { inputEnabled: false, outputEnabled: false, voiceOutputLanguage: 'zh' });
+    } else if (key === '@qqbot/web-run:web') {
+      Object.assign(value, { enabled: true, mode: 'live' });
     }
   }
 }

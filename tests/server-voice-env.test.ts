@@ -15,8 +15,6 @@ function validate(overrides: Record<string, string>) {
   directories.push(directory);
   const file = join(directory, 'voice.env');
   const values = {
-    QQ_VOICE_INPUT_ENABLED: 'false',
-    QQ_VOICE_OUTPUT_ENABLED: 'true',
     QQ_VOICE_TTS_BASE_URL: 'http://100.64.0.2:5162',
     QQ_VOICE_TTS_API_KEY: 'test-only-secret',
     ...overrides,
@@ -32,16 +30,10 @@ describe('server voice environment validation', () => {
     expect(result.stderr).toContain('QQ_VOICE_TTS_BASE_URL');
   });
 
-  it.each(['QQ_VOICE_TTS_BASE_URL', 'QQ_VOICE_TTS_API_KEY'])('requires %s when output is enabled', (key) => {
+  it.each(['QQ_VOICE_TTS_BASE_URL', 'QQ_VOICE_TTS_API_KEY'])('requires %s when the deployment endpoint is configured', (key) => {
     const result = validate({ [key]: '' });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(key);
-  });
-
-  it('rejects server voice input even when output is disabled', () => {
-    const result = validate({ QQ_VOICE_INPUT_ENABLED: 'true', QQ_VOICE_OUTPUT_ENABLED: 'false' });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('QQ_VOICE_INPUT_ENABLED');
   });
 
   it('accepts a configured Tailnet endpoint without contacting it or printing credentials', () => {
@@ -50,9 +42,9 @@ describe('server voice environment validation', () => {
     expect(result.stdout + result.stderr).not.toContain('test-only-secret');
   });
 
-  it('allows output to be disabled without TTS credentials', () => {
+  it('allows a deployment without a TTS endpoint', () => {
     expect(validate({
-      QQ_VOICE_OUTPUT_ENABLED: 'false', QQ_VOICE_TTS_BASE_URL: '', QQ_VOICE_TTS_API_KEY: '',
+      QQ_VOICE_TTS_BASE_URL: '', QQ_VOICE_TTS_API_KEY: '',
     }).status).toBe(0);
   });
 

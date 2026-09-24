@@ -29,6 +29,52 @@ afterEach(() => {
 });
 
 describe('plugin settings migration', () => {
+  it('migrates switches, allowlists, schedules and language without evaluating expressions', () => {
+    const config = {
+      plugins: {
+        'group:custom': {
+          '~@qqbot/genshin:disabled': {
+            autoSignEnabled: "${{ env.GENSHIN_AUTO_SIGN_ENABLED !== 'false' }}",
+            allowedGroups: "${{ env.GENSHIN_ALLOWED_GROUPS || '' }}",
+            autoSignCron: "${{ env.GENSHIN_AUTO_SIGN_CRON || '10 9 * * *' }}",
+            bindPagePath: '/operator-route',
+          },
+          '@qqbot/reply:custom': { voiceOutputLanguage: '${{ env.QQ_VOICE_OUTPUT_LANGUAGE }}' },
+          'chatluna-plugin-common:custom': { command: "${{ env.CHATLUNA_COMMON_COMMAND === 'true' }}" },
+        },
+      },
+    };
+    const env = {
+      GENSHIN_AUTO_SIGN_ENABLED: 'false',
+      GENSHIN_ALLOWED_GROUPS: '100,200',
+      GENSHIN_AUTO_SIGN_CRON: '0 8 * * *',
+      QQ_VOICE_OUTPUT_LANGUAGE: 'ja',
+      CHATLUNA_COMMON_COMMAND: 'true',
+    };
+    const result = migratePluginSettings(YAML.stringify(config), env);
+    expect(YAML.parse(result).plugins['group:custom']).toEqual({
+      '~@qqbot/genshin:disabled': { autoSignEnabled: false, allowedGroups: '100,200', autoSignCron: '0 8 * * *', bindPagePath: '/operator-route' },
+      '@qqbot/reply:custom': { voiceOutputLanguage: 'ja' },
+      'chatluna-plugin-common:custom': { command: true },
+    });
+    expect(migratePluginSettings(result, {})).toBe(result);
+    config.plugins['group:custom']['chatluna-plugin-common:custom'].command = '${{ globalThis.process.exit() || env.CHATLUNA_COMMON_COMMAND }}';
+    expect(() => migratePluginSettings(YAML.stringify(config), env)).toThrow('unsupported expression');
+  });
+
+  it.each([null, {}, { realtimeMessageEnabled: false, replyInterruptEnabled: false }])('initializes policy switches only when absent (%j)', (policy) => {
+    const source = YAML.stringify({ plugins: { '~@qqbot/feature-policy:custom': policy } });
+    const result = migratePluginSettings(source, { QQBOT_REALTIME_MESSAGE_ENABLED: 'true', QQBOT_REPLY_INTERRUPT_ENABLED: 'true' });
+    expect(YAML.parse(result).plugins['~@qqbot/feature-policy:custom']).toEqual(policy && Object.keys(policy).length
+      ? policy : { realtimeMessageEnabled: true, replyInterruptEnabled: true });
+    expect(migratePluginSettings(result, {})).toBe(result);
+  });
+
+  it('rejects invalid policy values before migration can be saved', () => {
+    const source = YAML.stringify({ plugins: { '@qqbot/feature-policy:custom': {} } });
+    expect(() => migratePluginSettings(source, { QQBOT_REPLY_INTERRUPT_ENABLED: 'maybe' })).toThrow('must be a boolean');
+  });
+
   it('preserves operator values, disabled instances, comments and secret references', () => {
     const result = migratePluginSettings(source, { QQ_VOICE_OUTPUT_MAX_WORDS: '96', QQ_VOICE_TTS_API_KEY: 'secret' });
     expect(voice(result)).toEqual({ outputMaxWords: 96, outputMaxSeconds: 25, ttsApiKey: '${{ env.QQ_VOICE_TTS_API_KEY }}' });

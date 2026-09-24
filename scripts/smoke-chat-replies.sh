@@ -573,7 +573,7 @@ if [[ "$PROBE_MODE" == "cases" || "$PROBE_MODE" == "all" ]]; then
     expected_model_id="$(printf '%s' "$expected_model_b64" | base64 --decode)"
     expected_transport_model="$(printf '%s' "$expected_transport_b64" | base64 --decode)"
     for (( repetition = 1; repetition <= PROBE_REPETITIONS; repetition += 1 )); do
-      if [[ "$gate" == "voice_output" && "${QQBOT_RUN_VOICE_SMOKE:-0}" != "1" && "${QQ_VOICE_OUTPUT_ENABLED:-}" != "true" ]]; then
+      if [[ "$gate" == "voice_output" && "${QQBOT_RUN_VOICE_SMOKE:-0}" != "1" ]]; then
         echo "[error] $case_id requires voice output; set QQBOT_RUN_VOICE_SMOKE=1 or exclude the case explicitly." >&2
         exit 2
       fi

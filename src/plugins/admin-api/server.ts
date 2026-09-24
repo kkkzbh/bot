@@ -256,56 +256,20 @@ export function parseJournalDiskUsageBytes(output: string): number {
 }
 
 export const ADMIN_ENV_FIELDS: ManagedEnvField[] = [
-  { key: 'QQBOT_ANTI_RECALL_ENABLED', label: '防撤回', type: 'toggle', section: 'features' },
-  { key: 'QQBOT_ANTI_RECALL_ALLOWED_GROUPS', label: '防撤回生效群', type: 'text', section: 'features' },
-  { key: 'QQBOT_REALTIME_MESSAGE_ENABLED', label: '实时消息', type: 'toggle', section: 'features' },
-  { key: 'QQ_VOICE_INPUT_ENABLED', label: '语音转文字', type: 'toggle', section: 'features' },
-  { key: 'QQ_VOICE_OUTPUT_ENABLED', label: '语音回复', type: 'toggle', section: 'features' },
   { key: 'QQ_VOICE_TTS_BASE_URL', label: 'TTS 服务地址', type: 'text', section: 'features' },
   { key: 'QQ_VOICE_TTS_API_KEY', label: 'TTS 服务密钥', type: 'secret', section: 'features' },
-  { key: 'QQ_VOICE_OUTPUT_LANGUAGE', label: '语音文本语言', type: 'text', section: 'features' },
-  { key: 'HBU_JW_ALLOWED_GROUPS', label: '教务系统白名单群', type: 'text', section: 'features' },
-  { key: 'HBU_JW_NATURAL_TRIGGER_ENABLED', label: '教务裸命令触发', type: 'toggle', section: 'features' },
-  { key: 'HBU_JW_NATURAL_TRIGGER_GROUPS', label: '教务裸命令群', type: 'text', section: 'features' },
   { key: 'HBU_JW_PUBLIC_BASE_URL', label: '教务绑定外部地址', type: 'text', section: 'features' },
-  { key: 'HBU_JW_BIND_PAGE_PATH', label: '教务绑定页路径', type: 'text', section: 'features' },
   { key: 'HBU_JW_CREDENTIAL_KEK_PATH', label: '教务凭据 KEK 路径', type: 'text', section: 'features' },
-  { key: 'HBU_JW_AUTO_RELOGIN_ENABLED', label: '教务自动重新登录', type: 'toggle', section: 'features' },
-  { key: 'HBU_JW_KEEP_ALIVE_ENABLED', label: '教务登录态保活', type: 'toggle', section: 'features' },
   { key: 'HBU_JW_WEBVPN_BROKER_URL', label: '教务 WebVPN Broker 地址', type: 'text', section: 'features' },
   { key: 'HBU_JW_WEBVPN_BROKER_TOKEN_FILE', label: '教务 WebVPN Broker 凭据文件', type: 'text', section: 'features' },
   { key: 'CAMPUS_AUTH_PUBLIC_BASE_URL', label: '校园绑定外部地址', type: 'text', section: 'features' },
-  { key: 'CAMPUS_AUTH_BIND_PAGE_PATH', label: '校园绑定页路径', type: 'text', section: 'features' },
-  { key: 'CAMPUS_AUTH_ACTION_PAGE_PATH', label: '校园定位操作页路径', type: 'text', section: 'features' },
   { key: 'CAMPUS_AUTH_CREDENTIAL_KEK_PATH', label: '校园认证 KEK 路径', type: 'text', section: 'features' },
-  { key: 'ZYH_ALLOWED_GROUPS', label: '志愿汇白名单群', type: 'text', section: 'features' },
-  { key: 'ZYH_NATURAL_TRIGGER_ENABLED', label: '志愿汇自然触发', type: 'toggle', section: 'features' },
-  { key: 'ZYH_NATURAL_TRIGGER_GROUPS', label: '志愿汇自然触发群', type: 'text', section: 'features' },
-  { key: 'HBU_SECOND_CLASS_ALLOWED_GROUPS', label: '二课白名单群', type: 'text', section: 'features' },
-  { key: 'HBU_SECOND_CLASS_NATURAL_TRIGGER_ENABLED', label: '二课自然触发', type: 'toggle', section: 'features' },
-  { key: 'HBU_SECOND_CLASS_NATURAL_TRIGGER_GROUPS', label: '二课自然触发群', type: 'text', section: 'features' },
-  { key: 'CHAOXING_ALLOWED_GROUPS', label: '学习通白名单群', type: 'text', section: 'features' },
-  { key: 'CHAOXING_NATURAL_TRIGGER_ENABLED', label: '学习通裸命令触发', type: 'toggle', section: 'features' },
-  { key: 'CHAOXING_NATURAL_TRIGGER_GROUPS', label: '学习通裸命令群', type: 'text', section: 'features' },
   { key: 'CHAOXING_PUBLIC_BASE_URL', label: '学习通绑定外部地址', type: 'text', section: 'features' },
-  { key: 'CHAOXING_BIND_PAGE_PATH', label: '学习通绑定页路径', type: 'text', section: 'features' },
-  { key: 'CHAOXING_SIGN_ACTION_PAGE_PATH', label: '学习通签到交互页路径', type: 'text', section: 'features' },
   { key: 'CHAOXING_CREDENTIAL_KEK_PATH', label: '学习通凭据 KEK 路径', type: 'text', section: 'features' },
-  { key: 'CHAOXING_AUTO_RELOGIN_ENABLED', label: '学习通自动重新登录', type: 'toggle', section: 'features' },
   { key: 'CHAOXING_ANSWER_PROVIDER_URL', label: '学习通答案源地址', type: 'text', section: 'features' },
   { key: 'CHAOXING_ANSWER_PROVIDER_API_KEY', label: '学习通答案源密钥', type: 'secret', section: 'features' },
-  { key: 'GENSHIN_ALLOWED_GROUPS', label: '原神白名单群', type: 'text', section: 'features' },
-  { key: 'GENSHIN_NATURAL_TRIGGER_ENABLED', label: '原神裸命令触发', type: 'toggle', section: 'features' },
-  { key: 'GENSHIN_NATURAL_TRIGGER_GROUPS', label: '原神裸命令群', type: 'text', section: 'features' },
   { key: 'GENSHIN_PUBLIC_BASE_URL', label: '原神绑定外部地址', type: 'text', section: 'features' },
-  { key: 'GENSHIN_BIND_PAGE_PATH', label: '原神绑定页路径', type: 'text', section: 'features' },
   { key: 'GENSHIN_CREDENTIAL_KEK_PATH', label: '原神凭据 KEK 路径', type: 'text', section: 'features' },
-  { key: 'GENSHIN_AUTO_SIGN_ENABLED', label: '原神自动签到', type: 'toggle', section: 'features' },
-  { key: 'GENSHIN_AUTO_SIGN_CRON', label: '原神自动签到时间', type: 'text', section: 'features' },
-  { key: 'GENSHIN_TIMEZONE', label: '原神时区', type: 'text', section: 'features' },
-  { key: 'GENSHIN_TAKUMI_APP_VERSION', label: '原神米游社 App 版本', type: 'text', section: 'features' },
-  { key: 'GENSHIN_SIGN_ACT_ID', label: '原神签到活动 ID', type: 'text', section: 'features' },
-  { key: 'QQBOT_REPLY_INTERRUPT_ENABLED', label: '回复期中断', type: 'toggle', section: 'features' },
 ];
 
 export const ADMIN_ENV_KEYS = new Set(ADMIN_ENV_FIELDS.map((field) => field.key));
@@ -416,47 +380,6 @@ function ensureManagedKey(key: string): void {
   if (!ADMIN_ENV_KEYS.has(key)) {
     throw new Error(`不支持这个配置项：${key}`);
   }
-}
-
-function normalizeManagedGroupList(value: string): string {
-  return value
-    .split(/[,\s，、]+/)
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .join(',');
-}
-
-function normalizeAntiRecallAllowedGroups(value: string): string {
-  const normalized = normalizeManagedGroupList(value);
-  const invalidGroupId = normalized
-    .split(',')
-    .find((groupId) => groupId && !/^(?:(?:group|guild):)?\d+$/u.test(groupId));
-  if (invalidGroupId) {
-    throw new Error(`防撤回生效群包含无效 QQ 群号：${invalidGroupId}`);
-  }
-  return normalized;
-}
-
-function normalizeManagedEnvValue(key: string, value: string | null | undefined): string | null | undefined {
-  if (value == null) return value;
-  if (key === 'QQBOT_ANTI_RECALL_ALLOWED_GROUPS') {
-    return normalizeAntiRecallAllowedGroups(value);
-  }
-  if (
-    key === 'HBU_JW_ALLOWED_GROUPS' ||
-    key === 'HBU_JW_NATURAL_TRIGGER_GROUPS' ||
-    key === 'ZYH_ALLOWED_GROUPS' ||
-    key === 'ZYH_NATURAL_TRIGGER_GROUPS' ||
-    key === 'HBU_SECOND_CLASS_ALLOWED_GROUPS' ||
-    key === 'HBU_SECOND_CLASS_NATURAL_TRIGGER_GROUPS' ||
-    key === 'CHAOXING_ALLOWED_GROUPS' ||
-    key === 'CHAOXING_NATURAL_TRIGGER_GROUPS' ||
-    key === 'GENSHIN_ALLOWED_GROUPS' ||
-    key === 'GENSHIN_NATURAL_TRIGGER_GROUPS'
-  ) {
-    return normalizeManagedGroupList(value);
-  }
-  return value;
 }
 
 export function parseEnvLines(content: string): EnvLine[] {
@@ -957,14 +880,11 @@ export class AdminRuntimeManager {
   }
 
   async saveEnv(patch: EnvPatch): Promise<Record<string, string>> {
-    const normalizedPatch = Object.fromEntries(
-      Object.entries(patch).map(([key, value]) => [key, normalizeManagedEnvValue(key, value)]),
-    ) as EnvPatch;
     const [baseContent, currentTargetContent] = await Promise.all([
       readFileIfExists(this.fs, this.envFiles.baseFilePath),
       readFileIfExists(this.fs, this.envFiles.editTarget),
     ]);
-    const nextTargetContent = applyEnvPatchToContent(currentTargetContent, normalizedPatch);
+    const nextTargetContent = applyEnvPatchToContent(currentTargetContent, patch);
     await writeFileAtomicWithBackup(this.envFiles.editTarget, nextTargetContent, {
       backupDir: resolveBackupDirectory(this.rootDir, this.envFiles.editTarget),
       fs: this.fs,

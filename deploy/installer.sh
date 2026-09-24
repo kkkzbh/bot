@@ -610,7 +610,6 @@ ensure_server_env_defaults() {
   ensure_server_env_key "CHAOXING_CREDENTIAL_KEK_PATH" "${SHARED_DIR}/chaoxing/credential-kek.key"
   ensure_server_env_key "CAMPUS_AUTH_CREDENTIAL_KEK_PATH" "${SHARED_DIR}/campus-auth/credential-kek.key"
   ensure_server_env_key "GENSHIN_PUBLIC_BASE_URL" "https://genshin.kkkzbh.cn"
-  ensure_server_env_key "GENSHIN_BIND_PAGE_PATH" "/genshin/bind"
   ensure_server_env_key "GENSHIN_BIND_TOKEN_TTL_MS" "600000"
   ensure_server_env_key "GENSHIN_CREDENTIAL_KEK_PATH" "${DATA_DIR}/genshin-credential-kek"
   ensure_server_env_key "GENSHIN_AUTO_SIGN_ENABLED" "true"

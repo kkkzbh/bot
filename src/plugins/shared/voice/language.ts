@@ -25,7 +25,7 @@ export function normalizeVoiceOutputLanguage(value: unknown): VoiceOutputLanguag
 export function requireVoiceOutputLanguage(value: unknown): VoiceOutputLanguage {
   const normalized = String(value ?? '').trim().toLowerCase();
   if (!normalized) {
-    throw new Error('QQ voice output language must be configured via voiceOutputLanguage or QQ_VOICE_OUTPUT_LANGUAGE.');
+    throw new Error('QQ voice output language must be configured via voiceOutputLanguage.');
   }
   if (!VOICE_OUTPUT_LANGUAGE_SET.has(normalized)) {
     throw new Error(`QQ voice output language must be one of ${VOICE_OUTPUT_LANGUAGES.join(', ')}, got ${String(value)}.`);

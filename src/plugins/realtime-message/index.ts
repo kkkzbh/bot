@@ -66,19 +66,11 @@ async function resolveRealtimeFeatureEnabled(
   session: Session,
 ): Promise<boolean> {
   if (session.isDirect) return false;
-  return featurePolicy.resolveFeatureEnabled(session, 'QQBOT_REALTIME_MESSAGE_ENABLED');
-}
-
-async function resolveVoiceInputFeatureEnabled(
-  featurePolicy: FeaturePolicyServiceLike,
-  session: Session,
-): Promise<boolean> {
-  return featurePolicy.resolveFeatureEnabled(session, 'QQ_VOICE_INPUT_ENABLED');
+  return featurePolicy.resolveFeatureEnabled(session, 'realtimeMessageEnabled');
 }
 
 async function captureRealtimeEntry(
   session: Session & RealtimeMessageSessionLike,
-  featurePolicy: FeaturePolicyServiceLike,
   voiceRuntime: Readonly<VoiceRuntimeConfig>,
 ): Promise<RealtimeMessageEntry | null> {
   const groupScopeKey = buildGroupScopeKey(session);
@@ -94,8 +86,7 @@ async function captureRealtimeEntry(
   let voiceTranscript = cachedTranscript || '';
 
   if (hasVoiceInput && !voiceTranscript) {
-    const voiceFeatureEnabled = await resolveVoiceInputFeatureEnabled(featurePolicy, session);
-    if (!voiceFeatureEnabled || !isVoiceInputRuntimeAvailable(voiceRuntime)) {
+    if (!isVoiceInputRuntimeAvailable(voiceRuntime)) {
       return null;
     }
 
@@ -166,7 +157,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         return next();
       }
 
-      const entry = await captureRealtimeEntry(session, featurePolicy, voiceCtx.qqbotVoice);
+      const entry = await captureRealtimeEntry(session, voiceCtx.qqbotVoice);
       if (entry) {
         realtimeMessageCache.append(groupScopeKey, entry);
       }

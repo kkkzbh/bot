@@ -1,6 +1,6 @@
 import YAML from 'yaml';
 
-// Deployment-only conversion of the numeric environment bindings used by earlier releases.
+// Deployment-only conversion of environment bindings used by earlier releases.
 const bindings = [
   ['@qqbot/reply', 'inputMaxSeconds', 'QQ_VOICE_INPUT_MAX_SECONDS', 60],
   ['@qqbot/reply', 'outputMaxWords', 'QQ_VOICE_OUTPUT_MAX_WORDS', 80],
@@ -47,6 +47,54 @@ const bindings = [
   ['@qqbot/attachment', 'voiceTranscribeTimeoutMs', 'QQ_VOICE_TRANSCRIBE_TIMEOUT_MS', 45000],
 ];
 
+const behaviorBindings = [
+  ['@qqbot/reply', 'inputEnabled', 'QQ_VOICE_INPUT_ENABLED', '!==', 'false'],
+  ['@qqbot/reply', 'outputEnabled', 'QQ_VOICE_OUTPUT_ENABLED', '!==', 'false'],
+  ['@qqbot/reply', 'voiceOutputLanguage', 'QQ_VOICE_OUTPUT_LANGUAGE', 'direct', ''],
+  ['@qqbot/anti-recall', 'enabled', 'QQBOT_ANTI_RECALL_ENABLED', '===', 'true'],
+  ['@qqbot/anti-recall', 'allowedGroups', 'QQBOT_ANTI_RECALL_ALLOWED_GROUPS', '||', ''],
+  ['@qqbot/campus-auth-core', 'bindPagePath', 'CAMPUS_AUTH_BIND_PAGE_PATH', '||', '/campus/bind'],
+  ['@qqbot/campus-auth-core', 'actionPagePath', 'CAMPUS_AUTH_ACTION_PAGE_PATH', '||', '/campus/action'],
+  ['@qqbot/zyh', 'allowedGroups', 'ZYH_ALLOWED_GROUPS', '||', ''],
+  ['@qqbot/zyh', 'naturalTriggerEnabled', 'ZYH_NATURAL_TRIGGER_ENABLED', '===', 'true'],
+  ['@qqbot/zyh', 'naturalTriggerGroups', 'ZYH_NATURAL_TRIGGER_GROUPS', '||', ''],
+  ['@qqbot/hbu-second-class', 'allowedGroups', 'HBU_SECOND_CLASS_ALLOWED_GROUPS', '||', ''],
+  ['@qqbot/hbu-second-class', 'naturalTriggerEnabled', 'HBU_SECOND_CLASS_NATURAL_TRIGGER_ENABLED', '===', 'true'],
+  ['@qqbot/hbu-second-class', 'naturalTriggerGroups', 'HBU_SECOND_CLASS_NATURAL_TRIGGER_GROUPS', '||', ''],
+  ['@qqbot/hbu-jw', 'bindPagePath', 'HBU_JW_BIND_PAGE_PATH', '||', '/jw/bind'],
+  ['@qqbot/hbu-jw', 'autoReloginEnabled', 'HBU_JW_AUTO_RELOGIN_ENABLED', '!==', 'false'],
+  ['@qqbot/hbu-jw', 'keepAliveEnabled', 'HBU_JW_KEEP_ALIVE_ENABLED', '===', 'true'],
+  ['@qqbot/hbu-jw', 'allowedGroups', 'HBU_JW_ALLOWED_GROUPS', '||', ''],
+  ['@qqbot/hbu-jw', 'naturalTriggerEnabled', 'HBU_JW_NATURAL_TRIGGER_ENABLED', '===', 'true'],
+  ['@qqbot/hbu-jw', 'naturalTriggerGroups', 'HBU_JW_NATURAL_TRIGGER_GROUPS', '||', ''],
+  ['@qqbot/chaoxing', 'bindPagePath', 'CHAOXING_BIND_PAGE_PATH', '||', '/chaoxing/bind'],
+  ['@qqbot/chaoxing', 'signActionPagePath', 'CHAOXING_SIGN_ACTION_PAGE_PATH', '||', '/chaoxing/sign-action'],
+  ['@qqbot/chaoxing', 'autoReloginEnabled', 'CHAOXING_AUTO_RELOGIN_ENABLED', '!==', 'false'],
+  ['@qqbot/chaoxing', 'allowedGroups', 'CHAOXING_ALLOWED_GROUPS', '||', ''],
+  ['@qqbot/chaoxing', 'naturalTriggerEnabled', 'CHAOXING_NATURAL_TRIGGER_ENABLED', '===', 'true'],
+  ['@qqbot/chaoxing', 'naturalTriggerGroups', 'CHAOXING_NATURAL_TRIGGER_GROUPS', '||', ''],
+  ['@qqbot/genshin', 'bindPagePath', 'GENSHIN_BIND_PAGE_PATH', '||', '/genshin/bind'],
+  ['@qqbot/genshin', 'autoSignEnabled', 'GENSHIN_AUTO_SIGN_ENABLED', '!==', 'false'],
+  ['@qqbot/genshin', 'autoSignCron', 'GENSHIN_AUTO_SIGN_CRON', '||', '10 9 * * *'],
+  ['@qqbot/genshin', 'timezone', 'GENSHIN_TIMEZONE', '||', 'Asia/Shanghai'],
+  ['@qqbot/genshin', 'takumiAppVersion', 'GENSHIN_TAKUMI_APP_VERSION', '||', '2.70.1'],
+  ['@qqbot/genshin', 'signActId', 'GENSHIN_SIGN_ACT_ID', '||', 'e202311201442471'],
+  ['@qqbot/genshin', 'allowedGroups', 'GENSHIN_ALLOWED_GROUPS', '||', ''],
+  ['@qqbot/genshin', 'naturalTriggerEnabled', 'GENSHIN_NATURAL_TRIGGER_ENABLED', '===', 'true'],
+  ['@qqbot/genshin', 'naturalTriggerGroups', 'GENSHIN_NATURAL_TRIGGER_GROUPS', '||', ''],
+  ['chatluna-storage-service', 'backendPath', 'CHATLUNA_STORAGE_BACKEND_PATH', '||', '/chatluna-storage'],
+  ['@qqbot/web-run', 'enabled', 'CHATLUNA_SEARCH_SERVICE_ENABLED', '!==', 'false'],
+  ['@qqbot/web-run', 'mode', 'CHATLUNA_SEARCH_SERVICE_MODE', '||', 'live'],
+  ['chatluna-plugin-common', 'think', 'CHATLUNA_COMMON_THINK', '===', 'true'],
+  ['chatluna-plugin-common', 'send', 'CHATLUNA_COMMON_SEND', '===', 'true'],
+  ['chatluna-plugin-common', 'todos', 'CHATLUNA_COMMON_TODOS', '===', 'true'],
+  ['chatluna-plugin-common', 'chat', 'CHATLUNA_COMMON_CHAT', '===', 'true'],
+  ['chatluna-plugin-common', 'command', 'CHATLUNA_COMMON_COMMAND', '===', 'true'],
+  ['chatluna-plugin-common', 'commandAutoExecute', 'CHATLUNA_COMMON_COMMAND_AUTO_EXECUTE', '===', 'true'],
+  ['chatluna-plugin-common', 'cron', 'CHATLUNA_COMMON_CRON', '===', 'true'],
+  ['chatluna-plugin-common', 'group', 'CHATLUNA_COMMON_GROUP', '===', 'true'],
+];
+
 export function migratePluginSettings(source, env) {
   const document = YAML.parseDocument(source);
   if (document.errors.length) throw new Error('Cannot migrate invalid Koishi YAML.');
@@ -59,8 +107,42 @@ export function migratePluginSettings(source, env) {
         visit(pair.value);
         continue;
       }
-      if (key.startsWith('$') || !YAML.isMap(pair.value)) continue;
+      if (key.startsWith('$')) continue;
       const plugin = key.split(':')[0];
+      if (plugin === '@qqbot/feature-policy' && (!pair.value || (YAML.isScalar(pair.value) && pair.value.value == null))) {
+        pair.value = document.createNode({});
+      }
+      if (!YAML.isMap(pair.value)) continue;
+      for (const [owner, field, variable, operator, operand] of behaviorBindings) {
+        if (owner !== plugin) continue;
+        const value = pair.value.get(field);
+        if (typeof value !== 'string' || !value.includes('${{') || !value.includes(variable)) continue;
+        const expected = '${{ env.' + variable + (operator === 'direct' ? '' : ` ${operator} '${operand}'`) + ' }}';
+        if (value.replace(/\s+/g, ' ').trim() !== expected) {
+          throw new Error(`Cannot migrate ${plugin}.${field}: unsupported expression for ${variable}.`);
+        }
+        const raw = env[variable];
+        const resolved = operator === '===' ? raw === operand
+          : operator === '!==' ? raw !== operand
+          : operator === '||' ? raw || operand
+          : raw ?? 'zh';
+        pair.value.set(field, resolved);
+        changed = true;
+      }
+      if (plugin === '@qqbot/feature-policy') {
+        for (const [field, variable, defaultValue] of [
+          ['realtimeMessageEnabled', 'QQBOT_REALTIME_MESSAGE_ENABLED', true],
+          ['replyInterruptEnabled', 'QQBOT_REPLY_INTERRUPT_ENABLED', false],
+        ]) {
+          if (pair.value.has(field)) continue;
+          const raw = env[variable]?.trim().toLowerCase();
+          if (raw && raw !== 'true' && raw !== 'false') {
+            throw new Error(`Cannot migrate ${plugin}.${field}: ${variable} must be a boolean.`);
+          }
+          pair.value.set(field, raw ? raw === 'true' : defaultValue);
+          changed = true;
+        }
+      }
       for (const [owner, field, variable, defaultValue] of bindings) {
         if (owner !== plugin) continue;
         const value = pair.value.get(field);

@@ -18,7 +18,7 @@ describe('qq voice config wiring', () => {
     expect(plugins['@qqbot/reply:voice']).toMatchObject({
       asrBaseUrl: "${{ env.QQ_VOICE_ASR_BASE_URL || '' }}",
       ttsBaseUrl: "${{ env.QQ_VOICE_TTS_BASE_URL || '' }}",
-      voiceOutputLanguage: '${{ env.QQ_VOICE_OUTPUT_LANGUAGE }}',
+      voiceOutputLanguage: 'zh',
       replyInterruptCollectWindowMs: 400,
       replyInterruptMaxPendingInputs: 8,
     });

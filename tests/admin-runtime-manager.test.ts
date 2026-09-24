@@ -220,18 +220,18 @@ describe('admin env helpers', () => {
       '# comment',
       'UNMANAGED_PROVIDER_FLAG=keep',
       'UNMANAGED_FLAG=keep-me',
-      'QQ_VOICE_INPUT_ENABLED=true',
+      'QQ_VOICE_TTS_API_KEY=old-token',
       '',
     ].join('\n');
 
     const next = applyEnvPatchToContent(content, {
-      QQ_VOICE_INPUT_ENABLED: 'false',
+      QQ_VOICE_TTS_API_KEY: 'new-token',
     });
 
     expect(next).toContain('# comment');
     expect(next).toContain('UNMANAGED_FLAG=keep-me');
     expect(next).toContain('UNMANAGED_PROVIDER_FLAG=keep');
-    expect(next).toContain('QQ_VOICE_INPUT_ENABLED=false');
+    expect(next).toContain('QQ_VOICE_TTS_API_KEY=new-token');
   });
 
   it('keeps the original file when atomic write fails', async () => {
@@ -308,20 +308,20 @@ describe('admin env helpers', () => {
   it('merges managed env values with runtime override precedence', () => {
     const merged = mergeManagedEnvRecords(
       readManagedEnvPatchFromContent([
-        'QQBOT_REPLY_INTERRUPT_ENABLED=true',
+        'CHAOXING_ANSWER_PROVIDER_API_KEY=old-token',
         'HBU_JW_CREDENTIAL_KEK_PATH=/opt/qqbot/data/hbu-jw/credential-kek.key',
       ].join('\n')),
       readManagedEnvPatchFromContent([
-        'QQBOT_REPLY_INTERRUPT_ENABLED=false',
-        'QQ_VOICE_OUTPUT_ENABLED=false',
+        'CHAOXING_ANSWER_PROVIDER_API_KEY=new-token',
+        'GENSHIN_PUBLIC_BASE_URL=https://genshin.example.test',
         'HBU_JW_CREDENTIAL_KEK_PATH=',
       ].join('\n')),
     );
 
     expect(merged).toMatchObject({
-      QQBOT_REPLY_INTERRUPT_ENABLED: 'false',
+      CHAOXING_ANSWER_PROVIDER_API_KEY: 'new-token',
       HBU_JW_CREDENTIAL_KEK_PATH: '/opt/qqbot/data/hbu-jw/credential-kek.key',
-      QQ_VOICE_OUTPUT_ENABLED: 'false',
+      GENSHIN_PUBLIC_BASE_URL: 'https://genshin.example.test',
     });
   });
 
@@ -411,92 +411,27 @@ describe('admin manager', () => {
     await expect(manager.saveEnv({ HACKED: '1' } as any)).rejects.toThrow('不支持这个配置项');
   });
 
-  it('accepts QQBOT_REPLY_INTERRUPT_ENABLED through managed env saves', async () => {
-    const dir = createTempDir();
-    const envFilePath = join(dir, '.env.local');
-    writeFileSync(envFilePath, 'UNMANAGED_FLAG=keep\n', 'utf8');
 
-    const manager = new AdminRuntimeManager({ rootDir: dir, envFilePath });
-    await expect(manager.saveEnv({ QQBOT_REPLY_INTERRUPT_ENABLED: 'false' })).resolves.toMatchObject({
-      QQBOT_REPLY_INTERRUPT_ENABLED: 'false',
-    });
-  });
 
-  it('accepts realtime-message env settings through managed env saves', async () => {
-    const dir = createTempDir();
-    const envFilePath = join(dir, '.env.local');
-    writeFileSync(envFilePath, 'UNMANAGED_FLAG=keep\n', 'utf8');
-
-    const manager = new AdminRuntimeManager({ rootDir: dir, envFilePath });
-    await expect(
-      manager.saveEnv({
-        QQBOT_REALTIME_MESSAGE_ENABLED: 'false',
-      }),
-    ).resolves.toMatchObject({
-      QQBOT_REALTIME_MESSAGE_ENABLED: 'false',
-    });
-  });
-
-  it('rejects plugin numeric settings on the environment endpoint without writing', async () => {
+  it.each(['QQ_VOICE_OUTPUT_MAX_WORDS', 'QQ_VOICE_INPUT_ENABLED', 'QQBOT_REPLY_INTERRUPT_ENABLED', 'GENSHIN_ALLOWED_GROUPS'])('rejects plugin setting %s on the environment endpoint without writing', async (key) => {
     const dir = createTempDir();
     const envFilePath = join(dir, '.env.local');
     writeFileSync(envFilePath, 'UNMANAGED_FLAG=keep\n', 'utf8');
     const manager = new AdminRuntimeManager({ rootDir: dir, envFilePath });
-    await expect(manager.saveEnv({ QQ_VOICE_OUTPUT_MAX_WORDS: '96' })).rejects.toThrow('不支持这个配置项');
+    await expect(manager.saveEnv({ [key]: '96' })).rejects.toThrow('不支持这个配置项');
     expect(readFileSync(envFilePath, 'utf8')).toBe('UNMANAGED_FLAG=keep\n');
   });
 
-  it('normalizes managed group allowlists before saving env', async () => {
-    const dir = createTempDir();
-    const envFilePath = join(dir, '.env.local');
-    writeFileSync(envFilePath, 'UNMANAGED_FLAG=keep\n', 'utf8');
 
-    const manager = new AdminRuntimeManager({ rootDir: dir, envFilePath });
-    await expect(
-      manager.saveEnv({
-        QQBOT_ANTI_RECALL_ALLOWED_GROUPS: '100\n200， group:300',
-        HBU_JW_ALLOWED_GROUPS: '100\n200， group:300',
-        HBU_JW_NATURAL_TRIGGER_GROUPS: '100、200 300',
-        CHAOXING_ALLOWED_GROUPS: '200\n300， group:400',
-        CHAOXING_NATURAL_TRIGGER_GROUPS: '200、300 400',
-        GENSHIN_ALLOWED_GROUPS: '300\n400， group:500',
-        GENSHIN_NATURAL_TRIGGER_GROUPS: '300、400 500',
-      }),
-    ).resolves.toMatchObject({
-      QQBOT_ANTI_RECALL_ALLOWED_GROUPS: '100,200,group:300',
-      HBU_JW_ALLOWED_GROUPS: '100,200,group:300',
-      HBU_JW_NATURAL_TRIGGER_GROUPS: '100,200,300',
-      CHAOXING_ALLOWED_GROUPS: '200,300,group:400',
-      CHAOXING_NATURAL_TRIGGER_GROUPS: '200,300,400',
-      GENSHIN_ALLOWED_GROUPS: '300,400,group:500',
-      GENSHIN_NATURAL_TRIGGER_GROUPS: '300,400,500',
-    });
-    expect(readFileSync(envFilePath, 'utf8')).toContain('QQBOT_ANTI_RECALL_ALLOWED_GROUPS=100,200,group:300');
-    expect(readFileSync(envFilePath, 'utf8')).toContain('HBU_JW_ALLOWED_GROUPS=100,200,group:300');
-    expect(readFileSync(envFilePath, 'utf8')).toContain('CHAOXING_ALLOWED_GROUPS=200,300,group:400');
-    expect(readFileSync(envFilePath, 'utf8')).toContain('GENSHIN_ALLOWED_GROUPS=300,400,group:500');
-  });
-
-  it('rejects invalid anti-recall group identifiers before writing env', async () => {
-    const dir = createTempDir();
-    const envFilePath = join(dir, '.env.local');
-    writeFileSync(envFilePath, 'UNMANAGED_FLAG=keep\n', 'utf8');
-
-    const manager = new AdminRuntimeManager({ rootDir: dir, envFilePath });
-    await expect(manager.saveEnv({
-      QQBOT_ANTI_RECALL_ALLOWED_GROUPS: '100,not-a-group',
-    })).rejects.toThrow('防撤回生效群包含无效 QQ 群号：not-a-group');
-    expect(readFileSync(envFilePath, 'utf8')).toBe('UNMANAGED_FLAG=keep\n');
-  });
 
   it('reads state from .env.server when that is the active runtime env file', async () => {
     const dir = createTempDir();
-    writeFileSync(join(dir, '.env.server'), 'QQBOT_REPLY_INTERRUPT_ENABLED=true\n', 'utf8');
+    writeFileSync(join(dir, '.env.server'), 'CHAOXING_ANSWER_PROVIDER_API_KEY=old-token\n', 'utf8');
     vi.stubEnv('QQBOT_ENV_FILE', '.env.server');
 
     const manager = new AdminRuntimeManager({ rootDir: dir });
     await expect(manager.getManagedEnv()).resolves.toMatchObject({
-      QQBOT_REPLY_INTERRUPT_ENABLED: 'true',
+      CHAOXING_ANSWER_PROVIDER_API_KEY: 'old-token',
     });
     expect(manager.getEnvFilesState()).toMatchObject({
       mode: 'single',
@@ -508,7 +443,7 @@ describe('admin manager', () => {
     const dir = createTempDir();
     const baseEnvFilePath = join(dir, '.env.server');
     const overrideEnvFilePath = join(dir, '.env.runtime');
-    writeFileSync(baseEnvFilePath, 'QQBOT_REPLY_INTERRUPT_ENABLED=true\n', 'utf8');
+    writeFileSync(baseEnvFilePath, 'CHAOXING_ANSWER_PROVIDER_API_KEY=old-token\n', 'utf8');
 
     const manager = new AdminRuntimeManager({
       rootDir: dir,
@@ -516,26 +451,26 @@ describe('admin manager', () => {
       envOverrideFilePath: overrideEnvFilePath,
     });
 
-    await expect(manager.saveEnv({ QQBOT_REPLY_INTERRUPT_ENABLED: 'false' })).resolves.toMatchObject({
-      QQBOT_REPLY_INTERRUPT_ENABLED: 'false',
+    await expect(manager.saveEnv({ CHAOXING_ANSWER_PROVIDER_API_KEY: 'new-token' })).resolves.toMatchObject({
+      CHAOXING_ANSWER_PROVIDER_API_KEY: 'new-token',
     });
-    expect(readFileSync(baseEnvFilePath, 'utf8')).toContain('QQBOT_REPLY_INTERRUPT_ENABLED=true');
-    expect(readFileSync(overrideEnvFilePath, 'utf8')).toContain('QQBOT_REPLY_INTERRUPT_ENABLED=false');
+    expect(readFileSync(baseEnvFilePath, 'utf8')).toContain('CHAOXING_ANSWER_PROVIDER_API_KEY=old-token');
+    expect(readFileSync(overrideEnvFilePath, 'utf8')).toContain('CHAOXING_ANSWER_PROVIDER_API_KEY=new-token');
   });
 
   it('writes local default env updates into .runtime/.env.runtime instead of .env.local', async () => {
     const dir = createTempDir();
     const baseEnvFilePath = join(dir, '.env.local');
     const overrideEnvFilePath = join(dir, '.runtime/.env.runtime');
-    writeFileSync(baseEnvFilePath, 'QQBOT_REPLY_INTERRUPT_ENABLED=true\n', 'utf8');
+    writeFileSync(baseEnvFilePath, 'CHAOXING_ANSWER_PROVIDER_API_KEY=old-token\n', 'utf8');
 
     const manager = new AdminRuntimeManager({ rootDir: dir });
 
-    await expect(manager.saveEnv({ QQBOT_REPLY_INTERRUPT_ENABLED: 'false' })).resolves.toMatchObject({
-      QQBOT_REPLY_INTERRUPT_ENABLED: 'false',
+    await expect(manager.saveEnv({ CHAOXING_ANSWER_PROVIDER_API_KEY: 'new-token' })).resolves.toMatchObject({
+      CHAOXING_ANSWER_PROVIDER_API_KEY: 'new-token',
     });
-    expect(readFileSync(baseEnvFilePath, 'utf8')).toContain('QQBOT_REPLY_INTERRUPT_ENABLED=true');
-    expect(readFileSync(overrideEnvFilePath, 'utf8')).toContain('QQBOT_REPLY_INTERRUPT_ENABLED=false');
+    expect(readFileSync(baseEnvFilePath, 'utf8')).toContain('CHAOXING_ANSWER_PROVIDER_API_KEY=old-token');
+    expect(readFileSync(overrideEnvFilePath, 'utf8')).toContain('CHAOXING_ANSWER_PROVIDER_API_KEY=new-token');
   });
 
   it('loads TTS state from bot env and the local GPT-SoVITS env file', async () => {
@@ -546,7 +481,6 @@ describe('admin manager', () => {
     writeFileSync(
       envFilePath,
       [
-        'QQ_VOICE_OUTPUT_ENABLED=true',
         'QQ_VOICE_TTS_BASE_URL=http://127.0.0.1:5162',
         'QQ_VOICE_TTS_API_KEY=secret',
         '',
@@ -620,7 +554,7 @@ describe('admin manager', () => {
     });
     const result = await manager.saveTtsSettings({
       botEnv: {
-        QQ_VOICE_OUTPUT_LANGUAGE: 'ja',
+        QQ_VOICE_TTS_API_KEY: 'new-tts-token',
       },
       localEnv: {
         VOICE_TTS_TEXT_LANG: 'auto',
@@ -628,10 +562,10 @@ describe('admin manager', () => {
     });
 
     expect(result.restartRequired).toEqual({ bot: true, tts: true });
-    expect(result.env.QQ_VOICE_OUTPUT_LANGUAGE).toBe('ja');
-    expect(readFileSync(envFilePath, 'utf8')).toContain('QQ_VOICE_OUTPUT_LANGUAGE=ja');
+    expect(result.env.QQ_VOICE_TTS_API_KEY).toBe('new-tts-token');
+    expect(readFileSync(envFilePath, 'utf8')).toContain('QQ_VOICE_TTS_API_KEY=new-tts-token');
     expect(readFileSync(ttsEnvFilePath, 'utf8')).toContain('VOICE_TTS_TEXT_LANG=auto');
-    expect(readFileSync(ttsEnvFilePath, 'utf8')).not.toContain('QQ_VOICE_OUTPUT_LANGUAGE');
+    expect(readFileSync(ttsEnvFilePath, 'utf8')).not.toContain('QQ_VOICE_TTS_API_KEY');
   });
 
   it('rejects local TTS env writes from a server runtime manager', async () => {

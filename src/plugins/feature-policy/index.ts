@@ -1,4 +1,4 @@
-import { Context, Logger, type Session } from 'koishi';
+import { Context, Logger, Schema, type Session } from 'koishi';
 import type {
   ClearConversationHistoryResult,
   ClearConversationHistoryTarget,
@@ -16,11 +16,19 @@ export const inject = ['database'];
 const logger = new Logger(name);
 
 export const RUNTIME_FEATURE_KEYS = [
-  'QQBOT_REALTIME_MESSAGE_ENABLED',
-  'QQ_VOICE_INPUT_ENABLED',
-  'QQ_VOICE_OUTPUT_ENABLED',
-  'QQBOT_REPLY_INTERRUPT_ENABLED',
+  'realtimeMessageEnabled',
+  'replyInterruptEnabled',
 ] as const satisfies readonly RuntimeFeatureKey[];
+
+export interface Config {
+  realtimeMessageEnabled: boolean;
+  replyInterruptEnabled: boolean;
+}
+
+export const Config: Schema<Partial<Config>, Config> = Schema.object({
+  realtimeMessageEnabled: Schema.boolean().default(true).description('收集近期群聊消息。'),
+  replyInterruptEnabled: Schema.boolean().default(false).description('允许新消息中断回复并聚合续写。'),
+});
 
 function registerChatLunaRoomTableModels(model: { extend?: (...args: any[]) => unknown } | undefined): void {
   if (typeof model?.extend !== 'function') return;
@@ -128,32 +136,6 @@ function normalizeText(value: unknown): string {
   return String(value ?? '').trim();
 }
 
-function requireBooleanEnv(key: string): boolean {
-  const raw = normalizeText(process.env[key]).toLowerCase();
-  if (!raw) {
-    throw new Error(`${key} 未配置。默认值必须由 env/koishi.yml 显式提供。`);
-  }
-  if (raw !== 'true' && raw !== 'false') {
-    throw new Error(`${key} 必须是 true 或 false。`);
-  }
-  return raw === 'true';
-}
-
-function runtimeFeatureEnabled(featureKey: RuntimeFeatureKey): boolean {
-  switch (featureKey) {
-    case 'QQBOT_REALTIME_MESSAGE_ENABLED':
-      return requireBooleanEnv('QQBOT_REALTIME_MESSAGE_ENABLED');
-    case 'QQBOT_REPLY_INTERRUPT_ENABLED':
-      return requireBooleanEnv('QQBOT_REPLY_INTERRUPT_ENABLED');
-    case 'QQ_VOICE_INPUT_ENABLED':
-      return requireBooleanEnv('QQ_VOICE_INPUT_ENABLED');
-    case 'QQ_VOICE_OUTPUT_ENABLED':
-      return requireBooleanEnv('QQ_VOICE_OUTPUT_ENABLED');
-    default:
-      return true;
-  }
-}
-
 function formatRoomName(room: Pick<RoomRow, 'roomName' | 'roomId' | 'visibility'>, fallbackPrefix: string): string {
   const name = normalizeText(room.roomName);
   if (name) return name;
@@ -162,14 +144,14 @@ function formatRoomName(room: Pick<RoomRow, 'roomName' | 'roomId' | 'visibility'
 }
 
 class FeaturePolicyService implements FeaturePolicyServiceLike {
-  constructor(private readonly database: DatabaseLike) {}
+  constructor(private readonly database: DatabaseLike, private readonly config: Config) {}
 
   async resolveFeatureEnabled(session: Session, featureKey: RuntimeFeatureKey): Promise<boolean> {
     if (!isRuntimeFeatureKey(featureKey)) {
       throw new Error(`不支持这个功能项：${featureKey}`);
     }
-    if (session.isDirect && featureKey === 'QQBOT_REALTIME_MESSAGE_ENABLED') return false;
-    return runtimeFeatureEnabled(featureKey);
+    if (session.isDirect && featureKey === 'realtimeMessageEnabled') return false;
+    return this.config[featureKey];
   }
 
   async listAdminGroupScopes(): Promise<AdminGroupScope[]> {
@@ -384,7 +366,7 @@ class FeaturePolicyService implements FeaturePolicyServiceLike {
   }
 }
 
-export function apply(ctx: Context): void {
+export function apply(ctx: Context, config: Config): void {
   const database = (ctx as { database?: DatabaseLike }).database;
   if (!database) {
     throw new Error('feature-policy requires database service.');
@@ -395,7 +377,7 @@ export function apply(ctx: Context): void {
     registerChatLunaRoomTableModels(model);
   }
 
-  const service = new FeaturePolicyService(database);
+  const service = new FeaturePolicyService(database, config);
   const serviceCtx = ctx as Context & {
     provide?: (name: string) => void;
     set?: (name: string, value: unknown) => void;

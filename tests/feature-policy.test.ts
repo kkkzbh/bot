@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('koishi', () => {
+vi.mock('koishi', async () => {
+  const { default: Schema } = await import('schemastery');
   class MockLogger {
     info(): void {}
     warn(): void {}
@@ -9,10 +10,11 @@ vi.mock('koishi', () => {
   return {
     Context: class {},
     Logger: MockLogger,
+    Schema,
   };
 });
 
-import { apply } from '../src/plugins/feature-policy/index.js';
+import { apply, Config } from '../src/plugins/feature-policy/index.js';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -67,7 +69,7 @@ function createDatabase(seed: Record<string, Row[]> = {}) {
   };
 }
 
-function createHarness(seed: Record<string, Row[]> = {}) {
+function createHarness(seed: Record<string, Row[]> = {}, config = Config({})) {
   const database = createDatabase(seed);
   const extend = vi.fn();
   let clearAction: ((argv: { session?: Record<string, any> }) => Promise<string>) | null = null;
@@ -88,7 +90,7 @@ function createHarness(seed: Record<string, Row[]> = {}) {
     featurePolicy: undefined,
   };
 
-  apply(ctx as any);
+  apply(ctx as any, config);
 
   return {
     ctx,
@@ -106,7 +108,7 @@ describe('feature policy service', () => {
     expect(() => apply({
       model: { extend: vi.fn() },
       command: vi.fn(),
-    } as any)).toThrow('feature-policy requires database service.');
+    } as any, Config({}))).toThrow('feature-policy requires database service.');
   });
 
   it('registers feature policy and ChatLuna room table models', () => {
@@ -124,38 +126,47 @@ describe('feature policy service', () => {
   });
 
   it('resolves runtime feature settings without scope overrides', async () => {
-    vi.stubEnv('QQ_VOICE_INPUT_ENABLED', 'true');
-    vi.stubEnv('QQBOT_REALTIME_MESSAGE_ENABLED', 'true');
-    const { ctx } = createHarness();
+    const { ctx } = createHarness({}, Config({ replyInterruptEnabled: true }));
     const service = ctx.featurePolicy as NonNullable<typeof ctx.featurePolicy>;
 
     await expect(
       service.resolveFeatureEnabled(
         { isDirect: true, userId: 'u1', channelId: 'p1' } as any,
-        'QQ_VOICE_INPUT_ENABLED',
+        'replyInterruptEnabled',
       ),
     ).resolves.toBe(true);
 
     await expect(
       service.resolveFeatureEnabled(
         { isDirect: false, userId: 'u1', guildId: '10001', channelId: '10001' } as any,
-        'QQ_VOICE_INPUT_ENABLED',
+        'replyInterruptEnabled',
       ),
     ).resolves.toBe(true);
 
     await expect(
       service.resolveFeatureEnabled(
         { isDirect: false, userId: 'u1', guildId: '10001', channelId: '10001' } as any,
-        'QQBOT_REALTIME_MESSAGE_ENABLED',
+        'realtimeMessageEnabled',
       ),
     ).resolves.toBe(true);
 
     await expect(
       service.resolveFeatureEnabled(
         { isDirect: true, userId: 'u1', channelId: 'private-u1' } as any,
-        'QQBOT_REALTIME_MESSAGE_ENABLED',
+        'realtimeMessageEnabled',
       ),
     ).resolves.toBe(false);
+  });
+
+  it('uses schema defaults and explicit plugin settings independently of environment values', async () => {
+    expect(Config({})).toEqual({ realtimeMessageEnabled: true, replyInterruptEnabled: false });
+    vi.stubEnv('QQBOT_REALTIME_MESSAGE_ENABLED', 'true');
+    vi.stubEnv('QQBOT_REPLY_INTERRUPT_ENABLED', 'true');
+    const { ctx } = createHarness({}, Config({ realtimeMessageEnabled: false }));
+    const session = { isDirect: false } as any;
+    await expect(ctx.featurePolicy.resolveFeatureEnabled(session, 'realtimeMessageEnabled')).resolves.toBe(false);
+    await expect(ctx.featurePolicy.resolveFeatureEnabled(session, 'replyInterruptEnabled')).resolves.toBe(false);
+    await expect(ctx.featurePolicy.resolveFeatureEnabled(session, 'unsupported')).rejects.toThrow('不支持这个功能项');
   });
 
   it('lists admin groups and clears conversations by room target', async () => {
