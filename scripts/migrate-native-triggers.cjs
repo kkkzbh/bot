@@ -52,7 +52,7 @@ async function migrateNativeTriggers(ctx, { jobs, journalPath, apply = false }) 
     const session = await buildVirtualSession(bot, {
       platform: job.platform, selfId: job.botSelfId, userId: job.creatorId,
       channelId: job.channelId, guildId: job.guildId || undefined, isDirect: job.scope === 'private',
-    });
+    }, { message: job.goal });
     const product = await ctx.toolPolicy.resolveToolMask(session, 'automation', {
       conversationId: conversation.id, chatMode: conversation.chatMode,
     });

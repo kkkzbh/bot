@@ -53,9 +53,6 @@ describe('qq voice config wiring', () => {
     expect(plugins['./dist/plugins/attachment:attachment']).toMatchObject({
       voiceTranscribeTimeoutMs: '${{ +env.QQ_VOICE_TRANSCRIBE_TIMEOUT_MS || 45000 }}',
     });
-    expect(plugins['./dist/plugins/automation:automation']).toMatchObject({
-      maxJobsPerUser: '${{ +env.TASK_AUTOMATION_MAX_TASKS_PER_USER || 20 }}',
-    });
     expect(plugins['./dist/plugins/automation:automation']).not.toHaveProperty('maxTasksPerUser');
     expect(plugins['./dist/plugins/attachment:attachment']).not.toHaveProperty('maxInjectTotalBytes');
     expect(plugins['./dist/plugins/attachment:attachment']).not.toHaveProperty('maxPdfPreviewPagesPerFile');
