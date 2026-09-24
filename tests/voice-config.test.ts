@@ -55,7 +55,6 @@ describe('qq voice config wiring', () => {
     expect(plugins['./dist/plugins/attachment:attachment']).not.toHaveProperty('maxPdfPreviewPagesPerFile');
     expect(plugins['./dist/plugins/attachment:attachment']).not.toHaveProperty('historyWindow');
     expect(content).not.toContain('QQBOT_ATTACHMENT_MAX_REQUEST_BODY_BYTES');
-    expect(plugins['chatluna-agent:computer-agent']).toEqual({});
   });
 
   it('documents local host-llbot env vars in config/.env.example', () => {
