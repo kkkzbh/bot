@@ -9,7 +9,7 @@ mkdir -p "$TMP_ROOT"
 
 BUILD_ROOT="$(mktemp -d "${TMP_ROOT}/runtime-build-XXXXXX")"
 STAGE_DIST="${BUILD_ROOT}/dist"
-STAGE_ADMIN_DIR="${STAGE_DIST}/admin-web"
+STAGE_ADMIN_DIR="${STAGE_DIST}/console"
 NEXT_DIST="${TMP_ROOT}/dist-next-$$"
 PREVIOUS_DIST="${TMP_ROOT}/dist-previous-$$"
 SWAP_STARTED=0

@@ -2,15 +2,11 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import ManagedSettingsGrid from '@/components/ManagedSettingsGrid.vue';
 import PendingChangesBar from '@/components/PendingChangesBar.vue';
 import { apiAudio, rawApi, rawJsonBody } from '@/api/client';
 import { useRuntimeStore } from '@/stores/runtime';
 
 const state = ref<any | null>(null);
-const botDraft = ref<Record<string, string>>({});
-const botOriginal = ref<Record<string, string>>({});
-const clearBotSecrets = ref<Record<string, boolean>>({});
 const localDraft = reactive<Record<string, string>>({});
 const localOriginal = reactive<Record<string, string>>({});
 const clearLocalSecret = ref(false);
@@ -25,8 +21,7 @@ const healthClass = computed(() => state.value?.health.status === 'ok' ? 'ok' : 
 const localEntries = computed(() => Object.entries(localDraft).filter(([key]) => key !== 'VOICE_TTS_API_KEY'));
 const pendingChanges = computed(() => collectChanges());
 const hasUnsavedChanges = computed(() => (
-  pendingChanges.value.botChanges.length > 0
-  || pendingChanges.value.localChanges.length > 0
+  pendingChanges.value.localChanges.length > 0
 ));
 
 function labelFor(key: string) {
@@ -35,15 +30,6 @@ function labelFor(key: string) {
 
 function hydrate(result: any) {
   state.value = result;
-  const nextBotDraft: Record<string, string> = {};
-  const nextClearBotSecrets: Record<string, boolean> = {};
-  for (const field of result.botFields || []) {
-    nextBotDraft[field.key] = field.value ?? '';
-    nextClearBotSecrets[field.key] = false;
-  }
-  botDraft.value = nextBotDraft;
-  botOriginal.value = { ...nextBotDraft };
-  clearBotSecrets.value = nextClearBotSecrets;
   for (const [key, value] of Object.entries(result.localGateway.env)) {
     localDraft[key] = typeof value === 'string' ? value : '';
     localOriginal[key] = typeof value === 'string' ? value : '';
@@ -60,15 +46,6 @@ async function load() {
 function collectChanges(): { botChanges: any[]; localChanges: any[] } {
   const botChanges: any[] = [];
   const localChanges: any[] = [];
-  for (const field of state.value?.botFields ?? []) {
-    const value = botDraft.value[field.key] ?? '';
-    if (field.type === 'secret') {
-      if (clearBotSecrets.value[field.key]) botChanges.push({ key: field.key, clear: true });
-      else if (value) botChanges.push({ key: field.key, value });
-    } else if (value !== botOriginal.value[field.key]) {
-      botChanges.push({ key: field.key, value });
-    }
-  }
   if (clearLocalSecret.value) localChanges.push({ key: 'VOICE_TTS_API_KEY', clear: true });
   else if (localDraft.VOICE_TTS_API_KEY) localChanges.push({ key: 'VOICE_TTS_API_KEY', value: localDraft.VOICE_TTS_API_KEY });
   for (const [key, value] of localEntries.value) if (value !== localOriginal[key]) localChanges.push({ key, value });
@@ -170,14 +147,7 @@ onBeforeUnmount(() => {
       </div>
       <dl><div><dt>Latency</dt><dd>{{ state.health.latencyMs == null ? '—' : `${state.health.latencyMs} ms` }}</dd></div><div><dt>Device</dt><dd>{{ state.health.device || state.localGateway.resolved.device }}</dd></div><div><dt>Upstream</dt><dd>{{ state.health.running == null ? 'unknown' : state.health.running ? 'running' : 'stopped' }}</dd></div></dl>
     </section>
-    <section class="form-section">
-      <h2 class="section-title">语音交互</h2>
-      <ManagedSettingsGrid
-        v-model="botDraft"
-        v-model:clear-secrets="clearBotSecrets"
-        :fields="state.botFields"
-      />
-    </section>
+
     <section class="form-section">
       <div class="section-head"><h2 class="section-title">本机 GPT-SoVITS 网关</h2><el-tag :type="state.localGateway.manageable ? 'success' : 'info'">{{ state.localGateway.manageable ? '可管理' : '只读角色' }}</el-tag></div>
       <el-form label-position="top" class="settings-grid">

@@ -1,6 +1,4 @@
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
-import { Readable } from 'node:stream';
-import { createAdminStaticHandler } from './static.js';
 import { AdminAccessPolicy, AdminHttpError, createRequestId } from '../plugins/shared/internal-access-policy.js';
 import { adminLogsQuerySchema } from '../admin/contracts/logs.js';
 import type { ApplicationControl } from './application.js';
@@ -8,14 +6,8 @@ import type { ApplicationControl } from './application.js';
 export function createControlServer(options: {
   application: Pick<ApplicationControl, 'status' | 'run' | 'logs'>;
   accessPolicy: AdminAccessPolicy;
-  assetDir: string;
   upstreamPort: number;
 }) {
-  const staticHandler = createAdminStaticHandler({
-    assetDir: options.assetDir,
-    accessPolicy: options.accessPolicy,
-    logger: { warn: console.warn },
-  });
   function authenticate(req: IncomingMessage) {
     options.accessPolicy.assertAuthenticatedTransport({
       host: req.headers.host ?? '',
@@ -62,26 +54,13 @@ export function createControlServer(options: {
         }
         return;
       }
-      const adminHost = options.accessPolicy.allowedHosts.has((req.headers.host ?? '').toLowerCase());
-      const assetRoute = path === '/' || path === '/index.html' || path.startsWith('/assets/')
-        || /^\/(runtime|intelligence|extensions|system)(\/|$)/.test(path)
-        || /^\/(manifest.webmanifest|icon[^/]*)$/.test(path);
-      if (assetRoute && adminHost) {
-        const ctx: any = {
-          path, method: req.method, host: req.headers.host, req,
-          get: (key: string) => req.headers[key.toLowerCase()],
-          set: (key: string, value: string) => res.setHeader(key, value),
-        };
-        await staticHandler(ctx);
-        res.statusCode = ctx.status;
-        if (ctx.type) res.setHeader('content-type', ctx.type);
-        if (ctx.body instanceof Readable) {
-          ctx.body.on('error', () => res.destroy());
-          ctx.body.pipe(res);
-        }
-        else res.end(ctx.body == null ? undefined : JSON.stringify(ctx.body));
+      if (path === '/' && options.accessPolicy.allowedHosts.has((req.headers.host ?? '').toLowerCase())) {
+        authenticate(req);
+        res.writeHead(302, { location: '/koishi-console/', 'cache-control': 'no-store' });
+        res.end();
         return;
       }
+      if (path.startsWith('/koishi-console')) authenticate(req);
       const upstream = httpRequest({
         host: '127.0.0.1', port: options.upstreamPort,
         method: req.method, path: req.url, headers: req.headers,
@@ -112,7 +91,7 @@ export function createControlServer(options: {
     }
   });
   server.on('upgrade', (req, socket, head) => {
-    try { authenticate(req); } catch { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return; }
+    try { authenticate(req); options.accessPolicy.assertMutationOrigin(String(req.headers.origin ?? '')); } catch { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return; }
     const upstream = httpRequest({ host: '127.0.0.1', port: options.upstreamPort, path: req.url, headers: req.headers });
     upstream.on('upgrade', (response, peer, upstreamHead) => {
       socket.write(`HTTP/1.1 ${response.statusCode} ${response.statusMessage}\r\n`);

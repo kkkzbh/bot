@@ -1013,6 +1013,11 @@ install -d -o qqbot -g qqbot -m 700 "${AGENT_DATA_ROOT}"
 node "${WORK_DIR}/qqbot/scripts/migrate-native-agent.mjs" "${PERSISTENT_AGENT_DIR}/config.json"
 if [[ -f "${PERSISTENT_AGENT_DIR}/config.json" ]]; then chown qqbot:qqbot "${PERSISTENT_AGENT_DIR}/config.json"; fi
 ln -s "${AGENT_DATA_ROOT}" "${WORK_DIR}/qqbot/data/chatluna"
+# Native Console owns the runtime YAML. Carry it through application replacement.
+node "${WORK_DIR}/qqbot/scripts/prepare-console-config.mjs" \
+  "${APP_DIR}/koishi.yml" "${WORK_DIR}/qqbot/koishi.yml"
+chown qqbot:qqbot "${WORK_DIR}/qqbot" "${WORK_DIR}/qqbot/koishi.yml"
+chmod 600 "${WORK_DIR}/qqbot/koishi.yml"
 deployment_transaction_fsync_tree "${WORK_DIR}"
 deployment_transaction_swap_application \
   "${APP_ROOT}" \

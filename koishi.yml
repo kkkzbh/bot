@@ -20,6 +20,10 @@ plugins:
       uiPath: /koishi-console
       apiPath: /koishi-console/status
       open: false
+    config:native-config: {}
+    status:native-status: {}
+    logger:native-logger: {}
+    ./dist/plugins/management-console:management-console: {}
     database-sqlite:8jr5yp:
       path: ${{ env.SQLITE_PATH || './data/koishi.db' }}
     ./dist/plugins/model-runtime:model-runtime:

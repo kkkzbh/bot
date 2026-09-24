@@ -125,16 +125,15 @@ async function main() {
 
   if (specs.some((spec) => spec.split(':')[0] === './dist/plugins/admin-api')) {
     for (const assetPath of [
-      join(distDir, 'admin-web/index.html'),
+      join(distDir, 'console/index.js'),
+      join(distDir, 'console/style.css'),
       join(distDir, 'control/main.js'),
     ]) {
       if (!fileExists(assetPath)) {
         missing.push(assetPath);
       }
     }
-    const adminAssetsDir = join(distDir, 'admin-web/assets');
-    if (!directoryHasFile(adminAssetsDir, /\.js$/)) missing.push(`${adminAssetsDir}/*.js`);
-    if (!directoryHasFile(adminAssetsDir, /\.css$/)) missing.push(`${adminAssetsDir}/*.css`);
+
   }
 
   if (missing.length > 0) {

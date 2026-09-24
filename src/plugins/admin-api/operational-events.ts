@@ -290,7 +290,7 @@ function runtimeIssueFromJournal(
 }
 
 function targetPath(record: OperationalEventRecord): string {
-  if (record.source === 'systemd') return `/?service=${encodeURIComponent(record.unit ?? '')}`;
+  if (record.source === 'systemd') return `/qqbot-operations?service=${encodeURIComponent(record.unit ?? '')}`;
   return '/runtime/logs';
 }
 

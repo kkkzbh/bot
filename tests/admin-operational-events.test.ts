@@ -96,7 +96,7 @@ describe('operational event service', () => {
     expect(pending.items[0]).toMatchObject({
       type: 'service_start_failed',
       status: 'open',
-      targetPath: '/?service=qqbot-pmhq.service',
+      targetPath: '/qqbot-operations?service=qqbot-pmhq.service',
     });
 
     await service.sync();

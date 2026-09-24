@@ -71,14 +71,15 @@ describe('QQBot application lifecycle', () => {
     const run = vi.fn().mockResolvedValue(applicationStatus(statuses(true)));
     const server = createControlServer({
       application: { status: async () => applicationStatus(statuses(false)), run, logs: async () => ({ entries: [], oldestCursor: null, newestCursor: null, hasOlder: false, hasNewer: false, retainedBytes: 0, retentionLimitBytes: 0 }) },
-      accessPolicy: new AdminAccessPolicy(['http://127.0.0.1:5140']), assetDir: dir, upstreamPort: 1,
+      accessPolicy: new AdminAccessPolicy(['http://127.0.0.1:5140']), upstreamPort: 1,
     });
     servers.push(server);
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address() as { port: number };
     const base = `http://127.0.0.1:${address.port}`;
     const headers = { host: '127.0.0.1:5140' };
-    expect(await (await fetchHttp(base + '/', { headers })).text()).toContain('<title>QQBot</title>');
+    const entry = await fetchHttp(base + '/', { headers });
+    expect(entry.status).toBe(302);
     expect(await (await fetchHttp(base + '/api/admin/v1/application', { headers })).json()).toMatchObject({ runtimeState: 'stopped' });
     expect((await fetchHttp(base + '/api/admin/v1/application', { headers: { host: 'jw.example.com' } })).status).toBe(421);
     const mutation = { method: 'POST', body: '{"action":"start"}' };
@@ -97,7 +98,7 @@ describe('QQBot application lifecycle', () => {
     await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
     const server = createControlServer({
       application: { status: async () => applicationStatus(statuses(true)), run: vi.fn(), logs: vi.fn() },
-      accessPolicy: new AdminAccessPolicy(['https://admin.example.com']), assetDir: '.',
+      accessPolicy: new AdminAccessPolicy(['https://admin.example.com']),
       upstreamPort: (upstream.address() as { port: number }).port,
     });
     servers.push(server);
@@ -107,7 +108,9 @@ describe('QQBot application lifecycle', () => {
     expect(await response.json()).toEqual({ host: 'jw.example.com', path: '/campus/bind?token=example' });
     const rejected = new WebSocket(`ws://127.0.0.1:${port}/koishi-console/status`, { headers: { host: 'jw.example.com' } });
     await new Promise<void>((resolve, reject) => { rejected.on('error', () => resolve()); rejected.on('open', () => { rejected.terminate(); reject(new Error('public websocket was accepted')); }); });
-    const client = new WebSocket(`ws://127.0.0.1:${port}/koishi-console/status`, { headers: { host: 'admin.example.com', 'tailscale-user-login': 'operator@example.com' } });
+    const crossOrigin = new WebSocket(`ws://127.0.0.1:${port}/koishi-console/status`, { headers: { host: 'admin.example.com', origin: 'https://evil.example', 'tailscale-user-login': 'operator@example.com' } });
+    await new Promise<void>((resolve, reject) => { crossOrigin.on('error', () => resolve()); crossOrigin.on('open', () => { crossOrigin.terminate(); reject(new Error('cross-origin websocket was accepted')); }); });
+    const client = new WebSocket(`ws://127.0.0.1:${port}/koishi-console/status`, { headers: { host: 'admin.example.com', origin: 'https://admin.example.com', 'tailscale-user-login': 'operator@example.com' } });
     await new Promise<void>((resolve, reject) => { client.on('open', resolve); client.on('error', reject); });
     const echoed = new Promise<string>((resolve) => client.once('message', (message) => resolve(message.toString())));
     client.send('console-ready');

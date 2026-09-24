@@ -27,7 +27,7 @@ cp config/.env.server.example .env.server
 
 Fill the real server values in `.env.server`. `deploy/deploy.sh` creates the remote `/opt/qqbot` directories and installs `.env.server` to `/opt/qqbot/shared/.env.server` when the remote file does not exist. Existing remote server env is preserved.
 
-The independent admin workspace requires its browser-facing Origin before deployment:
+The native Console requires its browser-facing Origin before deployment:
 
 ```dotenv
 QQBOT_ADMIN_ORIGIN=https://admin.example.com
@@ -36,7 +36,7 @@ QQBOT_ADMIN_SSH_ORIGIN=http://127.0.0.1:5140
 
 `QQBOT_ADMIN_ORIGIN` must exactly match the Tailnet browser origin. `QQBOT_ADMIN_SSH_ORIGIN` must match the browser origin created by the SSH local forward. Neither value may include a path. The installer validates both values before replacing the active application. The management process listens on `127.0.0.1:5140`; Koishi listens on `127.0.0.1:5141`. Tailscale Serve and SSH local forwarding continue to use port 5140.
 
-The Admin server authenticates the transport before serving either the SPA or
+The Admin server authenticates the transport before serving either Console or
 the API. The SSH origin is accepted only over a loopback socket. Every
 non-loopback browser origin must arrive through Tailscale Serve with its
 `Tailscale-User-Login` identity header. Host and Origin checks remain separate
@@ -87,13 +87,31 @@ Use `QQBOT_DEPLOY_MODE=upload-only` to upload a bundle, or `QQBOT_DEPLOY_ACTIVAT
 
 The installer grants `qqbot` passwordless root execution of `/usr/bin/systemctl` and `/usr/bin/systemd-run` through `/etc/sudoers.d/qqbot-service-control`. The admin backend uses `sudo -n` for system service changes and delayed restart jobs.
 
-The management page exposes one **QQBot** application with Start, Stop and Restart.
-Campus, Genshin and other capabilities are configured in the existing feature pages.
-Internal components appear in a collapsed status section.
+The management origin redirects to `/koishi-console/`. Koishi Config, Status and
+Logger provide native plugin configuration and monitoring. ChatLuna Agent owns
+its tools, MCP, skills, computer, subagents and scheduled tasks. QQBot Console
+extensions provide model authentication, context presets, natural triggers,
+group summaries, deployment parameters, voice gateway and service operations.
 
-`qqbot-control.service` owns the management SPA, application lifecycle API and
+Ordinary plugin configuration uses the native Config page. The “运行参数” native
+form edits environment values referenced by `${{ env.NAME }}` in that configuration;
+explicit values entered in Config take precedence over those expressions. Model,
+preset and Agent documents retain their existing persistent stores.
+
+Console edits to `koishi.yml` survive restarts and deployment. The installer adopts
+the Console-enabled template once, then carries the operator-owned YAML from the
+active application into the replacement. Future structural plugin changes need
+an explicit configuration migration. Deployment snapshots include this YAML.
+The application directory is writable by qqbot because the native loader saves
+configuration by atomic rename. Configuration files remain private (0600).
+
+The QQBot operations extension exposes Start, Stop and Restart. Internal components
+appear in a collapsed status section.
+
+`qqbot-control.service` owns the management reverse proxy, application lifecycle API and
 redacted journal access. It starts independently at boot and remains available
-when QQBot is stopped. Runtime-specific management APIs and public feature pages
+when QQBot is stopped. Console pages require Koishi to be running; recover a stopped
+Koishi with SSH/systemctl or the authenticated lifecycle API. Runtime-specific management APIs and public feature pages
 are forwarded to Koishi on port 5141; they become unavailable when Koishi stops.
 The existing public Tunnel hostnames and token-file credentials remain in use.
 

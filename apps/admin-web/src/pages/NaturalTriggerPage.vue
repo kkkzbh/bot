@@ -11,14 +11,11 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import {
   naturalTriggerAdminResponseSchema,
   naturalTriggerConfigPutSchema,
-  runtimeFeatureSettingKeys,
   type NaturalTriggerAdminResponse,
 } from '@contracts';
 import { ApiError, api, jsonBody } from '@/api/client';
-import ManagedSettingsGrid from '@/components/ManagedSettingsGrid.vue';
 import PendingChangesBar from '@/components/PendingChangesBar.vue';
 import { useRuntimeStore } from '@/stores/runtime';
-import { useManagedFeatureSettings } from './managed-settings';
 
 type NaturalTriggerConfig = NaturalTriggerAdminResponse['config'];
 
@@ -28,14 +25,7 @@ const saved = ref<NaturalTriggerAdminResponse | null>(null);
 const draft = ref<NaturalTriggerConfig | null>(null);
 const loading = ref(false);
 const saving = ref(false);
-const {
-  fields: runtimeFields,
-  draft: runtimeDraft,
-  clearSecrets: runtimeClearSecrets,
-  hasChanges: hasRuntimeChanges,
-  load: loadRuntimeSettings,
-  save: saveRuntimeSettings,
-} = useManagedFeatureSettings(runtimeFeatureSettingKeys);
+
 
 const hasNaturalTriggerChanges = computed(() => Boolean(
   saved.value
@@ -43,7 +33,7 @@ const hasNaturalTriggerChanges = computed(() => Boolean(
   && JSON.stringify(saved.value.config) !== JSON.stringify(draft.value),
 ));
 const hasUnsavedChanges = computed(() => (
-  hasNaturalTriggerChanges.value || hasRuntimeChanges.value
+  hasNaturalTriggerChanges.value
 ));
 const selectedGroupOptions = computed(() => {
   const options = new Map(
@@ -107,7 +97,6 @@ async function load(): Promise<void> {
   try {
     const [result] = await Promise.all([
       api('/natural-trigger', naturalTriggerAdminResponseSchema),
-      loadRuntimeSettings(),
     ]);
     hydrate(result);
   } catch (error) {
@@ -154,7 +143,6 @@ async function save(): Promise<void> {
       });
       hydrate(result);
     }
-    if (hasRuntimeChanges.value) await saveRuntimeSettings();
     ElMessage.success('自然触发配置已保存，可从右上角重启使其生效。');
   } catch (error) {
     if (error instanceof ApiError && error.status === 409) {
@@ -390,14 +378,7 @@ onBeforeUnmount(() => {
       </el-form>
     </section>
 
-    <section class="form-section">
-      <h2 class="section-title">运行体验</h2>
-      <ManagedSettingsGrid
-        v-model="runtimeDraft"
-        v-model:clear-secrets="runtimeClearSecrets"
-        :fields="runtimeFields"
-      />
-    </section>
+
 
     <section class="form-section">
       <h2 class="section-title">节流与保护</h2>

@@ -79,14 +79,14 @@ describe('runtime startup contract', () => {
         printf 'compiled' > "$2/current.txt"
       else
         mkdir -p "$QQBOT_ADMIN_OUT_DIR"
-        printf '<html></html>' > "$QQBOT_ADMIN_OUT_DIR/index.html"
+        printf '<html></html>' > "$QQBOT_ADMIN_OUT_DIR/index.js"
       fi
     `);
     executable('bin/node', `
       test -f "$TEST_ROOT/dist/previous.txt"
       while [[ "$1" != --dist ]]; do shift; done
       test -f "$2/current.txt"
-      test -f "$2/admin-web/index.html"
+      test -f "$2/console/index.js"
     `);
     const result = spawnSync('bash', [join(dir, 'scripts/build-runtime.sh')], {
       encoding: 'utf8', env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
@@ -97,7 +97,7 @@ describe('runtime startup contract', () => {
     if (!failBuild) expect(readFileSync(join(dir, 'dist/current.txt'), 'utf8')).toBe('compiled');
   });
 
-  it('verifies local dist plugin artifacts and independent admin SPA assets', () => {
+  it('verifies local dist plugin artifacts and Console extension assets', () => {
     const dir = createTempDir();
     const configPath = join(dir, 'koishi.yml');
     const distDir = join(dir, 'dist');
@@ -142,14 +142,14 @@ describe('runtime startup contract', () => {
 
     expect(missingClient.status).toBe(1);
     expect(missingClient.stderr).toContain('Runtime artifacts are missing');
-    expect(missingClient.stderr).toContain('admin-web/index.html');
+    expect(missingClient.stderr).toContain('console/index.js');
     expect(missingClient.stderr).toContain('Run: pnpm build');
 
-    mkdirSync(join(distDir, 'admin-web'), { recursive: true });
-    writeFileSync(join(distDir, 'admin-web/index.html'), '<div id="app"></div>\n', 'utf8');
-    mkdirSync(join(distDir, 'admin-web/assets'), { recursive: true });
-    writeFileSync(join(distDir, 'admin-web/assets/app.js'), 'export {}\n', 'utf8');
-    writeFileSync(join(distDir, 'admin-web/assets/app.css'), 'body{}\n', 'utf8');
+    mkdirSync(join(distDir, 'console'), { recursive: true });
+    writeFileSync(join(distDir, 'console/index.js'), '<div id="app"></div>\n', 'utf8');
+    mkdirSync(join(distDir, 'console'), { recursive: true });
+    writeFileSync(join(distDir, 'console/index.js'), 'export {}\n', 'utf8');
+    writeFileSync(join(distDir, 'console/style.css'), 'body{}\n', 'utf8');
     mkdirSync(join(distDir, 'control'), { recursive: true });
     writeFileSync(join(distDir, 'control/main.js'), 'export {}\n', 'utf8');
     mkdirSync(join(distDir, 'tools'), { recursive: true });

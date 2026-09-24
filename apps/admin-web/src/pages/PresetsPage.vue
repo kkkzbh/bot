@@ -1575,7 +1575,7 @@ onBeforeUnmount(() => {
             <template v-if="selectedResolvedBlock.type === 'qqbotFragments'">
               <div class="runtime-link-row">
                 <strong>Skills</strong>
-                <el-button @click="router.push('/intelligence/agent?section=skills')">管理 Skills</el-button>
+                <el-button @click="router.push('/chatluna-agent')">管理 Skills</el-button>
               </div>
               <section v-if="fragmentPolicyDraft" class="fragment-policy">
                 <div
@@ -1625,7 +1625,7 @@ onBeforeUnmount(() => {
                   :aria-label="`搜索 ${activeAgentCapability}`"
                 />
                 <el-button
-                  @click="router.push(`/intelligence/agent?section=${activeAgentCapability}`)"
+                  @click="router.push('/chatluna-agent')"
                 >
                   管理
                 </el-button>

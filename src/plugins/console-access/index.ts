@@ -63,6 +63,7 @@ class ConsoleAccessWebSocketLayer extends WebSocketLayer {
     if (!this.regexp.test(pathname)) return;
     try {
       this.policy.assertAuthenticatedTransport(buildAccessInput(request));
+      this.policy.assertMutationOrigin(String(request.headers.origin ?? ''));
       return;
     } catch (error) {
       const requestId = createRequestId();

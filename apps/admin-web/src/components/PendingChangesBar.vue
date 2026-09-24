@@ -50,11 +50,12 @@ defineEmits<{
 }
 
 .pending-changes-bar {
-  position: fixed;
-  left: calc(232px + (100vw - 232px) / 2);
+  position: sticky;
+  left: 0;
   bottom: 24px;
   z-index: 19;
-  width: min(620px, calc(100vw - 296px));
+  width: min(620px, 100%);
+  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -65,7 +66,7 @@ defineEmits<{
   background: rgba(255, 255, 255, .96);
   box-shadow: 0 14px 38px rgba(39, 55, 89, .17);
   backdrop-filter: blur(14px);
-  transform: translateX(-50%);
+
 }
 
 .pending-changes-state,
