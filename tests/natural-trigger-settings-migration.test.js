@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createRequire } from 'node:module';
 import YAML from 'yaml';
-import { migrateNaturalTriggerSettings } from '../scripts/migrate-natural-trigger-settings.mjs';
+import { migrateNaturalTriggerSettings as migrateWith } from '../scripts/migrate-natural-trigger-settings.mjs';
+import { naturalTriggerConfigSchema } from '../src/plugins/natural-trigger-config/types.js';
 
-const { Config } = createRequire(import.meta.url)('../dist/plugins/natural-trigger-config/index.js');
+const migrateNaturalTriggerSettings = (source, env, baseDir, read) => migrateWith(source, env, baseDir, read, () => naturalTriggerConfigSchema);
 const key = '~@qqbot/natural-trigger-config:custom';
 function source(path = './saved.json', extra = {}) {
   return YAML.stringify({ plugins: { 'group:policies': { [key]: { $filter: { platform: 'onebot' }, configPath: path, ...extra } } } });
@@ -11,7 +11,21 @@ function source(path = './saved.json', extra = {}) {
 function saved(overrides = {}) {
   return JSON.stringify({ schemaVersion: 1, savedRevision: 3, appliedRevision: 2,
     updatedAt: '2026-09-24T00:00:00.000Z',
-    config: Config({ enabled: true, allowedGroupIds: ['100'], mechanisms: { alias: { enabled: true, aliases: ['小祥'] } } }),
+    config: {
+      enabled: true,
+      allowedGroupIds: ['100'],
+      voiceAdmission: { enabled: false },
+      mechanisms: {
+        quote: { enabled: true },
+        alias: { enabled: true, aliases: ['小祥'] },
+        heuristic: { enabled: false },
+        focus: { enabled: false, windowMs: 300000 },
+        random: { enabled: false, probability: 0.05 },
+      },
+      modelDecision: { minConfidence: 0.62 },
+      pacing: { minReplyIntervalMs: 2000 },
+      antiSpam: { enabled: true, windowMs: 10000, threshold: 10, muteMs: 180000 },
+    },
     ...overrides,
   });
 }

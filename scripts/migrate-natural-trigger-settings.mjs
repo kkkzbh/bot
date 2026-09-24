@@ -5,7 +5,9 @@ import YAML from 'yaml';
 import { z } from 'zod';
 
 // Deployment-only migration. The old file remains available for rollback.
-export function migrateNaturalTriggerSettings(source, env, baseDir, read = readFileSync) {
+// The installer runs against the built application; tests pass the source schema.
+const builtSchema = () => createRequire(import.meta.url)('../dist/plugins/natural-trigger-config/index.js').naturalTriggerConfigSchema;
+export function migrateNaturalTriggerSettings(source, env, baseDir, read = readFileSync, loadSchema = builtSchema) {
   const document = YAML.parseDocument(source);
   if (document.errors.length) throw new Error('Cannot migrate invalid Koishi YAML.');
   let changed = false;
@@ -28,7 +30,7 @@ export function migrateNaturalTriggerSettings(source, env, baseDir, read = readF
         }
         path = env.QQBOT_NATURAL_TRIGGER_CONFIG_PATH || './.runtime/natural-trigger.json';
       }
-      const { naturalTriggerConfigSchema } = createRequire(import.meta.url)('../dist/plugins/natural-trigger-config/index.js');
+      const naturalTriggerConfigSchema = loadSchema();
       const previous = z.object({
         schemaVersion: z.literal(1),
         savedRevision: z.number().int().positive(),
