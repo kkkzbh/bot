@@ -130,7 +130,9 @@ verify_bundle() {
 }
 
 ensure_server_env() {
-  ssh "${HOST}" "mkdir -p $(printf '%q' "${REMOTE_INCOMING}") $(printf '%q' "${REMOTE_STAGING}") $(printf '%q' "${REMOTE_SHARED}") $(printf '%q' "${REMOTE_DATA}") && chmod 700 $(printf '%q' "${REMOTE_SHARED}") $(printf '%q' "${REMOTE_DATA}")"
+  # Only new directories start private; the installer owns the modes of existing ones, and
+  # tightening shared/ here would lock the running service out of its env file mid-deploy.
+  ssh "${HOST}" "mkdir -p $(printf '%q' "${REMOTE_INCOMING}") $(printf '%q' "${REMOTE_STAGING}") && mkdir -p -m 700 $(printf '%q' "${REMOTE_SHARED}") $(printf '%q' "${REMOTE_DATA}")"
   if ssh "${HOST}" "test -f $(printf '%q' "${REMOTE_ENV_SERVER}")"; then
     echo "[deploy] server env exists: ${HOST}:${REMOTE_ENV_SERVER}"
     return 0
