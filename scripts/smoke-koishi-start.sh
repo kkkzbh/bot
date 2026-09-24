@@ -207,7 +207,6 @@ cp koishi.yml "$TMP_KOISHI_YML"
 
 node --input-type=module - "$TMP_KOISHI_YML" <<'NODE'
 import { readFileSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import YAML from 'yaml';
 
 const filePath = process.argv[2];
@@ -220,43 +219,36 @@ if (!entry || typeof entry !== 'object') {
 
 const keep = new Set([
   'http:main',
-  'server:0b8t2q',
+  'server:http-server',
   '@qqbot/console-access:agent-console-access',
   'console:agent-console',
   '@qqbot/admin-api:admin-api',
-  'database-sqlite:8jr5yp',
+  'database-sqlite:database',
   '@qqbot/model-runtime:model-runtime',
   '@qqbot/natural-trigger-config:natural-trigger-config',
   '@qqbot/prompt-fragment-policy:prompt-fragment-policy',
   '@qqbot/feature-policy:feature-policy',
   '@qqbot/tool-policy:tool-policy',
   '@qqbot/reply:voice',
-  'chatluna:0qm1bk',
+  'chatluna:chat',
   '@qqbot/presets:presets',
   'chatluna-multimodal-service:multimodal',
-  'puppeteer:0vx5c7',
+  'puppeteer:browser',
   '@qqbot/web-run:web',
   '@qqbot/sticker:sticker',
-  '@qqbot/model-guard:mjddgg',
+  '@qqbot/model-guard:model-guard',
 ]);
 
-for (const key of Object.keys(entry)) {
-  if (!keep.has(key)) {
-    delete entry[key];
+function selectPlugins(group) {
+  for (const [key, value] of Object.entries(group)) {
+    if (key.startsWith('group:')) {
+      selectPlugins(value);
+    } else if (!key.startsWith('$') && !keep.has(key)) {
+      delete group[key];
+    }
   }
 }
-
-for (const [key, value] of Object.entries(entry)) {
-  if (!key.startsWith('./dist/')) {
-    continue;
-  }
-
-  const separator = key.indexOf(':');
-  const pluginPath = separator === -1 ? key : key.slice(0, separator);
-  const qualifier = separator === -1 ? '' : key.slice(separator);
-  delete entry[key];
-  entry[`${resolve(process.cwd(), pluginPath)}${qualifier}`] = value;
-}
+selectPlugins(entry);
 
 writeFileSync(filePath, YAML.stringify(config), 'utf8');
 NODE

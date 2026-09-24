@@ -1,12 +1,9 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import YAML from 'yaml';
+import { readConfiguredPlugins } from './koishi-config.js';
 
 describe('search service configuration', () => {
   it('wires live web_run capabilities and credentials to the upstream service', () => {
-    const config = YAML.parse(readFileSync(resolve('koishi.yml'), 'utf8'));
-    const plugins = config.plugins['group:qqbot'];
+    const plugins = readConfiguredPlugins();
     expect(plugins['@qqbot/web-run:web']).toMatchObject({
       enabled: "${{ env.CHATLUNA_SEARCH_SERVICE_ENABLED !== 'false' }}",
       mode: "${{ env.CHATLUNA_SEARCH_SERVICE_MODE || 'live' }}",

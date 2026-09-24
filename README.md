@@ -132,5 +132,7 @@ ct
 
 ## 项目导航
 
+- [`koishi.yml`](koishi.yml) 按接入与数据库、管理、策略、会话输入、校园业务、功能、对话引擎和工具能力分组。实例别名在整个配置树中唯一；回复输入、自然触发、ChatLuna 和工具扩展按此顺序装载。环境变量表达式保留在所属插件下，便于通过原生 Console 编辑。
+- 服务器的配置由 Console 持久维护；本地模板的分组和命名调整不会覆盖已有服务器配置，部署规则见 [`deploy/README.md`](deploy/README.md)。
 - [文档索引与维护边界](docs/README.md)
 - [脚本用途](scripts/README.md)
