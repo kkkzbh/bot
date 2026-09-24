@@ -16,14 +16,12 @@ describe('qq voice config wiring', () => {
     const voiceIndex = pluginOrder.indexOf('./dist/plugins/reply:voice');
     const triggerIndex = pluginOrder.indexOf('./dist/plugins/triggers/group-natural:natural-trigger');
     const chatlunaIndex = pluginOrder.indexOf('chatluna:0qm1bk');
-    const agentIndex = pluginOrder.indexOf('chatluna-agent:computer-agent');
     const commonIndex = pluginOrder.indexOf('chatluna-plugin-common:qf1a6x');
 
     expect(voiceIndex).toBeGreaterThanOrEqual(0);
     expect(triggerIndex).toBeGreaterThan(voiceIndex);
     expect(chatlunaIndex).toBeGreaterThan(triggerIndex);
     expect(commonIndex).toBeGreaterThan(chatlunaIndex);
-    expect(agentIndex).toBeGreaterThan(commonIndex);
 
     expect(plugins['./dist/plugins/reply:voice']).toMatchObject({
       asrBaseUrl: "${{ env.QQ_VOICE_ASR_BASE_URL || '' }}",

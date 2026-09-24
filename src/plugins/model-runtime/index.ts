@@ -16,6 +16,7 @@ import {
   type ModelRuntimeSnapshot,
 } from '../model-config/index.js';
 import { createChatLunaResolver } from './binding-resolver.js';
+import { startNativeAgent } from './native-agent.js';
 
 export { createChatLunaResolver } from './binding-resolver.js';
 
@@ -85,6 +86,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }
   const activeRuntime = requirePublishedRuntime(published);
   ctx.on('ready', () => migrateNativeModelNames(ctx, snapshot));
+  ctx.inject(['qqbotPresets', 'console'], (readyCtx) => {
+    readyCtx.on('ready', async () => {
+      const main = createChatLunaResolver(snapshot)({ workload: 'main.chat' });
+      if (main.mode !== 'dedicated') throw new Error('main.chat requires a dedicated model.');
+      await startNativeAgent(readyCtx, snapshot.models.map(model =>
+        `qqbot-${model.connectionId}.${model.id}`), main.model);
+    });
+  });
 
   provideService(ctx, 'modelConfig', modelConfig);
   provideService(ctx, 'modelRuntime', activeRuntime.modelRuntime);

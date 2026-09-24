@@ -235,5 +235,4 @@ plugins:
       enableGifReadTool: true
       enableFileReadTool: true
       imageModel: 无
-    chatluna-agent:computer-agent: {}
     ./dist/plugins/model-guard:mjddgg: {}

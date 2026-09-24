@@ -230,11 +230,9 @@ const keep = new Set([
   './dist/plugins/prompt-fragment-policy:prompt-fragment-policy',
   './dist/plugins/feature-policy:feature-policy',
   './dist/plugins/tool-policy:tool-policy',
-  'cron:task',
   './dist/plugins/reply:voice',
   'chatluna:0qm1bk',
   './dist/plugins/presets:presets',
-  'chatluna-agent:computer-agent',
   'chatluna-multimodal-service:multimodal',
   'puppeteer:0vx5c7',
   './dist/plugins/web-run:web',
@@ -412,10 +410,7 @@ if ! grep -F "internal Console guard registered at /koishi-console" "$LOG_FILE" 
   exit 1
 fi
 
-if ! grep -F "loader apply plugin chatluna-agent:computer-agent" "$LOG_FILE" >/dev/null; then
-  echo "Koishi smoke startup did not load chatluna-agent." >&2
-  exit 1
-fi
+
 
 if ! grep -F "admin-api runtime admin API registered at /api/admin/v1" "$LOG_FILE" >/dev/null; then
   echo "Koishi smoke startup did not complete admin-api registration." >&2
