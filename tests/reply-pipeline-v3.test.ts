@@ -377,11 +377,11 @@ describe('reply pipeline v3', () => {
         kind: 'message',
         parts: [
           { kind: 'at', userId: '3623807220', label: '刘若希' },
-          { kind: 'text', content: ' 22:00了。麻烦 ' },
+          { kind: 'text', content: ' 22:00了 麻烦 ' },
           { kind: 'at', userId: '3623807220', label: '希娃儿' },
           { kind: 'text', content: ' 看一下；' },
           { kind: 'at', userId: '3623807220', label: '3623807220' },
-          { kind: 'text', content: ' 也同步。' },
+          { kind: 'text', content: ' 也同步' },
         ],
       },
     ]);
@@ -686,7 +686,7 @@ describe('reply pipeline v3', () => {
       ],
     });
     expect(ready.actions).toEqual([
-      { kind: 'message', parts: [{ kind: 'text', content: 'liuliu00 目前 rating 896，段位 newbie。' }] },
+      { kind: 'message', parts: [{ kind: 'text', content: 'liuliu00 目前 rating 896 段位 newbie' }] },
       { kind: 'image', assetRef: 'https://example.com/cf.png', alt: 'liuliu00 的 Codeforces 分数卡' },
     ]);
   });
@@ -811,7 +811,7 @@ describe('reply pipeline v3', () => {
         decision: 'reply',
         outbound_messages: [{ type: 'message', content: '收到。' }],
       },
-      actions: [{ kind: 'message', parts: [{ kind: 'text', content: '收到。' }] }],
+      actions: [{ kind: 'message', parts: [{ kind: 'text', content: '收到' }] }],
     });
   });
 

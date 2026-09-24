@@ -1,4 +1,4 @@
-import { sanitizeStructuredReplyText } from '../../shared/outbound/index.js';
+import { casualizeChatPunctuation, sanitizeStructuredReplyText } from '../../shared/outbound/index.js';
 import type { StructuredReply, StructuredReplyMessage } from './types.js';
 
 export class StructuredReplyDeliverabilityError extends Error {
@@ -19,7 +19,8 @@ function normalizeMessage(message: StructuredReplyMessage): StructuredReplyMessa
   }
 
   const kind = message.type === 'meme' ? 'meme' : message.type;
-  const content = sanitizeStructuredReplyText(message.content, kind);
+  const sanitized = sanitizeStructuredReplyText(message.content, kind);
+  const content = message.type === 'message' ? casualizeChatPunctuation(sanitized) : sanitized;
   if (!content) {
     throw new StructuredReplyDeliverabilityError(`${message.type} requires user-visible content.`);
   }

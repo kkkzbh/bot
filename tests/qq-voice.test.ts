@@ -2901,13 +2901,13 @@ describe('qq voice plugin', () => {
       {
         sent: [
           '篮球……国一？',
-          '这问题问得没头没脑的。我对篮球没什么兴趣，也不清楚你指的是哪个所谓"国一"。',
-          '如果你是想讨论体育话题，建议你找别人。不过如果是和音乐或演出相关的事，我倒可以听听。',
+          '这问题问得没头没脑的 我对篮球没什么兴趣，也不清楚你指的是哪个所谓"国一"',
+          '如果你是想讨论体育话题，建议你找别人 不过如果是和音乐或演出相关的事，我倒可以听听',
         ],
         visible: [
           '篮球……国一？',
-          '这问题问得没头没脑的。我对篮球没什么兴趣，也不清楚你指的是哪个所谓"国一"。',
-          '如果你是想讨论体育话题，建议你找别人。不过如果是和音乐或演出相关的事，我倒可以听听。',
+          '这问题问得没头没脑的 我对篮球没什么兴趣，也不清楚你指的是哪个所谓"国一"',
+          '如果你是想讨论体育话题，建议你找别人 不过如果是和音乐或演出相关的事，我倒可以听听',
         ].join('\n'),
         response: createRawChatReplyV1Response([
           'CHAT_REPLY_V1 history',
@@ -3125,12 +3125,12 @@ describe('qq voice plugin', () => {
     const calls = bot.sendMessage.mock.calls as any[][];
     expect(calls[0]?.[1]).toEqual([
       expect.objectContaining({ type: 'at', attrs: expect.objectContaining({ id: '123456' }) }),
-      expect.objectContaining({ type: 'text', attrs: expect.objectContaining({ content: ' 先问下这件事。' }) }),
+      expect.objectContaining({ type: 'text', attrs: expect.objectContaining({ content: ' 先问下这件事' }) }),
     ]);
     expect(context.options.responseMessage).toBeNull();
     expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-mention' }),
-      expectedVisibleAssistantHistory('先问下这件事。'),
+      expectedVisibleAssistantHistory('先问下这件事'),
     );
   });
 
@@ -3176,10 +3176,10 @@ describe('qq voice plugin', () => {
     expect(typeof result).toBe('number');
     expect(bot.sendMessage).toHaveBeenCalledTimes(1);
     const calls = bot.sendMessage.mock.calls as any[][];
-    expect(extractVisibleMessageText(calls[0]?.[1])).toBe('@小祥 先问下这件事。');
+    expect(extractVisibleMessageText(calls[0]?.[1])).toBe('@小祥 先问下这件事');
     expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-handwritten-mention' }),
-      expectedVisibleAssistantHistory('@小祥 先问下这件事。'),
+      expectedVisibleAssistantHistory('@小祥 先问下这件事'),
     );
   });
 
@@ -3225,10 +3225,10 @@ describe('qq voice plugin', () => {
     expect(typeof result).toBe('number');
     expect(bot.sendMessage).toHaveBeenCalledTimes(1);
     const calls = bot.sendMessage.mock.calls as any[][];
-    expect(extractVisibleMessageText(calls[0]?.[1])).toBe('先问下这件事。');
+    expect(extractVisibleMessageText(calls[0]?.[1])).toBe('先问下这件事');
     expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-mention-only' }),
-      expectedVisibleAssistantHistory('先问下这件事。'),
+      expectedVisibleAssistantHistory('先问下这件事'),
     );
   });
 
@@ -3364,7 +3364,7 @@ describe('qq voice plugin', () => {
       expect(calls[0]?.[1]).toEqual([
         expect.objectContaining({ type: 'quote', attrs: expect.objectContaining({ id: 'msg-b' }) }),
         expect.objectContaining({ type: 'at', attrs: expect.objectContaining({ id: '123456' }) }),
-        expect.objectContaining({ type: 'text', attrs: expect.objectContaining({ content: ' 先问下这件事。' }) }),
+        expect.objectContaining({ type: 'text', attrs: expect.objectContaining({ content: ' 先问下这件事' }) }),
       ]);
     } finally {
       quoteSpy.mockRestore();
@@ -4232,12 +4232,12 @@ describe('qq voice plugin', () => {
 
     await expect(executor?.(session, context)).resolves.toBeTypeOf('number');
     expect(extractSentMessagePayloads(bot)).toEqual([
-      '还是先说正事。',
+      '还是先说正事',
       '这次没找到合适的表情，我先不乱发。',
     ]);
     expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-sticker-drop' }),
-      '还是先说正事。\n这次没找到合适的表情，我先不乱发。',
+      '还是先说正事\n这次没找到合适的表情，我先不乱发。',
     );
     expect(loggerMocks.error.mock.calls.some(([message]) =>
       String(message).includes('reply plan executor suppressed structured model failure'))).toBe(false);
@@ -4329,14 +4329,14 @@ describe('qq voice plugin', () => {
     const result = await pending;
     expect(typeof result).toBe('number');
     expect(extractSentMessagePayloads(bot)).toEqual([
-      '先看这个清单。',
+      '先看这个清单',
       '- 牛奶\n- 面包',
-      '照着买。',
+      '照着买',
     ]);
     expect(context.options.responseMessage).toBeNull();
     expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-structured-multiline' }),
-      expectedVisibleAssistantHistory('先看这个清单。\n- 牛奶\n- 面包\n照着买。'),
+      expectedVisibleAssistantHistory('先看这个清单\n- 牛奶\n- 面包\n照着买'),
     );
   });
 

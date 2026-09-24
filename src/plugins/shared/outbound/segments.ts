@@ -505,7 +505,7 @@ function normalizePreservedBlockContent(rawContent: string): string {
 }
 
 function normalizeMessageBlockContent(rawContent: string): string {
-  const normalized = stripInlineMarkdownDecorations(unwrapFencedCodeBlock(rawContent));
+  const normalized = stripInlineMarkdownDecorations(flattenMarkdownTables(unwrapFencedCodeBlock(rawContent)));
   const lines = normalized.split('\n').map((line) => {
     let next = line;
     next = next.replace(HEADING_PREFIX_PATTERN, '');
@@ -518,6 +518,36 @@ function normalizeMessageBlockContent(rawContent: string): string {
   return sanitizePromptLeakMessage(stripManualMentionTokens(trimPreservedContent(lines.join('\n'))));
 }
 
+const TABLE_ROW_PATTERN = /^\s*\|.*\|\s*$/;
+const TABLE_SEPARATOR_PATTERN = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+
+function tableCells(line: string): string[] {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+}
+
+/** QQ shows Markdown tables as raw pipes; rewrite each row as one labelled line. */
+function flattenMarkdownTables(content: string): string {
+  const lines = content.split('\n');
+  const output: string[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    if (!TABLE_ROW_PATTERN.test(lines[index]!) || !TABLE_SEPARATOR_PATTERN.test(lines[index + 1] ?? '')) {
+      output.push(lines[index]!);
+      continue;
+    }
+    const header = tableCells(lines[index]!);
+    index += 2;
+    for (; index < lines.length && TABLE_ROW_PATTERN.test(lines[index]!); index += 1) {
+      const [label = '', ...cells] = tableCells(lines[index]!);
+      const values = cells
+        .map((cell, cellIndex) => (header.length > 2 && header[cellIndex + 1] ? `${header[cellIndex + 1]} ${cell}` : cell))
+        .filter((value) => value.trim());
+      output.push(values.length ? `${label}：${values.join('；')}` : label);
+    }
+    index -= 1;
+  }
+  return output.join('\n');
+}
+
 function normalizeStructuredBlockContent(rawContent: string): string {
   const normalized = normalizeLineEndings(rawContent).trim();
   const fencedMatch = normalized.match(FENCED_CODE_BLOCK_PATTERN);
@@ -525,7 +555,7 @@ function normalizeStructuredBlockContent(rawContent: string): string {
     return sanitizePromptLeakMessage(trimPreservedContent(fencedMatch[1] ?? ''));
   }
 
-  const stripped = stripInlineMarkdownDecorations(normalized);
+  const stripped = stripInlineMarkdownDecorations(flattenMarkdownTables(normalized));
   const lines = stripped.split('\n').map((line) => {
     let next = line;
     next = next.replace(HEADING_PREFIX_PATTERN, '');

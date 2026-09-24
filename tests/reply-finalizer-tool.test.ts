@@ -49,7 +49,7 @@ describe('reply finalizer tool', () => {
     expect(tool.returnDirect).toBe(true);
     expect(new ChatReplyV1Parser().parse(result)).toEqual({
       decision: 'reply',
-      outbound_messages: [{ type: 'message', content: '好，我知道了。' }],
+      outbound_messages: [{ type: 'message', content: '好 我知道了' }],
     });
   });
 
