@@ -56,9 +56,9 @@ export function registerNativeChat(ctx: Context, delivery: Delivery) {
       meta: { source: 'extension', group: 'qqbot', tags: ['qq-delivery'] },
     }));
   }
-  disposers.push(service.registerCallbacksProvider(({ session, requestId, conversation }) => {
+  disposers.push(service.registerCallbacksProvider(({ session, requestId, conversation, message }) => {
     if (session.platform !== 'onebot') return;
-    sessions.set(requestId, session);
+    if (message.additional_kwargs?.qqbot_request_id === requestId) sessions.set(requestId, session);
     const tools = new Map<string, string>();
     let ordinal = 0;
     return createOrderedCallbackManager({
