@@ -51,16 +51,22 @@ const naturalTriggerConfigObjectSchema = z.object({
       enabled: z.boolean(),
       windowMs: z.number().int().nonnegative().max(86_400_000),
     }).strict(),
+    activity: z.object({
+      enabled: z.boolean(),
+      lowerLimit: z.number().min(0).max(1),
+      upperLimit: z.number().min(0).max(1),
+    }).strict(),
     random: z.object({
       enabled: z.boolean(),
       probability: z.number().min(0).max(1),
     }).strict(),
   }).strict(),
-  modelDecision: z.object({
-    minConfidence: z.number().min(0).max(1),
-  }).strict(),
   pacing: z.object({
     minReplyIntervalMs: z.number().int().nonnegative().max(3_600_000),
+    debounceMs: z.number().int().nonnegative().max(60_000),
+    maxDebounceMs: z.number().int().nonnegative().max(300_000),
+    cooldownMs: z.number().int().nonnegative().max(86_400_000),
+    maxPerHour: z.number().int().nonnegative().max(1_000),
   }).strict(),
   antiSpam: z.object({
     enabled: z.boolean(),
@@ -72,6 +78,21 @@ const naturalTriggerConfigObjectSchema = z.object({
 
 export const naturalTriggerConfigSchema = naturalTriggerConfigObjectSchema.superRefine(
   (config, context) => {
+    const { activity } = config.mechanisms;
+    if (activity.lowerLimit > activity.upperLimit) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['mechanisms', 'activity', 'upperLimit'],
+        message: 'must not be lower than lowerLimit',
+      });
+    }
+    if (config.pacing.maxDebounceMs < config.pacing.debounceMs) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['pacing', 'maxDebounceMs'],
+        message: 'must not be shorter than debounceMs',
+      });
+    }
     addDuplicateIssues(
       config.allowedGroupIds,
       ['allowedGroupIds'],

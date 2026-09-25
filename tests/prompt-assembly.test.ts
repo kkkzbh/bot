@@ -284,6 +284,7 @@ describe('prompt assembly', () => {
     expect(compiledContent).not.toContain('source: qqbot_natural_trigger');
     expect(compiledContent).toContain('"reason": "focus"');
     expect(compiledContent).toContain('"explicit": false');
+    expect(compiledContent).toContain('"reply_optional": true');
     expect(envelope?.messages[0]?.additional_kwargs?.qqbot_context).toEqual(
       expect.objectContaining({
         source: 'qqbot_natural_trigger',

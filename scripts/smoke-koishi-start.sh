@@ -146,7 +146,6 @@ await modelConfig.createInitial({
         modelId: 'chat',
       },
       { workload: 'groupSummary.generate', mode: 'inheritMain' },
-      { workload: 'naturalTrigger.decision', mode: 'disabled' },
       { workload: 'agent.subagent.default', mode: 'inheritInvocation' },
       { workload: 'sticker.index', mode: 'disabled' },
     ],

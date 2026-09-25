@@ -219,7 +219,6 @@ export type ModelDefinition = z.infer<typeof modelDefinitionSchema>;
 
 export const FIXED_MODEL_WORKLOADS = [
   'main.chat',
-  'naturalTrigger.decision',
   'agent.subagent.default',
   'sticker.index',
   'groupSummary.generate',
@@ -276,7 +275,6 @@ export type ModelBinding = z.infer<typeof modelBindingSchema>;
 
 export const WORKLOAD_ALLOWED_MODES = {
   'main.chat': ['dedicated'],
-  'naturalTrigger.decision': ['dedicated', 'disabled'],
   'agent.subagent.default': ['inheritInvocation', 'dedicated'],
   'sticker.index': ['dedicated', 'disabled'],
   'groupSummary.generate': ['inheritMain', 'dedicated'],
@@ -292,7 +290,6 @@ const REQUIRED_CAPABILITIES: Record<
   readonly (keyof ModelCapabilities)[]
 > = {
   'main.chat': ['tools', 'structuredOutput'],
-  'naturalTrigger.decision': ['structuredOutput'],
   'agent.subagent.default': ['tools'],
   'agent.subagent.override': ['tools'],
   'sticker.index': ['vision', 'structuredOutput'],
@@ -308,7 +305,6 @@ export function requiredCapabilitiesForWorkload(
 }
 
 const NATIVE_SCHEMA_WORKLOADS = new Set<ModelWorkload>([
-  'naturalTrigger.decision',
   'sticker.index',
   'groupSummary.generate',
 ]);

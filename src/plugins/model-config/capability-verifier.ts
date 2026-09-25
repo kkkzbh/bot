@@ -46,11 +46,6 @@ export function capabilityProbeKindsForWorkload(
   model: ModelDefinition,
 ): readonly ModelCapabilityProbeKind[] {
   if (workload === 'sticker.index') return ['visionStructuredOutput'];
-  if (
-    workload === 'naturalTrigger.decision'
-  ) {
-    return ['nativeStructuredOutput'];
-  }
   if (workload === 'main.chat') {
     return model.structuredOutputProtocol === 'native_chat_json_schema'
       || model.structuredOutputProtocol === 'native_responses_json_schema'

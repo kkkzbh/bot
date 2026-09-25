@@ -68,7 +68,6 @@ const modelDraft = {
   }],
   bindings: [
     { workload: 'main.chat', mode: 'dedicated' as const, connectionId: 'openai', modelId: 'gpt-test' },
-    { workload: 'naturalTrigger.decision', mode: 'disabled' as const },
     { workload: 'agent.subagent.default', mode: 'inheritInvocation' as const },
     { workload: 'sticker.index', mode: 'disabled' as const },
     { workload: 'groupSummary.generate', mode: 'inheritMain' as const },

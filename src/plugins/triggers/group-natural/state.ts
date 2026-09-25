@@ -1,4 +1,6 @@
-export type NaturalTriggerReason = 'alias' | 'quote' | 'rule' | 'focus' | 'model' | 'direct';
+import type { CandidateReason } from './participation.js';
+
+export type NaturalTriggerReason = 'alias' | 'quote' | CandidateReason;
 
 export interface NaturalTriggerState {
   reason: NaturalTriggerReason;

@@ -19,7 +19,7 @@ export interface TestModelRuntimeOptions {
     | null;
   mainStructuredOutput?: boolean;
   mainRequestDefaults?: ModelDefinition['requestDefaults'];
-  naturalTriggerMode?: 'dedicated' | 'disabled';
+  stickerIndexMode?: 'dedicated' | 'disabled';
   executor?: ModelConnectionExecutor;
 }
 
@@ -44,9 +44,6 @@ export function createTestModelRuntime(
     ?? mainProtocol !== null;
   const executor = options.executor ?? {
     async execute(request) {
-      if (request.target.model.id === 'natural-trigger') {
-        return { text: JSON.stringify({ trigger: false, confidence: 0 }) };
-      }
       return { text: '{}' };
     },
   };
@@ -57,16 +54,16 @@ export function createTestModelRuntime(
       connectionId: 'primary',
       modelId: 'main-chat',
     },
-    options.naturalTriggerMode === 'disabled'
+    options.stickerIndexMode === 'disabled'
       ? {
-          workload: 'naturalTrigger.decision',
+          workload: 'sticker.index',
           mode: 'disabled',
         }
       : {
-          workload: 'naturalTrigger.decision',
+          workload: 'sticker.index',
           mode: 'dedicated',
           connectionId: 'primary',
-          modelId: 'natural-trigger',
+          modelId: 'sticker-index',
         },
   ];
   const snapshot: ModelRuntimeSnapshot = {
@@ -114,15 +111,15 @@ export function createTestModelRuntime(
         requestDefaults: options.mainRequestDefaults ?? {},
       },
       {
-        id: 'natural-trigger',
+        id: 'sticker-index',
         connectionId: 'primary',
-        displayName: 'Natural Trigger',
-        transportModel: 'provider-natural-trigger',
+        displayName: 'Sticker Index',
+        transportModel: 'provider-sticker-index',
         contextSize: 16_384,
         requestMode: 'chat_completions',
         structuredOutputProtocol: 'native_chat_json_schema',
         capabilities: {
-          vision: false,
+          vision: true,
           tools: false,
           structuredOutput: true,
         },

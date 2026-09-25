@@ -1,7 +1,6 @@
 import { registerChatAdmission } from '../../shared/chat-admission.js';
-import { Context, Logger, Schema, Session } from 'koishi';
+import { Context, Logger, Schema, Session, type Next } from 'koishi';
 import { buildGroupSessionScopeKey, normalizeGroupId } from '../../shared/group-id.js';
-import type { ModelRuntimeClient } from '../../model-config/index.js';
 import type {
   NaturalTriggerConfig,
   NaturalTriggerConfigService,
@@ -13,6 +12,15 @@ import {
   shouldTriggerByHeuristic,
   type SpamState,
 } from './matcher.js';
+import {
+  activityReachesThreshold,
+  createGroupActivity,
+  isGroupActivityStale,
+  recordBotTurn,
+  recordGroupMessage,
+  type GroupActivity,
+} from './activity.js';
+import { CandidateBuffer, ParticipationBudget, type CandidateReason } from './participation.js';
 import {
   getNaturalTriggerState,
   setNaturalTriggerState,
@@ -26,7 +34,7 @@ const STATE_CLEANUP_INTERVAL_MS = 60_000;
 
 export const name = 'group-natural-trigger';
 export const inject = {
-  required: ['chatluna', 'modelRuntime', 'naturalTriggerConfig'],
+  required: ['chatluna', 'naturalTriggerConfig'],
 } as const;
 export const Config = Schema.object({});
 
@@ -37,20 +45,8 @@ export {
   type NaturalTriggerState,
 } from './state.js';
 
-interface ModelDecisionResponse {
-  trigger?: boolean;
-  confidence?: number;
-}
-
-interface TriggerDecisionResult {
-  trigger: boolean;
-  confidence: number | null;
-  rawContent: string | null;
-}
-
 type NaturalTriggerContext = Context & {
   naturalTriggerConfig?: NaturalTriggerConfigService;
-  modelRuntime?: ModelRuntimeClient;
   chatluna?: {
     registerAllowReplyResolver?: (
       name: string,
@@ -98,81 +94,6 @@ export class GroupReplyScheduler {
   }
 }
 
-const NATURAL_TRIGGER_DECISION_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['trigger', 'confidence'],
-  properties: {
-    trigger: { type: 'boolean' },
-    confidence: { type: 'number', minimum: 0, maximum: 1 },
-  },
-} as const;
-
-async function shouldTriggerByModel(
-  content: string,
-  config: NaturalTriggerConfig,
-  modelRuntime: ModelRuntimeClient,
-): Promise<TriggerDecisionResult> {
-  const binding = modelRuntime.resolve('naturalTrigger.decision');
-  if (!binding.target) {
-    return { trigger: false, confidence: null, rawContent: null };
-  }
-
-  const systemPrompt =
-    '你是群聊机器人触发判定器。仅输出 JSON：{"trigger":true|false,"confidence":0~1}。' +
-    '当用户在和机器人说话、向机器人提问、或明确希望机器人响应时 trigger=true；否则 false。';
-
-  try {
-    const response = await modelRuntime.executeChat({
-      workload: 'naturalTrigger.decision',
-      request: {
-        maxOutputTokens: 120,
-        structuredOutput: {
-          name: 'natural_trigger_decision',
-          schema: NATURAL_TRIGGER_DECISION_SCHEMA,
-          strict: true,
-        },
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: `消息: ${content}` },
-        ],
-      },
-    });
-    const contentText = response.text.trim();
-    if (!contentText) return { trigger: false, confidence: null, rawContent: null };
-    const jsonText = extractJsonObject(contentText);
-    if (!jsonText) return { trigger: false, confidence: null, rawContent: contentText };
-    const parsed = JSON.parse(jsonText) as ModelDecisionResponse;
-    const confidence = Number(parsed.confidence ?? 0);
-    if (!Number.isFinite(confidence) || confidence < config.modelDecision.minConfidence) {
-      return {
-        trigger: false,
-        confidence: Number.isFinite(confidence) ? confidence : null,
-        rawContent: contentText,
-      };
-    }
-    return {
-      trigger: Boolean(parsed.trigger),
-      confidence,
-      rawContent: contentText,
-    };
-  } catch (error) {
-    logger.warn(
-      'natural trigger model decision failed: %s',
-      error instanceof Error ? error.message : String(error),
-    );
-    return { trigger: false, confidence: null, rawContent: null };
-  }
-}
-
-function extractJsonObject(raw: string): string | null {
-  const fenced = raw.match(/```json\s*([\s\S]*?)```/i) ?? raw.match(/```\s*([\s\S]*?)```/);
-  if (fenced?.[1]) return fenced[1].trim();
-  const start = raw.indexOf('{');
-  const end = raw.lastIndexOf('}');
-  return start >= 0 && end > start ? raw.slice(start, end + 1) : null;
-}
-
 function normalizeMessageContent(session: Session): string {
   const stripped = session.stripped?.content?.trim();
   if (stripped) return stripped;
@@ -194,6 +115,17 @@ function hasImageInput(session: Session): boolean {
 function isQuotedToBot(session: Session): boolean {
   const quote = session.quote as { user?: { id?: string } } | undefined;
   return Boolean(quote?.user?.id && quote.user.id === session.bot?.selfId);
+}
+
+function isAddressedToBot(session: Session): boolean {
+  return Boolean((session.stripped as { atSelf?: boolean } | undefined)?.atSelf);
+}
+
+/** A leading mention or a quote of another member means the message is for them. */
+function isAddressedToOther(session: Session): boolean {
+  const stripped = session.stripped as { atSelf?: boolean; hasAt?: boolean } | undefined;
+  const quotedUserId = (session.quote as { user?: { id?: string } } | undefined)?.user?.id;
+  return Boolean((stripped?.hasAt && !stripped.atSelf) || (quotedUserId && quotedUserId !== session.bot?.selfId));
 }
 
 function resolveGroupId(session: Session): string | null {
@@ -220,16 +152,73 @@ function sleep(ms: number): Promise<void> {
 export function apply(ctx: Context): void {
   const serviceCtx = ctx as NaturalTriggerContext;
   const configService = serviceCtx.naturalTriggerConfig;
-  const modelRuntime = serviceCtx.modelRuntime;
-  const chatluna = serviceCtx.chatluna;
   if (!configService) throw new Error('group-natural-trigger requires naturalTriggerConfig service.');
-  if (!modelRuntime) throw new Error('group-natural-trigger requires modelRuntime service.');
-  const runtime = configService.getRuntimeSnapshot();
-  const config = runtime.config;
-  const focusExpires = new Map<string, number>();
+  const config = configService.getRuntimeSnapshot().config;
+  const { mechanisms, pacing } = config;
+  const focus = new Map<string, Map<string, number>>();
+  const activities = new Map<string, GroupActivity>();
   const spamStates = new Map<string, SpamState>();
   const scheduler = new GroupReplyScheduler();
+  const candidates = new CandidateBuffer(pacing);
+  const budget = new ParticipationBudget(pacing);
   registerChatAdmission(ctx, allowReplyResolverName, session => Boolean(getNaturalTriggerState(session as unknown as Record<string, unknown>)));
+
+  const activityOf = (groupScopeKey: string) => {
+    let activity = activities.get(groupScopeKey);
+    if (!activity) activities.set(groupScopeKey, activity = createGroupActivity(mechanisms.activity));
+    return activity;
+  };
+  const inFocus = (groupScopeKey: string, userId: string, now: number) =>
+    (focus.get(groupScopeKey)?.get(userId) ?? 0) > now;
+  const noteBotTurn = (groupScopeKey: string, userId: string, at: number) => {
+    recordBotTurn(activityOf(groupScopeKey), mechanisms.activity, at);
+    if (!mechanisms.focus.enabled) return;
+    let users = focus.get(groupScopeKey);
+    if (!users) focus.set(groupScopeKey, users = new Map());
+    users.set(userId, at + mechanisms.focus.windowMs);
+  };
+
+  function detectCandidate(
+    session: Session,
+    groupScopeKey: string,
+    content: string,
+    now: number,
+  ): CandidateReason | null {
+    const forOther = isAddressedToOther(session);
+    if (mechanisms.focus.enabled && !forOther && inFocus(groupScopeKey, session.userId!, now)) return 'focus';
+    if (mechanisms.heuristic.enabled && !forOther && content && shouldTriggerByHeuristic(content)) return 'rule';
+    if (forOther) return null;
+    if (mechanisms.activity.enabled && activityReachesThreshold(activityOf(groupScopeKey))) return 'activity';
+    if (mechanisms.random.enabled && Math.random() < mechanisms.random.probability) return 'random';
+    return null;
+  }
+
+  async function dispatch(
+    session: Session,
+    groupScopeKey: string,
+    reason: NaturalTriggerReason,
+    explicit: boolean,
+    next: Next,
+  ): Promise<Awaited<ReturnType<Next>>> {
+    const handlingAt = await scheduler.reserve(groupScopeKey, pacing.minReplyIntervalMs);
+    const end = budget.begin(groupScopeKey, explicit, handlingAt);
+    noteBotTurn(groupScopeKey, session.userId!, handlingAt);
+    const naturalTrigger: NaturalTriggerState = { reason, explicit };
+    try {
+      setNaturalTriggerState(session as unknown as Record<string, unknown>, naturalTrigger);
+      logger.info(
+        'natural trigger decision hit: channel=%s user=%s reason=%s explicit=%s',
+        session.channelId,
+        session.userId,
+        reason,
+        String(explicit),
+      );
+      return await next();
+    } finally {
+      end();
+      setNaturalTriggerState(session as unknown as Record<string, unknown>, null);
+    }
+  }
 
   ctx.middleware(async (session, next) => {
     if (!session.userId || session.userId === session.bot?.selfId) return next();
@@ -265,70 +254,48 @@ export function apply(ctx: Context): void {
         return next();
       }
     }
+    recordGroupMessage(activityOf(groupScopeKey), mechanisms.activity, now);
 
-    const quotedToBot = isQuotedToBot(session);
-    const aliases = config.mechanisms.alias.aliases;
-    const hasAlias = content && config.mechanisms.alias.enabled
-      ? containsAlias(content, aliases)
-      : false;
-    const focusUntil = focusExpires.get(groupScopeKey) ?? 0;
-    let reason: NaturalTriggerReason | null = null;
+    // ChatLuna answers @-mentions itself; only track the engagement here.
+    if (isAddressedToBot(session)) {
+      candidates.cancel(groupScopeKey);
+      noteBotTurn(groupScopeKey, session.userId, now);
+      budget.begin(groupScopeKey, true, now)();
+      return next();
+    }
+    if (mechanisms.quote.enabled && isQuotedToBot(session)) {
+      candidates.cancel(groupScopeKey);
+      return dispatch(session, groupScopeKey, 'quote', true, next);
+    }
+    if (content && mechanisms.alias.enabled && containsAlias(content, mechanisms.alias.aliases)) {
+      candidates.cancel(groupScopeKey);
+      return dispatch(session, groupScopeKey, 'alias', true, next);
+    }
 
-    if (config.mechanisms.quote.enabled && quotedToBot && (content || imageInput)) {
-      reason = 'quote';
-    } else if (hasAlias) {
-      reason = 'alias';
-    } else if (
-      config.mechanisms.heuristic.enabled
-      && content
-      && shouldTriggerByHeuristic(content)
-    ) {
-      reason = 'rule';
-    } else if (config.mechanisms.focus.enabled && focusUntil > now) {
-      reason = 'focus';
-    } else if (content) {
-      const modelDecision = await shouldTriggerByModel(content, config, modelRuntime);
-      if (modelDecision.trigger) reason = 'model';
-    }
-    if (
-      !reason
-      && config.mechanisms.random.enabled
-      && Math.random() < config.mechanisms.random.probability
-    ) {
-      reason = 'direct';
-    }
+    const reason = await candidates.offer(groupScopeKey, detectCandidate(session, groupScopeKey, content, now));
     if (!reason) return next();
-
-    const handlingAt = await scheduler.reserve(
-      groupScopeKey,
-      config.pacing.minReplyIntervalMs,
-    );
-    if (config.mechanisms.focus.enabled) {
-      focusExpires.set(groupScopeKey, handlingAt + config.mechanisms.focus.windowMs);
-    }
-    const naturalTrigger: NaturalTriggerState = {
-      reason,
-      explicit: reason === 'quote' || reason === 'alias' || reason === 'rule',
-    };
-    try {
-      setNaturalTriggerState(session as unknown as Record<string, unknown>, naturalTrigger);
-      logger.info(
-        'natural trigger decision hit: channel=%s user=%s reason=%s explicit=%s',
+    const rejection = budget.check(groupScopeKey, reason, Date.now());
+    if (rejection) {
+      logger.debug(
+        'natural trigger candidate skipped: channel=%s user=%s reason=%s rejection=%s',
         session.channelId,
         session.userId,
-        naturalTrigger.reason,
-        String(naturalTrigger.explicit),
+        reason,
+        rejection,
       );
-      return await next();
-    } finally {
-      setNaturalTriggerState(session as unknown as Record<string, unknown>, null);
+      return next();
     }
+    return dispatch(session, groupScopeKey, reason, false, next);
   });
 
   ctx.setInterval(() => {
     const now = Date.now();
-    for (const [key, expiresAt] of focusExpires) {
-      if (expiresAt <= now) focusExpires.delete(key);
+    for (const [key, users] of focus) {
+      for (const [userId, expiresAt] of users) if (expiresAt <= now) users.delete(userId);
+      if (!users.size) focus.delete(key);
+    }
+    for (const [key, activity] of activities) {
+      if (isGroupActivityStale(activity, now)) activities.delete(key);
     }
     for (const [key, state] of spamStates) {
       const latest = state.timestamps.at(-1) ?? 0;
@@ -336,14 +303,17 @@ export function apply(ctx: Context): void {
         spamStates.delete(key);
       }
     }
+    budget.cleanup(now);
     scheduler.cleanup(now);
   }, STATE_CLEANUP_INTERVAL_MS);
+
+  ctx.on('dispose', () => candidates.clear());
 
   ctx.on('ready', () => {
     logger.info(
       'group natural trigger loaded: groups=%d aliases=%d',
       config.allowedGroupIds.length,
-      config.mechanisms.alias.aliases.length,
+      mechanisms.alias.aliases.length,
     );
   });
 }

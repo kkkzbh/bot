@@ -4,13 +4,8 @@ import {
   GroupReplyScheduler,
   inject,
 } from '../src/plugins/triggers/group-natural/index.js';
-import type {
-  ModelRuntimeClient,
-  ModelRuntimeExecutionRequest,
-} from '../src/plugins/model-config/index.js';
 import type { NaturalTriggerConfig } from '../src/plugins/natural-trigger-config/index.js';
 import type { NaturalTriggerState } from '../src/plugins/triggers/group-natural/state.js';
-import { createTestModelRuntime } from './model-runtime-fixture.js';
 
 vi.mock('koishi', () => {
   const node = { description: () => node };
@@ -18,6 +13,7 @@ vi.mock('koishi', () => {
     Context: class {},
     Logger: class {
       info(): void {}
+      debug(): void {}
       warn(): void {}
     },
     Schema: { object: () => node },
@@ -43,10 +39,16 @@ function defaultConfig(): NaturalTriggerConfig {
       alias: { enabled: true, aliases: ['祥子'] },
       heuristic: { enabled: true },
       focus: { enabled: true, windowMs: 300_000 },
+      activity: { enabled: false, lowerLimit: 0.6, upperLimit: 0.9 },
       random: { enabled: false, probability: 0 },
     },
-    modelDecision: { minConfidence: 0.62 },
-    pacing: { minReplyIntervalMs: 0 },
+    pacing: {
+      minReplyIntervalMs: 0,
+      debounceMs: 0,
+      maxDebounceMs: 0,
+      cooldownMs: 90_000,
+      maxPerHour: 12,
+    },
     antiSpam: {
       enabled: true,
       windowMs: 10_000,
@@ -58,7 +60,6 @@ function defaultConfig(): NaturalTriggerConfig {
 
 function createHarness(options: {
   mutate?: (config: NaturalTriggerConfig) => void;
-  modelRuntime?: ModelRuntimeClient;
 } = {}) {
   const config = defaultConfig();
   options.mutate?.(config);
@@ -75,8 +76,6 @@ function createHarness(options: {
     }),
     setInterval: vi.fn(),
     chatluna: { registerAllowReplyResolver },
-    modelRuntime: options.modelRuntime
-      ?? createTestModelRuntime({ naturalTriggerMode: 'disabled' }).modelRuntime,
     naturalTriggerConfig: {
       getRuntimeSnapshot: () => ({
         revision: 1,
@@ -115,6 +114,16 @@ function createSession(overrides: Record<string, unknown> = {}): Record<string, 
   };
 }
 
+/** Runs one message under fake timers, flushing a zero-length debounce. */
+async function runSettled(
+  middleware: Middleware,
+  session: Record<string, any>,
+): Promise<NaturalTriggerState | null> {
+  const result = runAndCapture(middleware, session);
+  await vi.advanceTimersByTimeAsync(0);
+  return result;
+}
+
 async function runAndCapture(
   middleware: Middleware,
   session: Record<string, any>,
@@ -134,7 +143,7 @@ describe('group natural trigger middleware', () => {
 
   it('requires the canonical runtime services', () => {
     expect(inject).toEqual({
-      required: ['chatluna', 'modelRuntime', 'naturalTriggerConfig'],
+      required: ['chatluna', 'naturalTriggerConfig'],
     });
   });
 
@@ -147,7 +156,7 @@ describe('group natural trigger middleware', () => {
     expect(state).toBeNull();
   });
 
-  it('uses quote, alias and heuristic priority in that order', async () => {
+  it('answers quotes and aliases explicitly and treats questions as optional turns', async () => {
     const { middleware } = createHarness();
     await expect(runAndCapture(
       middleware,
@@ -165,7 +174,7 @@ describe('group natural trigger middleware', () => {
     await expect(runAndCapture(
       middleware,
       createSession({ content: '你能帮我吗', userId: 'u3' }),
-    )).resolves.toEqual({ reason: 'rule', explicit: true });
+    )).resolves.toEqual({ reason: 'rule', explicit: false });
   });
 
   it('allows quoted image-only messages', async () => {
@@ -230,78 +239,194 @@ describe('group natural trigger middleware', () => {
     await runAndCapture(focusDisabled.middleware, createSession({ content: '祥子 在吗' }));
     await expect(runAndCapture(
       focusDisabled.middleware,
-      createSession({ content: '继续', userId: 'u2' }),
+      createSession({ content: '继续' }),
     )).resolves.toBeNull();
   });
 
-  it('shares focus within one group and isolates another group', async () => {
+  it('focuses on the member the bot talked with, within one group', async () => {
     const { middleware } = createHarness();
     await runAndCapture(middleware, createSession({ content: '祥子 在吗' }));
     await expect(runAndCapture(
       middleware,
-      createSession({ content: '继续', userId: 'u2' }),
+      createSession({ content: '继续' }),
     )).resolves.toEqual({ reason: 'focus', explicit: false });
     await expect(runAndCapture(
       middleware,
-      createSession({
-        guildId: '200',
-        channelId: '200',
-        content: '继续',
-        userId: 'u3',
-      }),
+      createSession({ content: '继续', userId: 'u2' }),
+    )).resolves.toBeNull();
+    await expect(runAndCapture(
+      middleware,
+      createSession({ guildId: '200', channelId: '200', content: '继续' }),
     )).resolves.toBeNull();
   });
 
-  it('falls through model failure before evaluating random trigger', async () => {
-    const execute = vi.fn(async (_request: ModelRuntimeExecutionRequest) => {
-      throw new Error('provider unavailable');
-    });
-    const { modelRuntime } = createTestModelRuntime({
-      naturalTriggerMode: 'dedicated',
-      executor: { execute },
-    });
-    vi.spyOn(Math, 'random').mockReturnValue(0);
-    const { middleware } = createHarness({
-      modelRuntime,
-      mutate: (config) => {
-        config.mechanisms.heuristic.enabled = false;
-        config.mechanisms.focus.enabled = false;
-        config.mechanisms.random = { enabled: true, probability: 0.2 };
-      },
-    });
+  it('starts focus after a native @-mention without claiming the turn', async () => {
+    const { middleware } = createHarness();
     await expect(runAndCapture(
       middleware,
-      createSession({ content: '普通闲聊' }),
-    )).resolves.toEqual({ reason: 'direct', explicit: false });
-    expect(execute).toHaveBeenCalledOnce();
+      createSession({ content: '在吗', stripped: { content: '在吗', atSelf: true, hasAt: true, appel: true } }),
+    )).resolves.toBeNull();
+    await expect(runAndCapture(
+      middleware,
+      createSession({ content: '继续' }),
+    )).resolves.toEqual({ reason: 'focus', explicit: false });
   });
 
-  it('sends only user content to a compatible decision model', async () => {
-    const execute = vi.fn(async (_request: ModelRuntimeExecutionRequest) => ({
-      text: '{"trigger":true,"confidence":0.9}',
-    }));
-    const { modelRuntime } = createTestModelRuntime({
-      naturalTriggerMode: 'dedicated',
-      executor: { execute },
-    });
+  it('stays out of messages addressed to another member', async () => {
+    const { middleware } = createHarness();
+    await runAndCapture(middleware, createSession({ content: '祥子 在吗' }));
+    await expect(runAndCapture(
+      middleware,
+      createSession({ content: '你能帮我吗', stripped: { content: '你能帮我吗', hasAt: true } }),
+    )).resolves.toBeNull();
+    await expect(runAndCapture(
+      middleware,
+      createSession({ content: '你能帮我吗', quote: { user: { id: 'u9' } } }),
+    )).resolves.toBeNull();
+  });
+
+  it('holds a burst until the group pauses and answers only its latest message', async () => {
+    vi.useFakeTimers();
     const { middleware } = createHarness({
-      modelRuntime,
+      mutate: (config) => {
+        config.pacing.debounceMs = 4_000;
+        config.pacing.maxDebounceMs = 15_000;
+      },
+    });
+    const order: string[] = [];
+    const states: Array<NaturalTriggerState | null> = [];
+    const run = (content: string, userId: string) => {
+      const session = createSession({ content, userId });
+      return middleware(session, async () => {
+        order.push(content);
+        states.push(session.qqNaturalTrigger ?? null);
+      });
+    };
+    const runs = [run('你能帮我看看吗', 'u1')];
+    await vi.advanceTimersByTimeAsync(1_000);
+    runs.push(run('就是这个报错', 'u1'));
+    await vi.advanceTimersByTimeAsync(1_000);
+    runs.push(run('哈哈', 'u2'));
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(order).toEqual(['你能帮我看看吗', '就是这个报错']);
+    await vi.advanceTimersByTimeAsync(1);
+    await Promise.all(runs);
+    expect(order).toEqual(['你能帮我看看吗', '就是这个报错', '哈哈']);
+    expect(states).toEqual([null, null, { reason: 'rule', explicit: false }]);
+  });
+
+  it('stops waiting at the maximum debounce while the group keeps talking', async () => {
+    vi.useFakeTimers();
+    const { middleware } = createHarness({
+      mutate: (config) => {
+        config.pacing.debounceMs = 4_000;
+        config.pacing.maxDebounceMs = 6_000;
+      },
+    });
+    const states: Array<NaturalTriggerState | null> = [];
+    const run = (content: string) => {
+      const session = createSession({ content, userId: 'u2' });
+      return middleware(session, async () => { states.push(session.qqNaturalTrigger ?? null); });
+    };
+    const runs = [run('你能帮我吗')];
+    for (let i = 0; i < 2; i += 1) {
+      await vi.advanceTimersByTimeAsync(2_500);
+      runs.push(run(`补充 ${i}`));
+    }
+    await vi.advanceTimersByTimeAsync(999);
+    expect(states).toEqual([null, null]);
+    await vi.advanceTimersByTimeAsync(1);
+    await Promise.all(runs);
+    expect(states).toEqual([null, null, { reason: 'rule', explicit: false }]);
+  });
+
+  it('lets an explicit mention replace a pending candidate', async () => {
+    vi.useFakeTimers();
+    const { middleware } = createHarness({
+      mutate: (config) => {
+        config.pacing.debounceMs = 4_000;
+        config.pacing.maxDebounceMs = 15_000;
+      },
+    });
+    const pending = runAndCapture(middleware, createSession({ content: '你能帮我吗', userId: 'u2' }));
+    const explicit = runAndCapture(middleware, createSession({ content: '祥子 看这里', userId: 'u3' }));
+    await expect(pending).resolves.toBeNull();
+    await expect(explicit).resolves.toEqual({ reason: 'alias', explicit: true });
+  });
+
+  it('cools ambient joins down after the bot speaks but keeps following its partner', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const { middleware } = createHarness({
       mutate: (config) => {
         config.mechanisms.heuristic.enabled = false;
-        config.mechanisms.focus.enabled = false;
+        config.mechanisms.random = { enabled: true, probability: 0.1 };
       },
     });
     await expect(runAndCapture(
       middleware,
-      createSession({ content: '普通闲聊一下' }),
-    )).resolves.toEqual({ reason: 'model', explicit: false });
-    expect(execute.mock.calls[0]?.[0]).toEqual(expect.objectContaining({
-      payload: expect.objectContaining({
-        messages: expect.arrayContaining([
-          { role: 'user', content: '消息: 普通闲聊一下' },
-        ]),
-      }),
-    }));
+      createSession({ content: '普通闲聊', userId: 'u2' }),
+    )).resolves.toEqual({ reason: 'random', explicit: false });
+    await expect(runAndCapture(
+      middleware,
+      createSession({ content: '又一句闲聊', userId: 'u3' }),
+    )).resolves.toBeNull();
+    await expect(runAndCapture(
+      middleware,
+      createSession({ content: '接着说', userId: 'u2' }),
+    )).resolves.toEqual({ reason: 'focus', explicit: false });
+  });
+
+  it('caps optional turns per group per hour', async () => {
+    vi.useFakeTimers();
+    const { middleware } = createHarness({
+      mutate: (config) => {
+        config.mechanisms.focus.enabled = false;
+        config.pacing.maxPerHour = 2;
+      },
+    });
+    const ask = (userId: string) => runSettled(middleware, createSession({ content: '你能帮我吗', userId }));
+    await expect(ask('u2')).resolves.toEqual({ reason: 'rule', explicit: false });
+    await expect(ask('u3')).resolves.toEqual({ reason: 'rule', explicit: false });
+    await expect(ask('u4')).resolves.toBeNull();
+    await expect(runSettled(
+      middleware,
+      createSession({ content: '祥子 在吗', userId: 'u5' }),
+    )).resolves.toEqual({ reason: 'alias', explicit: true });
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    await expect(ask('u6')).resolves.toEqual({ reason: 'rule', explicit: false });
+  });
+
+  it('joins a lively group once activity crosses the threshold', async () => {
+    vi.useFakeTimers();
+    const { middleware } = createHarness({
+      mutate: (config) => {
+        config.mechanisms.heuristic.enabled = false;
+        config.mechanisms.focus.enabled = false;
+        config.mechanisms.activity.enabled = true;
+      },
+    });
+    const states: Array<NaturalTriggerState | null> = [];
+    for (let i = 0; i < 30; i += 1) {
+      states.push(await runSettled(middleware, createSession({ content: `闲聊 ${i}`, userId: `u${i % 4}` })));
+      await vi.advanceTimersByTimeAsync(2_000);
+    }
+    const joined = states.flatMap((state, index) => state ? [index] : []);
+    expect(joined.length).toBe(1);
+    expect(joined[0]).toBeGreaterThanOrEqual(5);
+    expect(states[joined[0]!]).toEqual({ reason: 'activity', explicit: false });
+  });
+
+  it('releases held messages on dispose', async () => {
+    vi.useFakeTimers();
+    const harness = createHarness({
+      mutate: (config) => {
+        config.pacing.debounceMs = 4_000;
+        config.pacing.maxDebounceMs = 15_000;
+      },
+    });
+    const pending = runAndCapture(harness.middleware, createSession({ content: '你能帮我吗' }));
+    await harness.runDispose();
+    await expect(pending).resolves.toBeNull();
   });
 
   it('lets spam-suppressed messages continue through later middleware', async () => {
@@ -353,5 +478,4 @@ describe('group natural trigger middleware', () => {
     scheduler.cleanup();
     expect(scheduler.stateSize).toBe(0);
   });
-
 });

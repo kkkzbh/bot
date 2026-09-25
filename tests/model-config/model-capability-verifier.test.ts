@@ -16,8 +16,8 @@ describe('model capability verification', () => {
       'toolCalling',
       'nativeStructuredOutput',
     ]);
-    expect(capabilityProbeKindsForWorkload('naturalTrigger.decision', target.model)).toEqual([
-      'nativeStructuredOutput',
+    expect(capabilityProbeKindsForWorkload('sticker.index', target.model)).toEqual([
+      'visionStructuredOutput',
     ]);
     expect(capabilityProbeKindsForWorkload('agent.subagent.default', target.model)).toEqual([
       'toolCalling',
@@ -31,7 +31,7 @@ describe('model capability verification', () => {
     };
 
     await expect(verifyModelCapabilityProbe({
-      workload: 'naturalTrigger.decision',
+      workload: 'groupSummary.generate',
       kind: 'nativeStructuredOutput',
       target,
       executor,
@@ -39,7 +39,7 @@ describe('model capability verification', () => {
       code: 'binding_invalid',
       operation: 'save',
       stage: 'validate',
-      workload: 'naturalTrigger.decision',
+      workload: 'groupSummary.generate',
       connectionId: 'provider',
       modelId: 'chat',
       providerCode: 'capability_probe_failed',
@@ -145,7 +145,6 @@ function createPutInput(): ModelConfigPutInput {
           connectionId: 'provider',
           modelId: 'chat',
         },
-        { workload: 'naturalTrigger.decision', mode: 'disabled' },
         { workload: 'agent.subagent.default', mode: 'inheritInvocation' },
         { workload: 'sticker.index', mode: 'disabled' },
         { workload: 'groupSummary.generate', mode: 'inheritMain' },

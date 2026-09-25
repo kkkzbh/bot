@@ -324,20 +324,26 @@ describe('ModelRuntimeClient', () => {
   });
 
   it('fails directly for disabled workloads and unavailable managed connections', async () => {
-    const client = new ModelRuntimeClient(createRuntimeSnapshot(), new Map());
+    const snapshot = createRuntimeSnapshot();
+    const client = new ModelRuntimeClient({
+      ...snapshot,
+      bindings: snapshot.bindings.map((binding) => binding.workload === 'sticker.index'
+        ? { workload: 'sticker.index', mode: 'disabled' }
+        : binding),
+    }, new Map());
     await expect(client.executeChat({
-      workload: 'naturalTrigger.decision',
+      workload: 'sticker.index',
       request: {
-        messages: [{ role: 'user', content: 'decide' }],
+        messages: [{ role: 'user', content: 'describe' }],
         structuredOutput: {
-          name: 'natural_trigger_decision',
+          name: 'sticker_index',
           schema: { type: 'object' },
           strict: true,
         },
       },
     })).rejects.toMatchObject({
       code: 'runtime_operation_invalid',
-      workload: 'naturalTrigger.decision',
+      workload: 'sticker.index',
     });
     await expect(client.executeChat({
       workload: 'groupSummary.generate',

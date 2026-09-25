@@ -223,23 +223,23 @@ describe('canonical model runtime failure behavior', () => {
   it('fails a disabled workload without executing or falling back to main.chat', async () => {
     const execute = vi.fn();
     const { modelRuntime } = createTestModelRuntime({
-      naturalTriggerMode: 'disabled',
+      stickerIndexMode: 'disabled',
       executor: { execute },
     });
 
     await expect(modelRuntime.executeChat({
-      workload: 'naturalTrigger.decision',
+      workload: 'sticker.index',
       request: {
-        messages: [{ role: 'user', content: 'should the bot reply?' }],
+        messages: [{ role: 'user', content: 'describe this sticker' }],
         structuredOutput: {
-          name: 'natural_trigger_decision',
+          name: 'sticker_index',
           schema: { type: 'object' },
           strict: true,
         },
       },
     })).rejects.toMatchObject({
       code: 'runtime_operation_invalid',
-      workload: 'naturalTrigger.decision',
+      workload: 'sticker.index',
     });
     expect(execute).not.toHaveBeenCalled();
   });
@@ -253,20 +253,20 @@ describe('canonical model runtime failure behavior', () => {
     });
 
     await expect(modelRuntime.executeChat({
-      workload: 'naturalTrigger.decision',
+      workload: 'sticker.index',
       request: {
         messages: [{ role: 'user', content: 'analyze this event' }],
         structuredOutput: {
-          name: 'trigger_decision',
+          name: 'sticker_index',
           schema: { type: 'object' },
           strict: true,
         },
       },
     })).rejects.toMatchObject({
       code: 'upstream_failed',
-      workload: 'naturalTrigger.decision',
+      workload: 'sticker.index',
       connectionId: 'primary',
-      modelId: 'natural-trigger',
+      modelId: 'sticker-index',
     });
     expect(execute).toHaveBeenCalledOnce();
   });

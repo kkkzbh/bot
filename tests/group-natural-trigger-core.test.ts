@@ -6,6 +6,12 @@ import {
   recordSpamMessage,
   shouldTriggerByRule,
 } from '../src/plugins/triggers/group-natural/matcher.js';
+import {
+  activityReachesThreshold,
+  createGroupActivity,
+  recordBotTurn,
+  recordGroupMessage,
+} from '../src/plugins/triggers/group-natural/activity.js';
 
 describe('group natural trigger aliases', () => {
   it('parses alias list without hidden defaults', () => {
@@ -62,5 +68,35 @@ describe('group natural trigger spam policy', () => {
     expect(hit.muted).toBe(true);
     expect(hit.justMuted).toBe(true);
     expect(hit.state.mutedUntil).toBe(base + 9 * 900 + 180_000);
+  });
+});
+
+describe('group natural trigger activity score', () => {
+  const limits = { lowerLimit: 0.6, upperLimit: 0.9 };
+  const chat = (activity: ReturnType<typeof createGroupActivity>, start: number, perMinute: number, count: number) => {
+    for (let i = 0; i < count; i += 1) recordGroupMessage(activity, limits, start + i * 60_000 / perMinute);
+  };
+
+  it('stays below the threshold for ordinary chat and crosses it for sustained traffic', () => {
+    const quiet = createGroupActivity(limits);
+    chat(quiet, 1_000_000, 6, 18);
+    expect(activityReachesThreshold(quiet)).toBe(false);
+
+    const lively = createGroupActivity(limits);
+    chat(lively, 1_000_000, 15, 15);
+    expect(activityReachesThreshold(lively)).toBe(true);
+  });
+
+  it('raises the threshold after each bot turn and resets it after ten quiet minutes', () => {
+    const activity = createGroupActivity(limits);
+    chat(activity, 1_000_000, 15, 15);
+    recordBotTurn(activity, limits, 1_060_000);
+    expect(activityReachesThreshold(activity)).toBe(false);
+    expect(activity.threshold).toBeCloseTo(0.63);
+    for (let i = 0; i < 20; i += 1) recordBotTurn(activity, limits, 1_060_000);
+    expect(activity.threshold).toBe(0.9);
+
+    recordGroupMessage(activity, limits, 1_060_000 + 600_000);
+    expect(activity.threshold).toBe(0.6);
   });
 });

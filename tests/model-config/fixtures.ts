@@ -52,10 +52,6 @@ export function createValidModelConfigDraft(): ModelConfigDraft {
         modelId: 'primary-chat',
       },
       {
-        workload: 'naturalTrigger.decision',
-        mode: 'disabled',
-      },
-      {
         workload: 'agent.subagent.default',
         mode: 'inheritInvocation',
       },

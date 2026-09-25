@@ -23,10 +23,16 @@ function config(): NaturalTriggerConfig {
       alias: { enabled: true, aliases: ['祥子', 'saki'] },
       heuristic: { enabled: true },
       focus: { enabled: true, windowMs: 300_000 },
+      activity: { enabled: true, lowerLimit: 0.6, upperLimit: 0.9 },
       random: { enabled: true, probability: 0.25 },
     },
-    modelDecision: { minConfidence: 0.62 },
-    pacing: { minReplyIntervalMs: 2_000 },
+    pacing: {
+      minReplyIntervalMs: 2_000,
+      debounceMs: 4_000,
+      maxDebounceMs: 15_000,
+      cooldownMs: 90_000,
+      maxPerHour: 12,
+    },
     antiSpam: {
       enabled: true,
       windowMs: 10_000,
@@ -71,6 +77,16 @@ describe('natural trigger config domain', () => {
     expect(() => Config({ allowedGroupIds: ['100 200'] })).toThrow();
     expect(Config({ allowedGroupIds: ['test'] }).allowedGroupIds).toEqual(['test']);
     expect(() => Config({ mechanisms: { random: { probability: 2 } } } as any)).toThrow();
+  });
+
+  it('rejects inverted activity limits and a maximum wait shorter than the pause', () => {
+    const inverted = config();
+    inverted.mechanisms.activity = { enabled: true, lowerLimit: 0.9, upperLimit: 0.6 };
+    expect(naturalTriggerConfigSchema.safeParse(inverted).success).toBe(false);
+
+    const shortWait = config();
+    shortWait.pacing.maxDebounceMs = 1_000;
+    expect(naturalTriggerConfigSchema.safeParse(shortWait).success).toBe(false);
   });
 
   it('isolates runtime settings from caller mutations and rejects invalid input', () => {

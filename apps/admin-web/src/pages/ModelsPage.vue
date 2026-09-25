@@ -10,7 +10,7 @@ import {
 } from 'vue';
 import { onBeforeRouteLeave, useRoute } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { Activity, BrainCircuit, ChevronRight, Copy, ExternalLink, KeyRound, LogOut, MessageCircleMore, MessagesSquare, NotebookPen, Plus, RefreshCw, Smile, Trash2 } from '@lucide/vue';
+import { Activity, BrainCircuit, ChevronRight, Copy, ExternalLink, KeyRound, LogOut, MessagesSquare, NotebookPen, Plus, RefreshCw, Smile, Trash2 } from '@lucide/vue';
 import openAiIcon from '@lobehub/icons-static-svg/icons/openai.svg?url';
 import githubCopilotIcon from '@lobehub/icons-static-svg/icons/githubcopilot.svg?url';
 import deepSeekIcon from '@lobehub/icons-static-svg/icons/deepseek-color.svg?url';
@@ -84,7 +84,6 @@ const WORKLOAD_DETAILS: Record<string, {
   icon: typeof MessagesSquare;
 }> = {
   'main.chat': { label: '主对话', desc: '群聊回复与 Agent 工具调用', icon: MessagesSquare },
-  'naturalTrigger.decision': { label: '自然触发判断', desc: '判断是否主动参与群聊', icon: MessageCircleMore },
   'sticker.index': { label: '表情索引', desc: '为表情包生成检索描述', icon: Smile },
   'groupSummary.generate': { label: '群聊总结', desc: '定期生成群聊摘要', icon: NotebookPen },
 };

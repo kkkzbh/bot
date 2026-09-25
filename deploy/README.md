@@ -217,6 +217,8 @@ Use `systemctl restart qqbot-pmhq.service` only for explicit QQ login recovery. 
 
 Before installing this release, stop Koishi, back up `/opt/qqbot/data/model-config.json`, and remove its top-level `migration` field and the `affinity.analysis` and `memory.extract` bindings. Keep all active bindings, connections, model profiles, and encrypted secrets. The installer validates the document against the shipped schema before activation.
 
+Before installing the release that retires the natural-trigger decision model, stop Koishi, back up `/opt/qqbot/data/model-config.json`, and remove its `naturalTrigger.decision` binding. The installer removes the retired `modelDecision` field from the natural-trigger settings in `koishi.yml`.
+
 Finish any active deployment transaction with its original installer before updating. New transactions use schema version 2 and retain application/database snapshot recovery and runtime ownership checks.
 
 ## Native ChatLuna and shared task workspace

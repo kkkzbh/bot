@@ -37,8 +37,18 @@ export interface NaturalTriggerReference {
   natural_trigger: {
     reason: string;
     explicit: boolean;
+    reply_optional?: true;
+    signal?: string;
+    guidance?: string;
   };
 }
+
+const NATURAL_TRIGGER_SIGNALS: Record<string, string> = {
+  focus: '刚和你互动过的群友还在说话，可能是在接你的话，也可能已经转向别人。',
+  rule: '这条消息像是在提问或请求帮助，但没有点名叫你。',
+  activity: '群里正聊得热闹，没有人叫你。',
+  random: '没有人叫你，你只是恰好看到了这段群聊。',
+};
 
 function flattenPromptInput(content: unknown): string {
   if (typeof content === 'string') return content;
@@ -125,10 +135,17 @@ export function buildProactiveOpeningState(
 export function buildNaturalTriggerReference(
   state: Pick<NaturalTriggerReference['natural_trigger'], 'reason' | 'explicit'>,
 ): NaturalTriggerReference {
+  if (state.explicit) {
+    return { natural_trigger: { reason: state.reason, explicit: true } };
+  }
   return {
     natural_trigger: {
       reason: state.reason,
-      explicit: state.explicit,
+      explicit: false,
+      reply_optional: true,
+      ...(NATURAL_TRIGGER_SIGNALS[state.reason] ? { signal: NATURAL_TRIGGER_SIGNALS[state.reason] } : {}),
+      guidance: '结合近期群聊判断是否开口。只有能自然接上话题、给出有价值的回应时才回复，否则选择 no_reply。'
+        + '话题与你无关、别人之间在对话、或你刚说过类似内容时保持沉默。回复时像群友一样简短，不解释自己为什么出现。',
     },
   };
 }

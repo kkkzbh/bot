@@ -60,7 +60,6 @@ function aggregate(): ModelConfigAdminAggregate {
     }],
     bindings: [
       { workload: 'main.chat', mode: 'dedicated', connectionId: 'provider', modelId: 'chat' },
-      { workload: 'naturalTrigger.decision', mode: 'disabled' },
       { workload: 'agent.subagent.default', mode: 'inheritInvocation' },
       { workload: 'sticker.index', mode: 'dedicated', connectionId: 'provider', modelId: 'chat' },
       { workload: 'groupSummary.generate', mode: 'inheritMain' },
@@ -159,17 +158,17 @@ describe('admin unified model page state', () => {
       { workload: 'agent.subagent.preset:research', mode: 'inheritInvocation' },
       { workload: 'main.chat', mode: 'dedicated', connectionId: 'provider', modelId: 'chat' },
       { workload: 'agent.subagent.default', mode: 'inheritInvocation' },
-      { workload: 'naturalTrigger.decision', mode: 'disabled' },
+      { workload: 'groupSummary.generate', mode: 'inheritMain' },
     ] satisfies ModelConfigDraft['bindings'];
 
     const ordered = orderModelSettingBindings(bindings);
 
     expect(ordered.map(({ binding }) => binding.workload)).toEqual([
       'main.chat',
-      'naturalTrigger.decision',
       'agent.subagent.default',
       'agent.subagent.preset:research',
       'sticker.index',
+      'groupSummary.generate',
     ]);
     expect(ordered.find(({ binding }) => binding.workload === 'main.chat')?.sourceIndex)
       .toBe(2);
@@ -374,10 +373,10 @@ describe('admin unified model page state', () => {
     expect(allowedBindingModes('agent.subagent.preset:researcher')).toEqual(['inheritInvocation', 'dedicated']);
 
     expect(replaceBindingMode(
-      { workload: 'naturalTrigger.decision', mode: 'disabled' },
+      { workload: 'sticker.index', mode: 'disabled' },
       'dedicated',
     )).toEqual({
-      workload: 'naturalTrigger.decision',
+      workload: 'sticker.index',
       mode: 'dedicated',
       connectionId: '',
       modelId: '',
@@ -428,7 +427,7 @@ describe('admin unified model page state', () => {
     });
     const draft = createModelConfigDraft(configuration);
 
-    expect([...compatibleConnectionIds(draft, 'naturalTrigger.decision')]).toEqual(['provider']);
+    expect([...compatibleConnectionIds(draft, 'groupSummary.generate')]).toEqual(['provider']);
     expect([...compatibleConnectionIds(draft, 'agent.subagent.default')]).toEqual(['provider']);
   });
 

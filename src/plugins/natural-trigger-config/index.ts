@@ -18,21 +18,27 @@ export const Config: Schema<Partial<Config>, Config> = Schema.object({
       enabled: toggle('提及别名时触发。'),
       aliases: Schema.array(Schema.string().min(1).max(80)).max(100).default([]).description('机器人别名，不区分大小写且不可重复。'),
     }).description('别名'),
-    heuristic: Schema.object({ enabled: toggle('使用语言规则判断是否触发。') }).description('语言规则'),
+    heuristic: Schema.object({ enabled: toggle('像在向机器人提问时参与。') }).description('语言规则'),
     focus: Schema.object({
-      enabled: toggle('最近互动后持续关注群聊。'),
+      enabled: toggle('继续关注最近和机器人互动过的群友。'),
       windowMs: Schema.natural().max(86400000).default(300000).role('time').description('关注时长。'),
     }).description('会话焦点'),
+    activity: Schema.object({
+      enabled: toggle('群聊活跃时主动参与。'),
+      lowerLimit: Schema.number().min(0).max(1).step(0.01).default(0.6).description('活跃度初始阈值，越高越克制。'),
+      upperLimit: Schema.number().min(0).max(1).step(0.01).default(0.9).description('活跃度阈值上限；每次发言后阈值上调，群安静十分钟后复位。'),
+    }).description('活跃度'),
     random: Schema.object({
       enabled: toggle('随机参与未被明确提及的消息。'),
       probability: Schema.number().min(0).max(1).default(0.05).description('触发概率，0 到 1。'),
     }).description('随机参与'),
   }).description('触发方式'),
-  modelDecision: Schema.object({
-    minConfidence: Schema.number().min(0).max(1).default(0.62).description('模型判断的最低置信度。判断模型在模型连接中配置。'),
-  }).description('模型判断'),
   pacing: Schema.object({
     minReplyIntervalMs: Schema.natural().max(3600000).default(2000).role('time').description('同一群的最短回复间隔。'),
+    debounceMs: Schema.natural().max(60000).default(4000).role('time').description('非明确触发时，等待群聊停顿多久再回复。'),
+    maxDebounceMs: Schema.natural().max(300000).default(15000).role('time').description('持续有人说话时的最长等待。'),
+    cooldownMs: Schema.natural().max(86400000).default(90000).role('time').description('活跃度和随机参与在机器人发言后的冷却时长。'),
+    maxPerHour: Schema.natural().max(1000).default(12).description('每群每小时非明确触发的回复上限。'),
   }).description('回复节奏'),
   antiSpam: Schema.object({
     enabled: toggle('启用防刷屏。', true),
