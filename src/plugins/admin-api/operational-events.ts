@@ -116,6 +116,8 @@ const KNOWN_NOISE_PATTERNS = [
   /Failed to add pause process to systemd sandbox cgroup/u, // Rootless podman without a user bus.
   /duplicate plugin detected: status\b/u, // Koishi re-forks the status plugin while reloading the console group.
   /ERR_IPC_CHANNEL_CLOSED/u, // The Koishi worker reports its closed IPC channel while stopping.
+  // cloudflared keeps four edge connections and re-registers a dropped one within seconds.
+  /connection with edge closed|Lost connection with the edge|Error shutting down control stream/u,
 ];
 
 function isKnownNoise(content: string): boolean {

@@ -411,8 +411,9 @@ describe('operational event service', () => {
           journal('j2', '2026-09-24 01:41:18 [W]  [Request] A local log file has been created at /tmp/chatluna/logs/x.log'),
           journal('j3', '2026-09-24 01:41:18 [W] chatluna_agent No MCP servers available'),
           journal('j4', '[37:0917/233811.123:ERROR:bus.cc(407)] Failed to connect to the bus: no socket', { unit: 'qqbot-pmhq.service', syslogIdentifier: 'pmhq', priority: 3 }),
+          journal('j5', '2026-09-24T17:45:40Z ERR failed to serve incoming request error="Error shutting down control stream: client disconnected"', { unit: 'cloudflared-qqbot-hbu-jw.service', syslogIdentifier: 'cloudflared', priority: 3 }),
         ],
-        cursor: 'j4',
+        cursor: 'j5',
       })),
       getServiceStatuses: vi.fn(async () => []),
     };

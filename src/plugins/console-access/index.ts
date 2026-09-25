@@ -68,9 +68,10 @@ class ConsoleAccessWebSocketLayer extends WebSocketLayer {
     } catch (error) {
       const requestId = createRequestId();
       this.logger.warn(
-        'rejected Console WebSocket request %s: %s',
+        'rejected Console WebSocket request %s: %s host=%s',
         requestId,
         error instanceof Error ? error.message : String(error),
+        request.headers.host ?? '<none>',
       );
       socket.close(1008, `Console access denied (${requestId})`);
       return true;
@@ -89,9 +90,10 @@ export function apply(ctx: Context, config: Config): void {
 
   ctx.server.all(`${uiPath}(.*)`, async (koaCtx, next) => {
     const requestId = createRequestId();
+    const host = String(koaCtx.host || koaCtx.request?.host || koaCtx.get?.('host') || '').trim().toLowerCase();
     try {
       policy.assertAuthenticatedTransport({
-        host: String(koaCtx.host || koaCtx.request?.host || koaCtx.get?.('host') || '').trim().toLowerCase(),
+        host,
         remoteAddress: String(koaCtx.req?.socket?.remoteAddress || koaCtx.request?.socket?.remoteAddress || '').trim(),
         tailscaleUserLogin: String(koaCtx.get?.('tailscale-user-login') || '').trim(),
       });
@@ -104,7 +106,7 @@ export function apply(ctx: Context, config: Config): void {
             'bad_request',
             error instanceof Error ? error.message : String(error),
           );
-      logger.warn('rejected Console HTTP request %s: %s', requestId, accessError.message);
+      logger.warn('rejected Console HTTP request %s: %s host=%s path=%s', requestId, accessError.message, host || '<none>', koaCtx.path);
       koaCtx.status = accessError.status;
       koaCtx.type = 'application/json';
       koaCtx.body = {
