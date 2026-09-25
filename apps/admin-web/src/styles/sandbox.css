@@ -76,6 +76,8 @@ html:is([theme="qqbot-day"],[theme="qqbot-night"]) .page-sandbox .k-horizontal-t
   cursor: pointer;
   transition: background-color var(--qq-fast), color var(--qq-fast);
 }
+html:is([theme="qqbot-day"],[theme="qqbot-night"]) .page-sandbox .k-horizontal-tab-item + .k-horizontal-tab-item { margin-left: 0; }
+html:is([theme="qqbot-day"],[theme="qqbot-night"]) .page-sandbox .k-horizontal-tab-item + .k-horizontal-tab-item::before { display: none; }
 html:is([theme="qqbot-day"],[theme="qqbot-night"]) .page-sandbox .k-horizontal-tab-item:hover { color: var(--k-text-dark); background: var(--k-hover-bg); }
 html:is([theme="qqbot-day"],[theme="qqbot-night"]) .page-sandbox .k-horizontal-tab-item.active {
   color: var(--k-color-primary);

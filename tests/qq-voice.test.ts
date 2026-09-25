@@ -1002,7 +1002,7 @@ describe('qq voice plugin', () => {
         },
         modalityPolicy: null,
       }),
-    ).rejects.toThrow('reply plan delivery requires a onebot session with channelId.');
+    ).rejects.toThrow('reply plan delivery requires a QQ or sandbox session with channelId.');
     expect(bot.sendMessage).not.toHaveBeenCalled();
   });
 

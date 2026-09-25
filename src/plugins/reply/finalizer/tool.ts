@@ -15,6 +15,7 @@ import {
 } from '../pipeline/types.js';
 import { normalizeStructuredReplyForDelivery } from '../pipeline/normalizer.js';
 import { assertExplicitModalityInvariant } from '../modality/explicit-invariant.js';
+import { isReplyChatPlatform } from '../../shared/session/index.js';
 
 const FINAL_REPLY_SCHEMA = buildNativeStructuredReplyEnvelopeSchema({
   canVoice: true,
@@ -166,7 +167,7 @@ export function createReplyFinalizerToolEntry(
     name: QQBOT_SUBMIT_REPLY_TOOL_NAME,
     description: 'Submit the validated final QQ reply. Internal main-Agent terminal tool.',
     selector: selectsTerminalReplyContract,
-    authorization: (session: Session) => session.platform === 'onebot',
+    authorization: (session: Session) => isReplyChatPlatform(session.platform),
     createTool: () => new ReplyFinalizerTool(registry, validate),
     meta: {
       source: 'extension',

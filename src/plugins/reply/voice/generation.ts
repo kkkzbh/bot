@@ -130,6 +130,7 @@ import {
   type ReplyDeliveryPlannedUnit,
 } from '../delivery/checkpoint-store.js';
 import { recoverReplyDeliveryCheckpoints } from '../delivery/recovery.js';
+import { isReplyChatPlatform } from '../../shared/session/index.js';
 
 const ChatLunaChains = require('koishi-plugin-chatluna/chains') as {
   ChainMiddlewareRunStatus: { STOP: number; CONTINUE: number };
@@ -2239,8 +2240,8 @@ async function deliverReplyPlanCore(args: {
   const explicitVoiceRequested = modalityPolicy?.voiceReason === 'explicit_request';
   const explicitStickerRequested = modalityPolicy?.stickerReason === 'explicit_request';
   const historyText = renderDeliveredReplyPlanHistoryText(plan);
-  if (session.platform !== 'onebot' || !session.channelId) {
-    throw new Error('reply plan delivery requires a onebot session with channelId.');
+  if (!isReplyChatPlatform(session.platform) || !session.channelId) {
+    throw new Error('reply plan delivery requires a QQ or sandbox session with channelId.');
   }
 
   const preparedVoice = await prepareVoiceDeliveries({
@@ -2667,7 +2668,7 @@ export async function deliverStandaloneReplyPlan(args: {
 }
 
 function isReplyPlanSessionAvailable(session: Session): boolean {
-  return session.platform === 'onebot' && Boolean(session.channelId);
+  return isReplyChatPlatform(session.platform) && Boolean(session.channelId);
 }
 
 export function apply(ctx: Context, config: Config = {}): void {

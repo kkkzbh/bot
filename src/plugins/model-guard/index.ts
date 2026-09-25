@@ -20,7 +20,7 @@ import {
 } from '../shared/chatluna-conversation.js';
 import { beginPromptAssemblyTurn, registerPromptFragment } from '../shared/prompt-context/index.js';
 import type { RoleRoutineSlot } from '../shared/presets/schema.js';
-import { resolveSessionDisplayName } from '../shared/session/index.js';
+import { isReplyChatPlatform, resolveSessionDisplayName } from '../shared/session/index.js';
 import { getNaturalTriggerState } from '../triggers/group-natural/index.js';
 import { syncRoomModelToMainBinding } from './hot-switch.js';
 
@@ -100,7 +100,7 @@ function updateResolvedConversationModel(options: MiddlewareContextLike['options
 }
 
 function isQqReplySession(session: Session): boolean {
-  return session.platform === 'onebot' && Boolean(session.channelId) && Boolean(session.userId) && session.userId !== session.bot?.selfId;
+  return isReplyChatPlatform(session.platform) && Boolean(session.channelId) && Boolean(session.userId) && session.userId !== session.bot?.selfId;
 }
 
 async function resolveOrEnsureReplyRoom(

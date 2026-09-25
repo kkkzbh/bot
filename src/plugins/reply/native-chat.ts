@@ -12,6 +12,7 @@ import { dialogueEvents, dialogueHealth } from '../shared/dialogue-events.js';
 import { requireWorkspaceComputer } from '../shared/workspace.js';
 import { includeAttachmentReferences } from './dialogue/attachment-input.js';
 import { registerScheduledContext } from './scheduled-context.js';
+import { isReplyChatPlatform } from '../shared/session/index.js';
 
 type Turn = { session: Session; requestId: string };
 type Delivery = {
@@ -58,7 +59,7 @@ export function registerNativeChat(ctx: Context, delivery: Delivery) {
     }));
   }
   disposers.push(service.registerCallbacksProvider(({ session, requestId, conversation, message }) => {
-    if (session.platform !== 'onebot') return;
+    if (!isReplyChatPlatform(session.platform)) return;
     if (message.additional_kwargs?.qqbot_request_id === requestId) sessions.set(requestId, session);
     const tools = new Map<string, string>();
     const ordinals = new Map<string, number>();
