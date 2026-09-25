@@ -194,7 +194,10 @@ export function apply(ctx: Context, config: Config = {}): void {
         const turnIntent = resolveUserTurnIntentState(session.stripped?.content, inputMessage.content);
         const userName = resolveSessionDisplayName(session);
         const now = Date.now();
-        const contextReference = buildUserContextReference(userName, now, resolvePersonaRoutineState(routine, now));
+        const contextReference = buildUserContextReference(userName, now, {
+          personaState: resolvePersonaRoutineState(routine, now),
+          chatType: session.isDirect ? 'private' : 'group',
+        });
         const naturalTrigger = getNaturalTriggerState(session as unknown as Record<string, unknown>);
         if (conversationId) {
           registerPromptFragment(conversationId, {

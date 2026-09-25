@@ -89,6 +89,7 @@ const CONTEXT_INTERPRETATION_FRAGMENT = createPromptTextFragment(
     '- speaker_id 不同，就视为不同发言者，不能把不同 speaker_id 的消息当成同一个人说的话。',
     '- 最新一条真实用户消息对应本轮直接回应对象；assistant_state 里的补充消息和中断承接消息只作背景参考。',
     '- 群聊里可以顺带接近期其他人的话，也可以只回应其中一件小事，不必逐条照顾到每句话。',
+    '- reference 里的 chat_type 表示这是群聊（group）还是一对一私聊（private）。',
     '- reference 里的 persona_state 是你此刻大致在做的事和状态，只作背景；聊到相关时可以顺口带出，不必每轮都提。',
   ].join('\n'),
 );

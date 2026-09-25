@@ -149,21 +149,25 @@ export function formatUtc8Now(now = Date.now()): string {
   return `${lookup.get('year')}-${lookup.get('month')}-${lookup.get('day')} ${lookup.get('hour')}:${lookup.get('minute')}:${lookup.get('second')}`;
 }
 
+export type ChatType = 'group' | 'private';
+
 export function buildUserContextReference(
   userName: string,
   now = Date.now(),
-  personaState: string | null = null,
+  options: { personaState?: string | null; chatType?: ChatType } = {},
 ): {
   user_name: string;
   local_time: string;
   timezone: string;
+  chat_type?: ChatType;
   persona_state?: string;
 } {
   return {
     user_name: userName.trim() || '用户',
     local_time: formatUtc8Now(now),
     timezone: FIXED_TIMEZONE,
-    ...(personaState ? { persona_state: personaState } : {}),
+    ...(options.chatType ? { chat_type: options.chatType } : {}),
+    ...(options.personaState ? { persona_state: options.personaState } : {}),
   };
 }
 

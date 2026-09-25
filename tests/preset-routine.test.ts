@@ -27,8 +27,9 @@ describe('role preset routine', () => {
 
   it('adds persona_state to the turn reference only when a slot matches', () => {
     const now = at('2026-09-25T09:30:00');
-    expect(buildUserContextReference('A', now, resolvePersonaRoutineState(routine, now))).toMatchObject({ persona_state: 'class' });
-    expect(buildUserContextReference('A', now, null)).not.toHaveProperty('persona_state');
+    expect(buildUserContextReference('A', now, { personaState: resolvePersonaRoutineState(routine, now), chatType: 'private' }))
+      .toMatchObject({ persona_state: 'class', chat_type: 'private' });
+    expect(buildUserContextReference('A', now)).not.toHaveProperty('persona_state');
   });
 
   it('rejects malformed routine slots', () => {
