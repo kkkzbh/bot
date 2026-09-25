@@ -66,8 +66,8 @@ type ContextServices = {
   modelConfig?: ModelConfigService;
   promptFragmentPolicy?: PromptFragmentPolicyServiceLike;
   qqbotPresets?: {
-    getContextPreset: (id: string, throwError: false) => {
-      value?: { role: { definition: { routine?: RoleRoutineSlot[] } } };
+    findContextPresetInput: (value: string) => {
+      value?: { id: string; role: { definition: { routine?: RoleRoutineSlot[] } } };
     };
   };
 };
@@ -177,11 +177,14 @@ export function apply(ctx: Context, config: Config = {}): void {
         const conversationId = room?.conversationId?.trim();
         let routine: RoleRoutineSlot[] | undefined;
         if (conversationId) {
-          const contextPresetId = room?.preset?.trim();
-          if (!contextPresetId) {
-            throw new Error(`conversation ${conversationId} has no canonical context preset id.`);
+          const roomPreset = room?.preset?.trim();
+          if (!roomPreset) {
+            throw new Error(`conversation ${conversationId} has no context preset.`);
           }
-          routine = services.qqbotPresets?.getContextPreset(contextPresetId, false).value?.role.definition.routine;
+          // A new conversation opened by an alias keyword (e.g. "小祥 ...") carries the alias, not the id.
+          const contextPreset = services.qqbotPresets?.findContextPresetInput(roomPreset).value;
+          const contextPresetId = contextPreset?.id ?? roomPreset;
+          routine = contextPreset?.role.definition.routine;
           const fragmentPolicy = await promptFragmentPolicy.get(contextPresetId);
           beginPromptAssemblyTurn(conversationId, {
             turnId: context.options?.messageId,

@@ -132,6 +132,11 @@ function createHarness(options: { chatChainAvailableInitially?: boolean } = {}) 
     database: {
       set: vi.fn(async () => undefined),
     },
+    qqbotPresets: {
+      findContextPresetInput: vi.fn((value: string) => ({
+        value: ['sakiko', '小祥'].includes(value) ? { id: 'sakiko', role: { definition: {} } } : undefined,
+      })),
+    },
     get: vi.fn((name: string) => (name === 'chatluna' ? chatluna : undefined)),
     middleware: vi.fn((handler: any) => {
       middlewares.push(handler);
@@ -240,6 +245,28 @@ describe('chatluna model guard runtime shape', () => {
         },
       },
     );
+  });
+
+  it('resolves an alias preset from a keyword-opened conversation to its canonical id', async () => {
+    const harness = createHarness();
+    harness.ready?.();
+
+    await harness.chainMiddlewares.get('qqbot_turn_context')?.(
+      { stripped: { content: '还没睡啊' }, userId: 'u1', bot: { selfId: 'bot' } },
+      {
+        options: {
+          messageId: 'msg-alias',
+          conversation: {
+            conversationId: 'conv-alias',
+            effectivePreset: '小祥',
+            conversation: { id: 'conv-alias', model: 'm', preset: '小祥', chatMode: 'plugin' },
+          },
+          inputMessage: { content: '还没睡啊' },
+        },
+      },
+    );
+
+    expect(harness.ctx.promptFragmentPolicy.get).toHaveBeenCalledWith('sakiko');
   });
 
   it('updates the live ChatLuna 1.4 conversation model before resolve_model reads it', async () => {
