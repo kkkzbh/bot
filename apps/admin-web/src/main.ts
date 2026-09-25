@@ -6,6 +6,7 @@ import ConsoleNavigation from './ConsoleNavigation.vue';
 import './element-styles';
 import './styles/index.css';
 import './styles/theme.css';
+import './styles/sandbox.css';
 import { icons, useConfig, useColorMode } from '@koishijs/client';
 import { hiddenPages, homePath, navigation, type NavigationId } from './navigation';
 import { rawApi } from './api/client';

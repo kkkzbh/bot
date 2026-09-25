@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router';
 import { useColorMode, useConfig, useContext } from '@koishijs/client';
 import { Moon, Settings2, Sun } from '@lucide/vue';
-import { hiddenPages, homePath, nativePageNames, navigationGroups } from './navigation';
+import { hiddenPages, homePath, nativePageIcons, nativePageNames, navigationGroups } from './navigation';
 import { useRuntimeStore } from '@/stores/runtime';
 import { refreshRuntimeOverview } from '@/stores/runtime-refresh';
 
@@ -77,7 +77,7 @@ onBeforeUnmount(() => { window.clearInterval(timer); observer?.disconnect(); });
           <section v-for="group in groups" :key="group.name" class="qqbot-nav-group">
             <h2 v-if="group.name">{{ group.name }}</h2>
             <k-activity-link v-for="page in group.pages" :id="page.id" :key="page.id" class="qqbot-nav-entry">
-              <span class="qqbot-nav-icon"><k-icon :name="page.icon" /></span><span>{{ nativePageNames[page.id] ?? page.name }}</span>
+              <span class="qqbot-nav-icon"><component :is="nativePageIcons[page.id]" v-if="nativePageIcons[page.id]" :size="20" :stroke-width="1.75" /><k-icon v-else :name="page.icon" /></span><span>{{ nativePageNames[page.id] ?? page.name }}</span>
             </k-activity-link>
           </section>
         </nav>

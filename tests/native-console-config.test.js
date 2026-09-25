@@ -91,3 +91,41 @@ describe('native Console layout migration', () => {
     expect(prepareConsoleConfig(regrouped, layoutTemplate)).toBe(regrouped);
   });
 });
+describe('native Console plugin adoption', () => {
+  const sandboxTemplate = [
+    'plugins:',
+    '  group:qqbot:',
+    '    group:management:',
+    '      console:agent-console: {}',
+    '      sandbox:sandbox:',
+    '        $label: 沙盒',
+    '      config:native-config: {}',
+    '      "@qqbot/management-console:management-console": {}',
+    '',
+  ].join('\n');
+  const operator = [
+    'plugins:',
+    '  group:qqbot:',
+    '    group:management:',
+    '      console:agent-console:',
+    '        open: false',
+    '      config:native-config: {}',
+    '      "@qqbot/management-console:management-console": {}',
+    '',
+  ].join('\n');
+
+  it('adds a new template plugin next to its template neighbour and keeps it once', () => {
+    const adopted = prepareConsoleConfig(operator, sandboxTemplate);
+    const management = YAML.parse(adopted).plugins['group:qqbot']['group:management'];
+    expect(Object.keys(management)).toEqual(['console:agent-console', 'sandbox:sandbox', 'config:native-config', '@qqbot/management-console:management-console']);
+    expect(management['sandbox:sandbox'].$label).toBe('沙盒');
+    expect(management['console:agent-console'].open).toBe(false);
+    expect(prepareConsoleConfig(adopted, sandboxTemplate)).toBe(adopted);
+  });
+
+  it('keeps an operator-disabled plugin disabled', () => {
+    const disabled = operator.replace('      config:native-config: {}', '      ~sandbox:sandbox: {}\n      config:native-config: {}');
+    const management = YAML.parse(prepareConsoleConfig(disabled, sandboxTemplate)).plugins['group:qqbot']['group:management'];
+    expect(Object.keys(management).filter(key => key.includes('sandbox'))).toEqual(['~sandbox:sandbox']);
+  });
+});

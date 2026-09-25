@@ -48,6 +48,8 @@ plugins:
           uiPath: /koishi-console
           apiPath: /koishi-console/status
           open: false
+        sandbox:sandbox:
+          $label: 沙盒
         config:native-config:
           $label: 插件配置
         status:native-status:

@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { migratePluginSettings } from './migrate-plugin-settings.mjs';
 import { migrateNaturalTriggerSettings } from './migrate-natural-trigger-settings.mjs';
 import { migrateConsoleLayout } from './migrate-console-layout.mjs';
+import { adoptConsolePlugins } from './migrate-console-plugins.mjs';
 
 // After adoption, runtime YAML is operator-owned and survives deployments.
 // Structural configuration upgrades must be explicit migrations.
@@ -41,7 +42,7 @@ export function prepareConsoleConfig(previous, template, env = {}, baseDir = pro
     || !keys.includes('@qqbot/management-console:management-console')) {
     throw new Error('Native management configuration is incomplete; restore the management-console plugin before deploying.');
   }
-  return migrateConsoleLayout(migrateNaturalTriggerSettings(migratePluginSettings(migrated ? YAML.stringify(config) : previous, env), env, baseDir), template);
+  return migrateConsoleLayout(adoptConsolePlugins(migrateNaturalTriggerSettings(migratePluginSettings(migrated ? YAML.stringify(config) : previous, env), env, baseDir), template), template);
 }
 if (process.argv[1]?.endsWith('/prepare-console-config.mjs')) {
   const [previousPath, nextPath, ...envPaths] = process.argv.slice(2);

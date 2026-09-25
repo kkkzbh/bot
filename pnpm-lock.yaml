@@ -26,6 +26,9 @@ importers:
       '@koishijs/plugin-proxy-agent':
         specifier: ^0.3.3
         version: 0.3.3(@cordisjs/plugin-http@0.6.3(cordis@3.18.1))(cordis@3.18.1)(koishi@4.18.11(@cordisjs/plugin-http@0.6.3(cordis@3.18.1))(cordis@3.18.1))
+      '@koishijs/plugin-sandbox':
+        specifier: 3.4.2
+        version: 3.4.2(@koishijs/plugin-console@5.30.11(@koishijs/client@5.30.11(@types/node@25.3.0)(lightningcss@1.32.0)(postcss@8.5.19)(rollup@4.58.0)(typescript@5.9.3))(koishi@4.18.11(@cordisjs/plugin-http@0.6.3(cordis@3.18.1))(cordis@3.18.1)))(koishi@4.18.11(@cordisjs/plugin-http@0.6.3(cordis@3.18.1))(cordis@3.18.1))
       '@koishijs/plugin-server':
         specifier: 3.2.9
         version: 3.2.9(cordis@3.18.1)(koishi@4.18.11(@cordisjs/plugin-http@0.6.3(cordis@3.18.1))(cordis@3.18.1))
@@ -1159,6 +1162,12 @@ packages:
     resolution: {integrity: sha512-pOpsHNVn3RVpPwdQjHNBRFsuq02sAS5NRVSuWWSHBPwIQ+QWu5232Au9RVH/DHBvx6XLWOm+WePMo4gRaxsVgg==}
     peerDependencies:
       koishi: ^4.17.9
+
+  '@koishijs/plugin-sandbox@3.4.2':
+    resolution: {integrity: sha512-uD5k42g/l/N4ByzErykIWOuxcWMMjzTn2BDiitDkGm6Q9uPtrDnqnQ2e6eN6+w7R1j4a8D4jKJipkCu9CapeGQ==}
+    peerDependencies:
+      '@koishijs/plugin-console': ^5.30.7
+      koishi: ^4.18.7
 
   '@koishijs/plugin-server@3.2.9':
     resolution: {integrity: sha512-LP7Y36Y73d1DjZ4U7rDwsb4/hSBhPIPMBSS3xt4gcmbe5VZLdFHJsRewbXdIzuiYjBN1v+Ft/h+ejrM7liVNLg==}
@@ -5546,6 +5555,12 @@ snapshots:
       - '@cordisjs/plugin-http'
       - cordis
       - supports-color
+
+  '@koishijs/plugin-sandbox@3.4.2(@koishijs/plugin-console@5.30.11(@koishijs/client@5.30.11(@types/node@25.3.0)(lightningcss@1.32.0)(postcss@8.5.19)(rollup@4.58.0)(typescript@5.9.3))(koishi@4.18.11(@cordisjs/plugin-http@0.6.3(cordis@3.18.1))(cordis@3.18.1)))(koishi@4.18.11(@cordisjs/plugin-http@0.6.3(cordis@3.18.1))(cordis@3.18.1))':
+    dependencies:
+      '@koishijs/console': 5.30.11(koishi@4.18.11(@cordisjs/plugin-http@0.6.3(cordis@3.18.1))(cordis@3.18.1))
+      '@koishijs/plugin-console': 5.30.11(@koishijs/client@5.30.11(@types/node@25.3.0)(lightningcss@1.32.0)(postcss@8.5.19)(rollup@4.58.0)(typescript@5.9.3))(koishi@4.18.11(@cordisjs/plugin-http@0.6.3(cordis@3.18.1))(cordis@3.18.1))
+      koishi: 4.18.11(@cordisjs/plugin-http@0.6.3(cordis@3.18.1))(cordis@3.18.1)
 
   '@koishijs/plugin-server@3.2.9(cordis@3.18.1)(koishi@4.18.11(@cordisjs/plugin-http@0.6.3(cordis@3.18.1))(cordis@3.18.1))':
     dependencies:
