@@ -105,7 +105,7 @@ function createHarness(
     hbu_jw_course_guidance_context: { name: 'hbu_jw_course_guidance_context' },
     unknown_runtime_tool: { name: 'unknown_runtime_tool' },
   };
-  const registerToolMaskResolver = vi.fn(function (this: any, name: string, resolver: unknown) {
+  const registerToolMaskResolver = vi.fn(function (this: any, _name: string, _resolver: unknown) {
     if (!this || this !== chatluna) {
       throw new Error('registerToolMaskResolver lost chatluna binding');
     }

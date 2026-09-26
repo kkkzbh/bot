@@ -23,28 +23,6 @@ import {
 } from '../src/plugins/shared/session/index.js';
 import { createTestModelRuntime } from './model-runtime-fixture.js';
 
-function assertStrictRequiredForAllObjects(schema: unknown): void {
-  const visit = (node: unknown): void => {
-    if (!node || typeof node !== 'object') return;
-    const record = node as Record<string, unknown>;
-    const properties = record.properties;
-    if (properties && typeof properties === 'object' && !Array.isArray(properties)) {
-      const keys = Object.keys(properties as Record<string, unknown>);
-      expect(Array.isArray(record.required)).toBe(true);
-      expect([...(record.required as string[])].sort()).toEqual([...keys].sort());
-    }
-    for (const value of Object.values(record)) {
-      if (Array.isArray(value)) {
-        for (const item of value) visit(item);
-      } else {
-        visit(value);
-      }
-    }
-  };
-
-  visit(schema);
-}
-
 describe('canonical main chat reply contract', () => {
   it('documents generic image final replies without tool-specific coupling', () => {
     const textProtocolContract = buildChatReplyV1OutputContractLines().join('\n');

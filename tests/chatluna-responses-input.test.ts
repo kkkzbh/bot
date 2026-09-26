@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
 import '../src/plugins/shared/chatluna-init.js';
 const adapterRequire = createRequire(require.resolve('koishi-plugin-chatluna-openai-like-adapter/package.json'));
-import { AIMessage, FunctionMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
+import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
 
 type LangchainMessageToResponseInput = (
   messages: unknown[],
@@ -34,39 +34,6 @@ async function loadResponsesRequester(): Promise<ResponsesRequesterModule> {
 }
 
 describe('chatluna responses input regression', () => {
-  const workflowOverride = {
-    qqbot_request_mode: 'responses',
-    qqbot_required_tool_sequence: [
-      'hbu_jw_course_guidance_context',
-      'hbu_jw_course_offerings',
-      'hbu_jw_validate_course_recommendation',
-    ],
-    qqbot_required_tool_terminal: 'hbu_jw_validate_course_recommendation',
-  };
-  const tools = workflowOverride.qqbot_required_tool_sequence.map((name) => ({
-    name,
-    description: name,
-    schema: { type: 'object', properties: {} },
-  }));
-  const workflowHumanMessage = () => new HumanMessage({
-    content: '选课指导',
-    additional_kwargs: { overrideRequestParams: workflowOverride },
-  });
-  const toolStep = (name: string, id: string, result: Record<string, unknown>) => [
-    new AIMessage({
-      content: '',
-      tool_calls: [{ id, name, args: {}, type: 'tool_call' }],
-    }),
-    new ToolMessage({ content: JSON.stringify(result), name, tool_call_id: id }),
-  ];
-  const requestParams = (input: unknown[], availableTools: unknown[] = tools) => ({
-    model: 'gpt-5.4',
-    input,
-    tools: availableTools,
-    maxTokens: 4096,
-    overrideRequestParams: workflowOverride,
-  });
-
   it('serializes assistant history as text and user arrays as input content', async () => {
     const { langchainMessageToResponseInput } = await loadResponsesUtils();
     const input = await langchainMessageToResponseInput(

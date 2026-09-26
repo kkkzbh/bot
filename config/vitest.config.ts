@@ -1,7 +1,9 @@
 import { defineConfig } from 'vitest/config';
+import { availableParallelism } from 'node:os';
 
 export default defineConfig({
   test: {
-    exclude: ['**/node_modules/**', '**/.git/**', '**/dist/**', '**/.runtime/tmp/**'],
+    include: ['tests/**/*.test.{ts,js}'],
+    maxWorkers: Math.min(4, availableParallelism()),
   },
 });

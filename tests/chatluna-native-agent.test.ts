@@ -4,7 +4,6 @@ import { createRequire } from 'node:module';
 import { RunnableLambda } from '@langchain/core/runnables';
 import { describe, expect, it, vi } from 'vitest';
 import { ReplyFinalizerRequestRegistry, ReplyFinalizerTool } from '../src/plugins/reply/finalizer/tool.js';
-import { ChatReplyV1Parser } from '../src/plugins/reply/pipeline/chat-reply-v1.js';
 const require = createRequire(process.cwd() + '/package.json');
 const { AgentRunner } = require('koishi-plugin-chatluna/llm-core/agent');
 

@@ -23,4 +23,4 @@ QQBot 的 `codexBridge` 使用 ChatGPT OAuth 的 Codex Responses 端点。平台
 
 ## 回归覆盖
 
-`tests/codex-oauth-bridge.test.ts` 检查前置指令提取、后置角色转换与位置、工具及推理项保留、思考参数与缓存键、HTTP detail 错误转换、流式首事件与取消。
+`tests/codex-oauth-bridge-responses.test.ts` 检查指令与工具历史的位置、HTTP detail 错误转换、流式首事件与取消；登录、模型目录、版本元数据和私有状态分别由同前缀的对应测试文件验证。

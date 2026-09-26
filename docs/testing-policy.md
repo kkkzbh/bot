@@ -1,28 +1,50 @@
-# Testing Policy
+# 测试政策
 
-CI tests are a quality gate. Keep each test tied to stable product behavior or a runtime contract.
+测试保护稳定的产品行为和运行契约。评审测试时，先说明它保护的具体故障，再检查断言能否识别这个故障。测试数量和覆盖率只用于发现线索。
 
-## Keep tests for core contracts
+## 应当保护的契约
 
-Add or keep tests when they protect one of these contracts:
+- 用户可见的输入、输出和失败原因；协议格式、解析边界、模型路由。
+- 数据持久化、事务回滚、幂等消费、权限、隐私和安全隔离。
+- 队列、调度、发送回执与恢复，以及机器人启动必需的构建产物。
+- 修复缺陷时，尽可能先建立能复现缺陷的失败用例，再验证修复。
 
-- User-visible behavior, protocol shape, data persistence, migration, permissions, privacy, or security boundaries.
-- Runtime artifact contracts required to start the bot.
-- Parser, normalization, scheduler, queue, and provider routing behavior where regressions are hard to detect manually.
+每个用例围绕一个行为组织准备、执行和断言；同一行为的输入组合使用参数化。断言具体返回值、持久状态或边界副作用。内部实现调整且行为保持一致时，测试应尽量保持稳定。参见 [Vitest 测试实践](https://vitest.dev/guide/learn/testing-in-practice.md)。
 
-## Avoid low-value assertions
+## 依赖与测试数据
 
-Do not add tests that only pin incidental implementation details. Examples:
+- 优先使用运行时实际使用的解析器、校验器和便宜、可控的本地依赖。不要在测试夹具里另写一套消息解析、JSON Schema 校验或业务决策算法来充当正确性依据。
+- 数据库主键、事务、查询和持久化属于数据库契约；使用隔离的真实 SQLite。业务分支测试可以替换存储边界，但不能据此宣称真实数据库契约已被验证。
+- 网络、QQ 发送、模型调用和系统服务等外部边界可以模拟；检查发出的内容、目标和失败处理。调用次数仅在幂等、副作用数量等本身属于契约时作为断言。
+- 夹具只提取必要准备过程，明确输入和默认值；用例的预期结果保持直观。删除已经失去调用方的导入、配置、辅助函数和测试数据。
+- Koishi 测试加载实际 CommonJS 导出是运行时入口选择。判断是否过度模拟时检查返回的实现，不能只统计 `vi.mock` 的数量。
 
-- Exact shell command formatting, quoting style, action pin strings, or YAML line layout when the behavior is already covered by a stronger contract test or by syntax validation.
-- Large cross-domain “config dump” assertions in an unrelated test file.
-- Duplicate assertions that fail for the same underlying change as an existing targeted test.
-- Negative assertions for old code paths after the path has been removed, unless the old path is likely to be reintroduced and would create a production risk.
+[Vitest 的测试评审指南](https://vitest.dev/guide/learn/writing-tests-with-ai.html)特别提醒检查过度模拟、只断言值存在、缺少边界情况和未经实际执行的测试。
 
-## Prefer stable contract tests
+## 确定性与隔离
 
-For runtime scripts, prefer boundary checks over incidental string snapshots. Verify the user-visible contract, required artifact shape, or startup preflight behavior. Use script syntax checks and full unit tests as verification commands when they add coverage.
+- 发送节奏、延迟和超时使用虚拟计时器，明确推进时间并等待相关 Promise。用例结束恢复计时器、间谍、环境变量和全局替换。参见 [Vitest 计时器指南](https://vitest.dev/guide/mocking/timers)。
+- 每个存储用例拥有独立数据库或命名空间；临时目录和服务资源通过 fixture 或 `finally` 释放。优先使用工作区 `.runtime/tmp/`。
+- 子进程检查启动错误和退出状态。退出非零是故障场景时，明确断言预期状态和恢复结果。
+- 单元与本地集成测试不依赖生产凭据、真实 QQ 群或在线模型。线上探测按项目探针流程单独执行，使用其规定的隔离身份和清理机制。
+- 超时或偶发失败先排查真实等待、资源泄漏、并发竞争和错误边界；不得用重试或放宽超时掩盖原因。
 
-## Placement
+## 去重与源码断言
 
-Put tests in the narrowest relevant file. Do not place runtime-script assertions in voice, reply, or UI tests unless the script is the direct owner of that feature.
+- 删除已被更强的行为测试覆盖的重复断言，以及已移除协议的字符串缺席检查。
+- 普通业务和脚本行为通过执行验证；字符串存在不能证明某个分支执行过。静态导入边界、生成文件的必要协议字段等可直接检查结构。
+- 安全契约已有源码检查、尚无等效执行测试时，先保留其保护范围；迁移到行为测试后再删，避免清理造成覆盖缺口。
+- 文件按模块职责和行为归属组织。过大的夹具优先缩小职责；仅拆分文件或包装断言不会提升保护能力。
+
+## 前端与验证入口
+
+业务分组与共享夹具入口见 [测试目录说明](../tests/README.md)。
+
+前端测试通过用户可见的控件、输入和结果验证行为；工具函数测试仅覆盖对应函数。界面变更继续按项目要求进行真实浏览器交互验证。依据 [Testing Library 原则](https://testing-library.com/docs/guiding-principles)和 [Vitest 组件测试指南](https://vitest.dev/guide/browser/component-testing)。
+
+- `pnpm test`：运行 `tests/**/*.test.{ts,js}`，并发上限为 4 个 worker，低核机器按可用并行度降低。
+- `pnpm exec vitest run --config config/vitest.config.ts tests/<文件>.test.ts`：修改期间运行相关用例。
+- `pnpm typecheck`：检查运行时代码和 TypeScript 测试，包含未使用声明检查。
+- 修改运行时后端、共享运行时类型或托管环境变量后运行 `pnpm build`；仅改管理前端时运行 `pnpm admin:typecheck`、`pnpm admin:build` 并完成浏览器验证。
+
+合并前运行适用的完整检查，并如实记录未验证的边界。某次审查的数量、耗时和结果保存在 `docs/validation/`，原始日志保存在 `.runtime/tmp/`。

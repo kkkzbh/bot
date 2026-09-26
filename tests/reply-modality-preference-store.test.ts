@@ -1,4 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it as baseIt, vi } from 'vitest';
+import { createRequire } from 'node:module';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Context } from 'koishi';
 
 import {
   MODALITY_PREFERENCE_TABLE,
@@ -6,7 +10,6 @@ import {
   parsePersistentModalityPreference,
   registerModalityPreferenceTable,
   type ModalityPreferenceDatabase,
-  type ModalityPreferenceRecord,
   type ModalityPreferenceScope,
 } from '../src/plugins/reply/modality/preference-store.js';
 
@@ -20,54 +23,31 @@ function scope(overrides: Partial<ModalityPreferenceScope> = {}): ModalityPrefer
   };
 }
 
-function createDatabase(): ModalityPreferenceDatabase & {
-  records: Map<string, ModalityPreferenceRecord>;
-  upsert: ReturnType<typeof vi.fn>;
-} {
-  const records = new Map<string, ModalityPreferenceRecord>();
-  const keyOf = (value: ModalityPreferenceScope) => [
-    value.platform,
-    value.botSelfId,
-    value.userId,
-    value.conversationId,
-  ].join('\u0000');
-  const upsert = vi.fn(async (
-    table: typeof MODALITY_PREFERENCE_TABLE,
-    rows: ModalityPreferenceRecord[],
-  ) => {
-    expect(table).toBe(MODALITY_PREFERENCE_TABLE);
-    for (const row of rows) records.set(keyOf(row), { ...row });
-  });
+const require = createRequire(import.meta.url);
+const { Context: KoishiContext } = require('koishi') as typeof import('koishi');
+const sqlite = require('@koishijs/plugin-database-sqlite').default;
 
-  return {
-    records,
-    get: async (table, query) => {
-      expect(table).toBe(MODALITY_PREFERENCE_TABLE);
-      const record = records.get(keyOf(query));
-      return record ? [{ ...record }] : [];
-    },
-    upsert,
-  };
-}
+afterEach(() => vi.restoreAllMocks());
+
+const it = baseIt.extend<{ database: Context['database'] }>({
+  database: async ({}, use) => {
+    await mkdir('.runtime/tmp', { recursive: true });
+    const directory = await mkdtemp(join(process.cwd(), '.runtime/tmp/modality-preferences-'));
+    const ctx = new KoishiContext();
+    try {
+      ctx.plugin(sqlite, { path: join(directory, 'preferences.db') });
+      registerModalityPreferenceTable(ctx.model);
+      await ctx.start();
+      await ctx.model.prepared();
+      await use(ctx.database);
+    } finally {
+      await ctx.stop();
+      await rm(directory, { recursive: true, force: true });
+    }
+  },
+});
 
 describe('modality preference store', () => {
-  it('registers one row per bot, user, and conversation', () => {
-    const extend = vi.fn();
-
-    registerModalityPreferenceTable({ extend });
-
-    expect(extend).toHaveBeenCalledWith(
-      MODALITY_PREFERENCE_TABLE,
-      expect.objectContaining({
-        voiceAutomatic: 'boolean',
-        stickerAutomatic: 'boolean',
-      }),
-      expect.objectContaining({
-        primary: ['platform', 'botSelfId', 'userId', 'conversationId'],
-      }),
-    );
-  });
-
   it('parses only complete future directive clauses', () => {
     const accepted: Array<[string, ReturnType<typeof parsePersistentModalityPreference>]> = [
       ['以后别发语音', { voiceAutomatic: false }],
@@ -111,39 +91,35 @@ describe('modality preference store', () => {
     }
   });
 
-  it('persists a preference only for the addressed user and conversation', async () => {
-    const database = createDatabase();
-    const store = new ModalityPreferenceStore(database, () => 1_234);
+  for (const other of [
+    { platform: 'other' }, { botSelfId: 'bot-2' },
+    { userId: 'user-2' }, { conversationId: 'conversation-2' },
+  ]) {
+    it(`keeps persisted preferences isolated by ${Object.keys(other)[0]}`, async ({ database }) => {
+      const store = new ModalityPreferenceStore(database as ModalityPreferenceDatabase, () => 1_234);
 
-    await expect(store.resolveForTurn(scope(), '以后别发语音')).resolves.toEqual({
-      voiceAutomatic: false,
-      stickerAutomatic: true,
-    });
-    await expect(store.load(scope())).resolves.toEqual({
-      voiceAutomatic: false,
-      stickerAutomatic: true,
-    });
-    await expect(store.load(scope({ userId: 'user-2' }))).resolves.toEqual({
-      voiceAutomatic: true,
-      stickerAutomatic: true,
-    });
-    await expect(store.load(scope({ conversationId: 'conversation-2' }))).resolves.toEqual({
-      voiceAutomatic: true,
-      stickerAutomatic: true,
-    });
-    expect([...database.records.values()]).toEqual([
-      expect.objectContaining({
-        ...scope(),
+      await expect(store.resolveForTurn(scope(), '以后别发语音')).resolves.toEqual({
         voiceAutomatic: false,
         stickerAutomatic: true,
-        updatedAt: 1_234,
-      }),
-    ]);
-  });
+      });
+      await store.resolveForTurn(scope(other), '以后别发表情包');
+      const reopened = new ModalityPreferenceStore(database as ModalityPreferenceDatabase);
+      await expect(reopened.load(scope())).resolves.toEqual({ voiceAutomatic: false, stickerAutomatic: true });
+      await expect(reopened.load(scope(other))).resolves.toEqual({ voiceAutomatic: true, stickerAutomatic: false });
+      expect(await database.get(MODALITY_PREFERENCE_TABLE, scope())).toEqual([
+        expect.objectContaining({
+          ...scope(),
+          voiceAutomatic: false,
+          stickerAutomatic: true,
+          updatedAt: 1_234,
+        }),
+      ]);
+    });
+  }
 
-  it('updates coordinated preferences and skips writes without a state change', async () => {
-    const database = createDatabase();
-    const store = new ModalityPreferenceStore(database, () => 2_000);
+  it('updates coordinated preferences and skips writes without a state change', async ({ database }) => {
+    const upsert = vi.spyOn(database, 'upsert');
+    const store = new ModalityPreferenceStore(database as ModalityPreferenceDatabase, () => 2_000);
 
     await expect(store.resolveForTurn(
       scope(),
@@ -152,10 +128,10 @@ describe('modality preference store', () => {
       voiceAutomatic: false,
       stickerAutomatic: false,
     });
-    expect(database.upsert).toHaveBeenCalledTimes(1);
+    expect(upsert).toHaveBeenCalledTimes(1);
 
     await store.resolveForTurn(scope(), '以后不要发语音和表情包');
-    expect(database.upsert).toHaveBeenCalledTimes(1);
+    expect(upsert).toHaveBeenCalledTimes(1);
 
     await expect(store.resolveForTurn(
       scope(),
@@ -164,12 +140,14 @@ describe('modality preference store', () => {
       voiceAutomatic: true,
       stickerAutomatic: true,
     });
-    expect(database.upsert).toHaveBeenCalledTimes(2);
+    expect(upsert).toHaveBeenCalledTimes(2);
+    expect(await database.get(MODALITY_PREFERENCE_TABLE, {})).toEqual([
+      expect.objectContaining({ ...scope(), voiceAutomatic: true, stickerAutomatic: true }),
+    ]);
   });
 
-  it('does not persist current-turn, quoted, or denied directives', async () => {
-    const database = createDatabase();
-    const store = new ModalityPreferenceStore(database);
+  it('does not persist current-turn, quoted, or denied directives', async ({ database }) => {
+    const store = new ModalityPreferenceStore(database as ModalityPreferenceDatabase);
 
     for (const input of [
       '这次别发表情包',
@@ -181,6 +159,6 @@ describe('modality preference store', () => {
         stickerAutomatic: true,
       });
     }
-    expect(database.upsert).not.toHaveBeenCalled();
+    expect(await database.get(MODALITY_PREFERENCE_TABLE, {})).toEqual([]);
   });
 });

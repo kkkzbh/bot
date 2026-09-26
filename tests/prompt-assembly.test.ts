@@ -66,8 +66,6 @@ describe('prompt assembly', () => {
     expect(compiledContent).not.toContain('\nauthority:');
     expect(compiledContent).not.toContain('\nttl:');
     expect(compiledContent).not.toContain('\npayload_kind:');
-    expect(compiledContent).not.toContain('chatluna_time_context');
-    expect(compiledContent).not.toContain('qqbot_reply_protocol');
     expect(envelope?.messages[0]?.additional_kwargs?.qqbot_context).toEqual(
       expect.objectContaining({
         source: 'qqbot_reply_transport_capability',
@@ -447,9 +445,8 @@ describe('prompt assembly', () => {
     );
 
     const compiledContent = envelope?.fragments.map((fragment) => fragment.content).join('\n\n') ?? '';
-    expect(envelope?.fragments.map((fragment) => fragment.source)).not.toContain('qqbot_agent_reply_contract');
-    expect(envelope?.fragments.map((fragment) => fragment.source)).not.toContain('qqbot_reply_capability_snapshot');
     expect(envelope?.fragments.map((fragment) => fragment.source)).toContain('qqbot_structured_reply_contract');
+    expect(envelope?.messages.map((message) => message.role)).toEqual(['system', 'system', 'system', 'human']);
     expect(compiledContent).toContain('speaker_id=<id>');
     expect(compiledContent).toContain('直接在 `message.content` 里写 `@群名片 `');
     for (const line of buildReplySemanticContractLines()) {
@@ -457,12 +454,8 @@ describe('prompt assembly', () => {
     }
     expect(compiledContent).toContain('StructuredReplyEnvelope JSON Schema');
     expect(compiledContent).toContain('`result.messages` 保留文字、结构块和图片的发送顺序');
-    expect(compiledContent).not.toContain('outbound_messages');
-    expect(compiledContent).not.toContain('qqbot_reply_chat_style');
     expect(compiledContent).not.toContain('"displayName": "小祥"');
     expect(compiledContent).not.toContain('"userId": "u1"');
-    expect(compiledContent).not.toContain('submit_reply_plan');
-    expect(compiledContent).not.toContain('submit_working_state');
   });
 
   it('injects terminal reply tool rules when the internal text protocol is selected', () => {

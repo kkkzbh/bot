@@ -43,7 +43,7 @@ export function createTestModelRuntime(
   const mainStructuredOutput = options.mainStructuredOutput
     ?? mainProtocol !== null;
   const executor = options.executor ?? {
-    async execute(request) {
+    async execute() {
       return { text: '{}' };
     },
   };

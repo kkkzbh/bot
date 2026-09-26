@@ -1,85 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import Ajv from 'ajv';
 
-vi.mock('koishi', () => ({
-  h: {
-    parse: () => [],
-  },
-}));
+// Match the CommonJS entry used by the bot, retaining the real parser.
+vi.mock('koishi', async () => (await import('node:module')).createRequire(import.meta.url)('koishi'));
 
 import { buildNativeStructuredReplyEnvelopeSchema } from '../src/plugins/reply/pipeline/types.js';
 import { buildStructuredReplyJsonSchema } from '../src/plugins/shared/llm/structured-reply-schema.js';
-
-type JsonSchema = Record<string, unknown>;
-
-const SUPPORTED_JSON_SCHEMA_KEYS = new Set([
-  'additionalProperties',
-  'anyOf',
-  'description',
-  'enum',
-  'items',
-  'maxItems',
-  'maxLength',
-  'minItems',
-  'minLength',
-  'properties',
-  'required',
-  'title',
-  'type',
-]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function jsonSchemaAccepts(schema: JsonSchema, value: unknown): boolean {
-  for (const key of Object.keys(schema)) {
-    if (!SUPPORTED_JSON_SCHEMA_KEYS.has(key)) {
-      throw new Error(`unsupported JSON Schema keyword in contract test: ${key}`);
-    }
-  }
-
-  if (Array.isArray(schema.anyOf)) {
-    const variants = schema.anyOf as JsonSchema[];
-    if (!variants.some((variant) => jsonSchemaAccepts(variant, value))) return false;
-  }
-
-  if (Array.isArray(schema.enum) && !schema.enum.some((item) => Object.is(item, value))) {
-    return false;
-  }
-
-  if (schema.type === 'null') return value === null;
-  if (schema.type === 'string') {
-    if (typeof value !== 'string') return false;
-    if (typeof schema.minLength === 'number' && value.length < schema.minLength) return false;
-    if (typeof schema.maxLength === 'number' && value.length > schema.maxLength) return false;
-    return true;
-  }
-  if (schema.type === 'array') {
-    if (!Array.isArray(value)) return false;
-    if (typeof schema.minItems === 'number' && value.length < schema.minItems) return false;
-    if (typeof schema.maxItems === 'number' && value.length > schema.maxItems) return false;
-    if (isRecord(schema.items)) {
-      return value.every((item) => jsonSchemaAccepts(schema.items as JsonSchema, item));
-    }
-    return true;
-  }
-  if (schema.type === 'object') {
-    if (!isRecord(value)) return false;
-    const properties = isRecord(schema.properties) ? schema.properties : {};
-    const required = Array.isArray(schema.required) ? schema.required as string[] : [];
-    if (required.some((key) => !Object.hasOwn(value, key))) return false;
-    if (schema.additionalProperties === false) {
-      if (Object.keys(value).some((key) => !Object.hasOwn(properties, key))) return false;
-    }
-    for (const [key, propertySchema] of Object.entries(properties)) {
-      if (Object.hasOwn(value, key)) {
-        if (!isRecord(propertySchema) || !jsonSchemaAccepts(propertySchema, value[key])) return false;
-      }
-    }
-  }
-
-  return true;
-}
 
 interface Capabilities {
   canVoice: boolean;
@@ -398,11 +324,11 @@ const CAPABILITY_CASES = [
 ] as const;
 
 describe.each(CAPABILITY_CASES)('structured reply schema contract: $name', ({ capabilities }) => {
-  const providerSchema = buildStructuredReplyJsonSchema(capabilities);
+  const validateProvider = new Ajv({ allErrors: true }).compile(buildStructuredReplyJsonSchema(capabilities));
   const runtimeSchema = buildNativeStructuredReplyEnvelopeSchema(capabilities);
 
   it.each(buildContractCorpus(capabilities))('$name', ({ value, accepted }) => {
-    expect(jsonSchemaAccepts(providerSchema, value), 'provider JSON Schema').toBe(accepted);
+    expect(validateProvider(value), JSON.stringify(validateProvider.errors)).toBe(accepted);
     expect(runtimeSchema.safeParse(value).success, 'runtime Zod').toBe(accepted);
   });
 });

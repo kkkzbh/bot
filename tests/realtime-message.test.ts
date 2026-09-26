@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apply, inject } from '../src/plugins/realtime-message/index.js';
+import { apply } from '../src/plugins/realtime-message/index.js';
 import { realtimeMessageCache, buildGroupScopeKey } from '../src/plugins/realtime-message/cache.js';
 import { REALTIME_MESSAGE_HISTORY_TOOL } from '../src/plugins/realtime-message/tool.js';
 

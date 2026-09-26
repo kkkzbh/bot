@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { createAttachmentImportTool, createGroupFilesTool, workspaceAttachmentPath } from '../src/plugins/attachment/workspace-tools.js';
 
 it('imports an attachment using the current conversation and workspace identity', async () => {

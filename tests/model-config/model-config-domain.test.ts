@@ -275,7 +275,6 @@ describe('CanonicalModelBindingResolver', () => {
 
   it('checks invocation-derived capabilities at request resolution time', () => {
     const snapshot = createRuntimeSnapshot();
-    const resolver = new CanonicalModelBindingResolver(snapshot);
     const noToolsSnapshot = structuredClone(snapshot);
     const chat = noToolsSnapshot.models.find((model) => model.id === 'primary-chat');
     if (!chat) throw new Error('fixture is missing primary-chat');

@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import { createChatLunaHistoryWriter } from '../src/plugins/shared/chatluna-history.js';
 
