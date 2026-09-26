@@ -221,10 +221,13 @@ restore_offline_transaction() {
   [[ "${restore_failed}" == "0" ]]
 }
 
-rollback_after_failure() {
+finish_installation() {
   local status="$?"
   trap - EXIT
   if [[ "${status}" -eq 0 ]]; then
+    if [[ "${DEPLOYMENT_TRANSACTION_PHASE}" == "complete" ]]; then
+      deployment_transaction_prune_backups "${BASE_DIR}" --apply --lock-fd 9
+    fi
     exit 0
   fi
   set +e
@@ -265,9 +268,13 @@ rollback_after_failure() {
   elif [[ "${ACTIVATION_STARTED}" == "1" ]]; then
     echo "[installer] previous deployment restored and verified" >&2
   fi
+  if [[ "${rollback_failed}" == "0" && "${TRANSACTION_BACKUP_CREATED}" == "1" ]]; then
+    deployment_transaction_prune_backups "${BASE_DIR}" --apply --lock-fd 9 \
+      || echo "[installer] backup retention requires attention after recovery" >&2
+  fi
   exit "${status}"
 }
-trap rollback_after_failure EXIT
+trap finish_installation EXIT
 
 case "${VERIFY_SCOPE}" in
   koishi|full) ;;

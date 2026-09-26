@@ -626,6 +626,103 @@ deployment_transaction_complete_after_boot_verification() {
   deployment_transaction_complete
 }
 
+# The installer calls this after releasing transaction ownership. Its inherited
+# lock keeps retention in the same serialized operation as deployment/recovery.
+deployment_transaction_prune_backups() {
+  python3 - "$@" <<'PY'
+import argparse
+import datetime
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+
+parser = argparse.ArgumentParser(description="Keep the two latest deployment histories")
+parser.add_argument("base", type=Path)
+parser.add_argument("--apply", action="store_true")
+parser.add_argument("--lock-fd", type=int)
+args = parser.parse_args()
+
+def real_directory(path):
+    if path.is_symlink() or not path.is_dir() or path != path.resolve():
+        raise ValueError(f"expected a real directory: {path}")
+
+try:
+    base = args.base.absolute()
+    real_directory(base)
+    shared = base / "shared"
+    real_directory(shared)
+    lock_path = shared / "deployment-installer.lock"
+    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    if args.lock_fd is not None:
+        expected, inherited = os.fstat(lock_fd), os.fstat(args.lock_fd)
+        if (expected.st_dev, expected.st_ino) != (inherited.st_dev, inherited.st_ino):
+            raise ValueError("inherited lock does not match the deployment lock")
+        os.close(lock_fd)
+        lock_fd = args.lock_fd
+    fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    state = shared / "deployment-transaction.state"
+    if os.path.lexists(state):
+        raise ValueError("deployment recovery is pending; backups must remain intact")
+
+    root = base / "backup"
+    if not os.path.lexists(root):
+        print(json.dumps({"keep": [], "remove": [], "applied": args.apply}))
+        sys.exit(0)
+    real_directory(root)
+    for name in ("app", "data", "shared"):
+        if (base / name).resolve().is_relative_to(root):
+            raise ValueError(f"live {name} resolves into the backup directory")
+
+    candidates = []
+    histories = []
+    for entry in root.iterdir():
+        match = re.fullmatch(r"deploy-(\d{8}T\d{6}Z)-(\d+)", entry.name)
+        if match is None:
+            raise ValueError(f"unmanaged entry in deployment backup directory: {entry.name}")
+        created = datetime.datetime.strptime(match[1], "%Y%m%dT%H%M%SZ")
+        real_directory(entry)
+        candidates.append(entry)
+        previous = entry / "previous-app"
+        if os.path.lexists(previous):
+            real_directory(previous)
+            if os.path.lexists(previous / "qqbot"):
+                real_directory(previous / "qqbot")
+            if (previous / "qqbot/package.json").is_file():
+                histories.append((created, int(match[2]), entry))
+
+    histories.sort(reverse=True)
+    keep = [item[2] for item in histories[:2]]
+    remove = sorted(set(candidates) - set(keep))
+
+    # rmtree does not follow symlinks, but a nested mount is a separate boundary.
+    for line in Path("/proc/self/mountinfo").read_text().splitlines():
+        mount = Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), line.split()[4]))
+        if any(mount.is_relative_to(entry) for entry in remove):
+            raise ValueError(f"backup contains a mounted filesystem: {mount}")
+    if not shutil.rmtree.avoids_symlink_attacks:
+        raise ValueError("backup removal requires fd-based directory traversal")
+
+    print(json.dumps({"keep": [p.name for p in keep], "remove": [p.name for p in remove], "applied": args.apply}), flush=True)
+    if args.apply:
+        for entry in remove:
+            shutil.rmtree(entry)
+            print(f"[installer] removed deployment backup: {entry.name}", flush=True)
+        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(root_fd)
+        finally:
+            os.close(root_fd)
+except (OSError, ValueError) as error:
+    print(f"[installer] backup retention failed: {error}", file=sys.stderr)
+    sys.exit(1)
+PY
+}
+
 deployment_transaction_execute_activated_failure() {
   local stop_stack_callback="$1"
   local restore_offline_callback="$2"

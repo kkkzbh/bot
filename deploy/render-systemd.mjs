@@ -88,7 +88,7 @@ Notify=healthy
 Pull=newer
 
 [Service]
-WorkingDirectory=${app}
+WorkingDirectory=${data}/pmhq
 Environment=CONTAINERS_CONF=${app}/config/podman/containers.conf
 ExecStartPre=/usr/bin/env bash -lc 'mkdir -p "${data}/pmhq/QQ"'
 ExecStartPre=${app}/scripts/wait-pmhq-login-network.sh

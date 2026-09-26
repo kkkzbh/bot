@@ -493,6 +493,7 @@ describe('server runtime artifact rendering', () => {
     expect(properties(koishi, 'Environment')).toContain('KOISHI_PORT=5141');
 
     expect(quadlet).toContain('ContainerName=pmhq');
+    expect(properties(quadlet, 'WorkingDirectory')).toEqual([`${dataDir}/pmhq`]);
     expect(quadlet).toContain(`EnvironmentFile=${sharedDir}/.env.pmhq`);
     expect(quadlet).toContain(`Volume=${dataDir}/pmhq/QQ:/root/.config/QQ:Z`);
     expect(quadlet).toContain('Notify=healthy');

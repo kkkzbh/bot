@@ -13,7 +13,7 @@
 | 回复与语音 | `qq-voice-`：启动配置、能力探测、独立发送、队列、输入、恢复、提示词、文字、语音、表情和失败处理 |
 | 回复流水线 | `reply-pipeline-`：输入、结构化协议、提及、动作、文本协议 |
 | 网页工具 | `web-run-`：Schema、能力生命周期、提供方、编排、PDF 与引用 |
-| 部署 | `deploy-runtime.test.ts` 验证事务恢复和生成产物；`deploy-ownership.test.ts` 执行权限模块 |
+| 部署 | `deploy-runtime.test.ts` 验证事务恢复和生成产物；`deploy-ownership.test.ts` 执行权限模块；`deploy-backup-retention.test.ts` 验证两份历史保留、锁与清理边界 |
 | 群聊总结 | `group-summary.test.ts` 验证真实 SQLite 消息池、分批总结、送达后消费和并发边界 |
 
 `*-fixture.ts` 保存各业务共享的最小准备过程，用例继续直接导入待测模块。包含框架模拟注册的 fixture 必须通过文件首行的副作用导入先于运行时模块加载，随后再导入所需辅助函数；整理导入时保留这个顺序。

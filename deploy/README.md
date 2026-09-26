@@ -9,13 +9,31 @@ Production is deployed as one clean instance on `km6`. The server runs the full 
   app/        active application instance, replaced on each deploy
   data/       runtime data, preserved across deploys
   shared/     env files and secrets, preserved across deploys
+  backup/     the two latest deployment histories; active recovery material during a transaction
   incoming/   upload area, cleared after deploy
   .staging/   install transaction area, cleared after deploy
 ```
 
 `app` contains the bundled `qqbot` tree; official ChatLuna npm packages are installed from the lockfile. `data` contains databases, QQ login state, LLBot runtime state, ChatLuna storage, runtime context and role preset catalogs, stickers, and caches. `shared` contains `.env.server` and the generated `.env.runtime`.
 
-The deploy scripts may replace only `/opt/qqbot/app` and may clear only `/opt/qqbot/incoming` and `/opt/qqbot/.staging`. They must preserve `/opt/qqbot/data` and `/opt/qqbot/shared`.
+The deploy scripts replace `/opt/qqbot/app`, clear `/opt/qqbot/incoming` and `/opt/qqbot/.staging`, and rotate `/opt/qqbot/backup`. They preserve `/opt/qqbot/data` and `/opt/qqbot/shared`.
+
+Deployment history is fixed at **two previous application versions**, in addition
+to the running application. After a deployment passes its gates, or an offline
+failure has been successfully restored, the installer keeps the two newest
+`deploy-<UTC timestamp>-<pid>` directories containing a previous application and
+removes older histories and completed recovery scratch directories. Ordering
+uses the transaction timestamp, not filesystem modification times.
+
+Retention runs under the deployment lock after the durable transaction record
+has been removed. An interrupted transaction, failed runtime gate, or explicit
+`keep-stopped` installation preserves its recovery material until resolved.
+Cleanup failure is reported without rolling back a completed deployment.
+`backup/` belongs exclusively to deployment transactions; do not place ad-hoc
+copies there. Symlinked backup roots and mounted filesystems inside deletion
+targets are rejected before any removal.
+PMHQ's supervisor uses `data/pmhq` as its working directory so it does not retain
+a reference to an application directory after deployment moves it into history.
 
 ## First-time server setup
 
