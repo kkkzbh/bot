@@ -82,7 +82,7 @@ LLBOT_RUNTIME_DIR=./.runtime/llbot
 LLONEBOT_DATA_DIR=./.runtime/llonebot
 ```
 
-新安装默认关闭语音输入和输出，通过 Console 的回复插件配置启用。服务器保持语音输入关闭；启用语音输出前，`QQ_VOICE_TTS_BASE_URL` 必须指向 Tailnet 可访问的 TTS 服务，不能指向服务器本机的 `127.0.0.1`。
+新安装默认关闭语音输入和输出，通过 Console 的回复插件配置启用。生产语音输出由 km6 上的 GPT-SoVITS v2ProPlus CPU 服务提供，`QQ_VOICE_TTS_BASE_URL=http://127.0.0.1:5162`，密钥与服务器 TTS 配置一致。服务器保持语音输入关闭；模型部署、开机启动和健康检查见 [部署说明](deploy/README.md#cpu-voice-synthesis)。
 
 ## 管理控制台
 

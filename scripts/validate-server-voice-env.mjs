@@ -14,16 +14,6 @@ function parseEnv(content) {
   return env;
 }
 
-function isLoopbackUrl(url) {
-  try {
-    const parsed = new URL(url);
-    const hostname = parsed.hostname.trim().toLowerCase();
-    return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
-  } catch {
-    return /:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::|\/|$)/i.test(url);
-  }
-}
-
 function fail(message) {
   console.error(`[voice-env] ${message}`);
   process.exit(1);
@@ -53,6 +43,11 @@ if (!ttsApiKey) {
   fail('QQ_VOICE_TTS_BASE_URL is set but QQ_VOICE_TTS_API_KEY is empty.');
 }
 
-if (isLoopbackUrl(ttsBaseUrl)) {
-  fail('server QQ_VOICE_TTS_BASE_URL must point to laptop Tailnet TTS, not 127.0.0.1/localhost.');
+try {
+  const url = new URL(ttsBaseUrl);
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    fail('QQ_VOICE_TTS_BASE_URL must be an HTTP(S) endpoint without URL credentials.');
+  }
+} catch {
+  fail('QQ_VOICE_TTS_BASE_URL must be a valid HTTP(S) endpoint.');
 }

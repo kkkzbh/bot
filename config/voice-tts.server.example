@@ -1,0 +1,37 @@
+# Install as /opt/qqbot/shared/.env.voice-tts, readable only by qqbot/root.
+# Use the same private key as QQ_VOICE_TTS_API_KEY in .env.server.
+VOICE_TTS_API_KEY=replace-with-private-key
+VOICE_TTS_PYTHON_BIN=/opt/qqbot/data/voice/tts-runtime/venv/bin/python
+VOICE_TTS_HOST=127.0.0.1
+VOICE_TTS_PORT=5162
+VOICE_TTS_INTERNAL_HOST=127.0.0.1
+VOICE_TTS_INTERNAL_PORT=9880
+VOICE_TTS_DEVICE=cpu
+VOICE_TTS_CPU_THREADS=6
+VOICE_TTS_IS_HALF=false
+VOICE_TTS_VERSION=v2ProPlus
+VOICE_TTS_LAUNCH_TIMEOUT_SECONDS=300
+VOICE_TTS_REQUEST_TIMEOUT_SECONDS=240
+VOICE_TTS_MAX_TEXT_CHARS=200
+VOICE_TTS_UPSTREAM_ROOT=/opt/qqbot/data/voice/tts-runtime/upstream
+VOICE_TTS_CONFIG_PATH=/opt/qqbot/data/voice/tts-runtime/tts_infer.yaml
+VOICE_TTS_PRETRAINED_ROOT=/opt/qqbot/data/voice/tts-local/pretrained_models
+VOICE_TTS_MODEL_ROOT=/opt/qqbot/data/voice/tts-local/models
+VOICE_TTS_REFERENCE_ROOT=/opt/qqbot/data/voice/tts-local/references
+VOICE_TTS_REF_WHITE=/opt/qqbot/data/voice/tts-local/references/white_sakiko.wav
+VOICE_TTS_REF_BLACK=/opt/qqbot/data/voice/tts-local/references/black_sakiko.wav
+VOICE_TTS_PROMPT_LANG=all_ja
+VOICE_TTS_TEXT_LANG=all_ja
+VOICE_TTS_MEDIA_TYPE=wav
+VOICE_TTS_SPLIT_METHOD=cut5
+VOICE_TTS_BATCH_SIZE=1
+VOICE_TTS_PARALLEL_INFER=false
+OMP_NUM_THREADS=6
+MKL_NUM_THREADS=6
+OPENBLAS_NUM_THREADS=6
+NUMBA_NUM_THREADS=6
+TOKENIZERS_PARALLELISM=false
+NLTK_DATA=/opt/qqbot/data/voice/tts-runtime/nltk_data
+TMPDIR=/opt/qqbot/data/voice/tts-runtime/tmp
+HF_HUB_OFFLINE=1
+TRANSFORMERS_OFFLINE=1

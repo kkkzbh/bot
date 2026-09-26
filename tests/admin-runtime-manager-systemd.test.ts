@@ -89,10 +89,27 @@ describe('admin systemd helpers', () => {
     expect(resolveManagedServiceUnits('/tmp/qqbot/.env.local')).toContain('qqbot-voice-tts.service');
     expect(resolveManagedServiceUnits('/tmp/qqbot/.env.server')).toContain('cloudflared-qqbot-hbu-jw.service');
     expect(resolveManagedServiceUnits('/tmp/qqbot/.env.server')).not.toContain('qqbot-voice-tts.service');
+    expect(resolveManagedServiceUnits('/tmp/qqbot/.env.server', true)).toContain('qqbot-voice-tts.service');
   });
 });
 
 describe('admin manager / systemd', () => {
+  it('manages the provisioned server TTS gateway through system services', async () => {
+    const dir = createTempDir();
+    const envFilePath = join(dir, '.env.server');
+    const ttsEnvFilePath = join(dir, '.env.voice-tts');
+    writeFileSync(envFilePath, '', 'utf8');
+    writeFileSync(ttsEnvFilePath, 'VOICE_TTS_DEVICE=cpu\n', 'utf8');
+    const execFile = vi.fn().mockResolvedValue({ stdout: 'LoadState=loaded\nActiveState=active\nSubState=running\n', stderr: '' });
+    const manager = new AdminRuntimeManager({ rootDir: dir, envFilePath, ttsEnvFilePath, execFile });
+
+    await manager.runServiceAction('qqbot-voice-tts.service', 'start');
+
+    expect(execFile).toHaveBeenCalledWith('sudo', ['-n', '/usr/bin/systemctl', 'start', 'qqbot-voice-tts.service'], expect.any(Object));
+    expect(manager.managedServiceUnits).toContain('qqbot-voice-tts.service');
+    expect(manager.managedServiceUnits).not.toContain('qqbot-voice-tts-tailnet.service');
+  });
+
   it('filters local-only TTS units from server-mode service status queries', async () => {
     const dir = createTempDir();
     const envFilePath = join(dir, '.env.server');

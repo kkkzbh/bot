@@ -139,10 +139,13 @@ prepare_runtime_ownership() {
   chgrp -R qqbot "${SHARED_DIR}"
   find "${SHARED_DIR}" -type f -exec chmod g+r {} +
   install -d -o qqbot -g qqbot -m 700 "${SHARED_DIR}/backup"
-  if [[ -f "${ENV_RUNTIME}" ]]; then
-    chown qqbot:qqbot "${ENV_RUNTIME}"
-    chmod 600 "${ENV_RUNTIME}"
-  fi
+  local runtime_env
+  for runtime_env in "${ENV_RUNTIME}" "${SHARED_DIR}/.env.voice-tts"; do
+    if [[ -f "${runtime_env}" ]]; then
+      chown qqbot:qqbot "${runtime_env}"
+      chmod 600 "${runtime_env}"
+    fi
+  done
   chown root:qqbot "${SHARED_DIR}"
   chmod 1770 "${SHARED_DIR}"
   prepare_model_auth_runtime_ownership "${SHARED_DIR}"

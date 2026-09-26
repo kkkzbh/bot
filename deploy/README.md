@@ -136,8 +136,8 @@ settings. Environment values are reserved for secrets, service endpoints,
 listener parameters, storage locations and host-process launch configuration.
 The reply plugin owns voice enablement and language. The feature-policy plugin
 owns `realtimeMessageEnabled` and `replyInterruptEnabled`. Voice is disabled on
-fresh installs; keep input disabled on the server and configure the Tailnet TTS
-endpoint before enabling output. The offline voice environment validator checks
+fresh installs; keep input disabled on the server and provision the local CPU TTS
+service before enabling output. The offline voice environment validator checks
 endpoint credentials; the reply plugin validates enablement at startup.
 
 During an upgrade, the installer converts recognized plugin environment
@@ -186,9 +186,9 @@ Application operations have explicit scope:
 
 | Operation | Components |
 | --- | --- |
-| Start | PMHQ, LLBot, Koishi, both public Tunnels |
-| Stop | PMHQ, LLBot, Koishi, both public Tunnels |
-| Restart | LLBot, Koishi and both Tunnels; preserve the QQ login process in PMHQ |
+| Start | PMHQ, LLBot, Koishi, configured CPU TTS, both public Tunnels |
+| Stop | PMHQ, LLBot, Koishi, configured CPU TTS, both public Tunnels |
+| Restart | LLBot, Koishi, configured CPU TTS and both Tunnels; preserve the QQ login process in PMHQ |
 
 The application controller aggregates all component states; an active target with
 a stopped or failed component is degraded. Concurrent lifecycle operations and
@@ -202,6 +202,7 @@ qqbot-pmhq.service          QQ client, owned by Quadlet
 qqbot.target
   qqbot-llbot.service       OneBot interface
   qqbot-koishi.service      bot, AI and feature runtime
+  qqbot-voice-tts.service   CPU voice synthesis, when shared/.env.voice-tts exists
   cloudflared-qqbot-hbu-jw.service
   cloudflared-qqbot-genshin.service
 ```
@@ -231,6 +232,40 @@ ssh km6 'bash /opt/qqbot/app/qqbot/deploy/verify.sh full'
 ```
 
 Use `systemctl restart qqbot-pmhq.service` only for explicit QQ login recovery. `scripts/server-recover-qq-login.sh` temporarily changes the dedicated PMHQ environment, restarts PMHQ, and restores the original quick-login value after manual recovery.
+
+## CPU voice synthesis
+
+Production voice output runs entirely on km6. The reply plugin calls
+`http://127.0.0.1:5162/synthesize`; the authenticated gateway serializes requests
+to GPT-SoVITS at `127.0.0.1:9880`. Both listeners bind to loopback.
+
+- Models and white/black Sakiko reference audio: `/opt/qqbot/data/voice/tts-local`.
+- Persistent Python environment, inference source, language resources and generated model configuration: `/opt/qqbot/data/voice/tts-runtime`.
+- Private gateway configuration: `/opt/qqbot/shared/.env.voice-tts`, owned by `qqbot`, mode `0600`; start from `config/voice-tts.server.example`.
+- Bot endpoint and credential: `QQ_VOICE_TTS_BASE_URL=http://127.0.0.1:5162` and `QQ_VOICE_TTS_API_KEY` in the shared bot environment. Use the same key as `VOICE_TTS_API_KEY` in the gateway configuration.
+
+The verified runtime uses Python 3.12.12, torch/torchaudio 2.5.1+cpu,
+torchvision 0.20.1+cpu and GPT-SoVITS revision
+`2d9193b0d3c0eae0c3a14d8c68a839f1bae157dc`. Provision these assets before
+creating the gateway environment file. Keep the runtime outside the replaceable
+application tree. The application bundle owns the gateway and launch scripts.
+
+The server template selects CPU FP32 and six computation threads. Set
+`VOICE_TTS_TEXT_LANG=all_ja` with the reply plugin's `voiceOutputLanguage: ja`
+for the current Japanese voice. `inputEnabled` remains false and
+`outputEnabled` is true in the production plugin configuration.
+
+`qqbot-voice-tts.service` belongs to `qqbot.target`, waits for model health before
+startup completes, and restarts on failure. Its process group is capped at 6 GiB
+with swap disabled; synthesis is single-request-at-a-time. Koishi starts after
+this service. Missing `.env.voice-tts` means the optional service is skipped;
+once provisioned it appears in application operations and runtime logs.
+The deploy verifier checks that the CPU model is ready. Deployments snapshot
+and restore its systemd unit together with other application units.
+
+After changing the gateway configuration, restart `qqbot-voice-tts.service`.
+After changing the bot endpoint or plugin settings, restart `qqbot-koishi.service`.
+Use `curl -fsS http://127.0.0.1:5162/healthz` on km6 to inspect model health.
 
 ## Cleanup release prerequisites
 

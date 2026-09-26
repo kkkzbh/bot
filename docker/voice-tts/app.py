@@ -252,7 +252,7 @@ class UpstreamProcess:
         self.process = subprocess.Popen(
             [
                 sys.executable,
-                str(UPSTREAM_API_PATH),
+                str(Path(__file__).with_name('upstream.py')),
                 "-a",
                 UPSTREAM_HOST,
                 "-p",
@@ -261,6 +261,7 @@ class UpstreamProcess:
                 str(CONFIG_PATH),
             ],
             cwd=str(UPSTREAM_ROOT),
+            env={**os.environ, 'VOICE_TTS_UPSTREAM_ROOT': str(UPSTREAM_ROOT)},
         )
 
         if not wait_for_port(UPSTREAM_HOST, UPSTREAM_PORT, LAUNCH_TIMEOUT_SECONDS):

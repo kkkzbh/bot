@@ -146,8 +146,8 @@ WantedBy=qqbot.target
 writeUnit(systemdDir, 'qqbot-koishi.service', `
 [Unit]
 Description=QQBot Koishi Service
-After=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service
-Wants=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service
+After=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service qqbot-voice-tts.service
+Wants=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service qqbot-voice-tts.service
 PartOf=qqbot.target
 
 [Service]
@@ -163,6 +163,7 @@ EnvironmentFile=-${runtime}
 EnvironmentFile=${sharedDir}/.env.open-terminal
 Environment=QQBOT_ENV_BASE_FILE=${server}
 Environment=QQBOT_ENV_OVERRIDE_FILE=${runtime}
+Environment=QQBOT_VOICE_TTS_ENV_FILE=${sharedDir}/.env.voice-tts
 Environment=KOISHI_HOST=127.0.0.1
 Environment=KOISHI_PORT=5141
 Environment=HOME=${data}/qqbot-home
@@ -182,6 +183,37 @@ ExecStart=/usr/bin/env bash -lc 'cd "${app}" && exec pnpm start:server'
 TimeoutStopSec=60
 Restart=always
 RestartSec=5
+
+[Install]
+WantedBy=qqbot.target
+`);
+
+writeUnit(systemdDir, 'qqbot-voice-tts.service', `
+[Unit]
+Description=QQBot CPU Voice Synthesis
+After=network-online.target
+Wants=network-online.target
+PartOf=qqbot.target
+ConditionPathExists=${sharedDir}/.env.voice-tts
+
+[Service]
+Type=exec
+User=qqbot
+Group=qqbot
+WorkingDirectory=${data}/voice/tts-runtime
+EnvironmentFile=${sharedDir}/.env.voice-tts
+Environment=QQBOT_VOICE_TTS_ENV_FILE=${sharedDir}/.env.voice-tts
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/env bash ${app}/scripts/run-voice-tts-local.sh
+ExecStartPost=/usr/bin/python3 ${app}/docker/voice-tts/wait-ready.py
+MemoryMax=6G
+MemorySwapMax=0
+OOMPolicy=kill
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=330
+TimeoutStopSec=30
+KillMode=control-group
 
 [Install]
 WantedBy=qqbot.target
@@ -237,6 +269,7 @@ EnvironmentFile=${server}
 EnvironmentFile=-${runtime}
 Environment=QQBOT_ENV_BASE_FILE=${server}
 Environment=QQBOT_ENV_OVERRIDE_FILE=${runtime}
+Environment=QQBOT_VOICE_TTS_ENV_FILE=${sharedDir}/.env.voice-tts
 ExecStart=/usr/bin/env node ${app}/dist/control/main.js
 Restart=on-failure
 RestartSec=5
@@ -248,7 +281,7 @@ WantedBy=multi-user.target
 writeUnit(systemdDir, 'qqbot.target', `
 [Unit]
 Description=QQBot Application Stack Target
-Wants=qqbot-llbot.service qqbot-koishi.service qqbot-open-terminal.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service
+Wants=qqbot-llbot.service qqbot-koishi.service qqbot-open-terminal.service qqbot-voice-tts.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service
 After=qqbot-llbot.service
 
 [Install]

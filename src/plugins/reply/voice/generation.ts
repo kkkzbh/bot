@@ -497,16 +497,6 @@ function detectRuntimeRole(): RuntimeRole {
   return 'unknown';
 }
 
-function isLoopbackUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    const hostname = parsed.hostname.trim().toLowerCase();
-    return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '::1';
-  } catch {
-    return /:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::|\/|$)/i.test(url);
-  }
-}
-
 function toRuntimeConfig(config: Config): RuntimeConfig {
   return {
     inputEnabled: requireBooleanConfig(config, 'inputEnabled'),
@@ -551,10 +541,6 @@ function assertVoiceRuntimeConfig(runtime: RuntimeConfig): void {
 
   if (!runtime.ttsApiKey.trim()) {
     throw new Error('QQ voice output is enabled but QQ_VOICE_TTS_API_KEY is empty.');
-  }
-
-  if (runtimeRole === 'server' && isLoopbackUrl(runtime.ttsBaseUrl)) {
-    throw new Error('server QQ voice output must point to a laptop Tailnet TTS endpoint, not a loopback address.');
   }
 }
 

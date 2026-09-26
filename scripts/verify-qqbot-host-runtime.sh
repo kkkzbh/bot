@@ -252,6 +252,22 @@ request.on('error', () => process.exit(1));
 NODE
 }
 wait_until "dialogue runtime is ready" dialogue_runtime_ready
+if [[ -f "${QQBOT_DATA_DIR}/../shared/.env.voice-tts" ]]; then
+  wait_until "CPU voice service is active" systemd_unit_active qqbot-voice-tts.service
+  voice_runtime_ready() {
+    node <<'NODE'
+fetch('http://127.0.0.1:5162/healthz', { signal: AbortSignal.timeout(5000) })
+  .then(async response => {
+    const health = await response.json();
+    if (!response.ok || health.status !== 'ok' || !health.running || health.device !== 'cpu' || health.isHalf !== false) {
+      throw new Error('CPU voice model is not ready');
+    }
+  })
+  .catch(error => { console.error(error.message); process.exitCode = 1; });
+NODE
+  }
+  wait_until "CPU voice model is ready" voice_runtime_ready
+fi
 if [[ "${SCOPE}" == "koishi" ]]; then
   exit 0
 fi

@@ -80,6 +80,8 @@ describe('runtime ownership installation', () => {
     const setup = createInstallation();
     const stale = join(setup.auth, `${stateNames[0]}.tmp.interrupted`);
     const unrelated = join(setup.auth, 'unrelated.tmp.file');
+    const voiceEnv = join(setup.shared, '.env.voice-tts');
+    setup.file(voiceEnv, 'VOICE_TTS_API_KEY=synthetic-secret\n');
     setup.file(stale);
     setup.file(unrelated);
     const result = setup.run();
@@ -88,6 +90,7 @@ describe('runtime ownership installation', () => {
     expect(setup.mode(join(setup.shared, 'backup'))).toBe(0o700);
     expect(setup.mode(setup.auth)).toBe(0o700);
     expect(setup.mode(join(setup.shared, '.env.runtime'))).toBe(0o600);
+    expect(setup.mode(voiceEnv)).toBe(0o600);
     expect(setup.mode(join(setup.shared, 'deployment-manifest.json'))).toBe(0o640);
     for (const key of Object.values(setup.keys)) expect(setup.mode(key)).toBe(0o600);
     for (const name of stateNames) expect(setup.mode(join(setup.auth, name))).toBe(0o600);
@@ -96,6 +99,7 @@ describe('runtime ownership installation', () => {
     expect(readFileSync(unrelated, 'utf8')).toBe('synthetic-test-data');
     const calls = setup.captured().filter((call) => call.command === 'chown').map((call) => call.args);
     expect(calls).toContainEqual(['root:qqbot', setup.shared]);
+    expect(calls).toContainEqual(['qqbot:qqbot', voiceEnv]);
     expect(calls).toContainEqual(['qqbot:qqbot', setup.data, join(setup.data, 'qqbot-home')]);
     expect(calls.filter((args) => args.includes('-R'))).toEqual([
       ['-R', 'qqbot:qqbot', join(setup.data, 'chatluna')],

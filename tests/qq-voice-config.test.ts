@@ -51,7 +51,7 @@ describe('qq voice plugin / config', () => {
     ).toThrow('qq-voice requires featurePolicy service.');
   });
 
-  it('fails fast when server voice output points at loopback', () => {
+  it('starts server voice output with the local CPU gateway', () => {
     vi.stubEnv('QQBOT_ENV_BASE_FILE', '/opt/qqbot/current/.env.server');
 
     expect(() =>
@@ -60,9 +60,7 @@ describe('qq voice plugin / config', () => {
           inputEnabled: false,
         },
       }),
-    ).toThrow(
-      'server QQ voice output must point to a laptop Tailnet TTS endpoint, not a loopback address.',
-    );
+    ).not.toThrow();
   });
 
   it('fails fast when voice output is enabled without a TTS endpoint', () => {
@@ -76,14 +74,14 @@ describe('qq voice plugin / config', () => {
     ).toThrow('QQ voice output is enabled but QQ_VOICE_TTS_BASE_URL is empty.');
   });
 
-  it('allows server voice output when it uses a non-loopback tailnet endpoint', () => {
+  it('allows an explicitly configured HTTP TTS service', () => {
     vi.stubEnv('QQBOT_ENV_BASE_FILE', '/opt/qqbot/current/.env.server');
 
     expect(() =>
       createHarness({
         pluginConfig: {
           inputEnabled: false,
-          ttsBaseUrl: 'http://100.119.134.69:5162',
+          ttsBaseUrl: 'https://tts.example.test',
           ttsApiKey: 'qqbot-voice-tts-token',
         },
       }),

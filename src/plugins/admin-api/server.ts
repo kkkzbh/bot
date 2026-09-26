@@ -670,9 +670,14 @@ function isServerEnvFilePath(filePath: string | null | undefined): boolean {
   return filePath.endsWith(`/${SERVER_ENV_FILE_BASENAME}`) || filePath.endsWith(`\\${SERVER_ENV_FILE_BASENAME}`);
 }
 
-export function resolveManagedServiceUnits(baseFilePath: string | null | undefined): readonly BotServiceUnit[] {
+export function resolveManagedServiceUnits(
+  baseFilePath: string | null | undefined,
+  hasTtsEnvironment = false,
+): readonly BotServiceUnit[] {
   if (isServerEnvFilePath(baseFilePath)) {
-    return ADMIN_SERVER_SERVICE_UNITS;
+    return hasTtsEnvironment
+      ? [...ADMIN_SERVER_SERVICE_UNITS, 'qqbot-voice-tts.service']
+      : ADMIN_SERVER_SERVICE_UNITS;
   }
   return ADMIN_SERVICE_UNITS;
 }
@@ -793,7 +798,7 @@ export class AdminRuntimeManager {
   }
 
   get managedServiceUnits(): readonly BotServiceUnit[] {
-    return resolveManagedServiceUnits(this.envFiles.baseFilePath);
+    return resolveManagedServiceUnits(this.envFiles.baseFilePath, existsSync(this.ttsEnvFilePath));
   }
 
   private get systemdScope(): SystemdScope {
@@ -1202,7 +1207,9 @@ export class AdminRuntimeManager {
       await this.scheduleRestart(unit);
       return this.getServiceStatus(unit);
     }
-    const timeout = unit === 'qqbot-pmhq.service' && (action === 'start' || action === 'restart') ? 180_000 : 15_000;
+    const timeout = (action === 'start' || action === 'restart')
+      ? unit === 'qqbot-voice-tts.service' ? 330_000 : unit === 'qqbot-pmhq.service' ? 180_000 : 15_000
+      : 15_000;
     await this.execFile(
       this.systemdScope === 'system' ? 'sudo' : 'systemctl',
       this.systemdScope === 'system'

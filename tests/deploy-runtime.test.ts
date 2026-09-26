@@ -478,9 +478,21 @@ describe('server runtime artifact rendering', () => {
     expect(properties(control, 'WantedBy')).toEqual(['multi-user.target']);
     expect(properties(target, 'Wants')[0].split(' ')).toEqual([
       'qqbot-llbot.service', 'qqbot-koishi.service', 'qqbot-open-terminal.service',
+      'qqbot-voice-tts.service',
       'cloudflared-qqbot-hbu-jw.service', 'cloudflared-qqbot-genshin.service',
     ]);
     expect(properties(koishi, 'PartOf')).toEqual(['qqbot.target']);
+    const tts = readFileSync(join(systemdDir, 'qqbot-voice-tts.service'), 'utf8');
+    expect(properties(tts, 'User')).toEqual(['qqbot']);
+    expect(properties(tts, 'PartOf')).toEqual(['qqbot.target']);
+    expect(properties(tts, 'ConditionPathExists')).toEqual([`${sharedDir}/.env.voice-tts`]);
+    expect(properties(tts, 'EnvironmentFile')).toEqual([`${sharedDir}/.env.voice-tts`]);
+    expect(properties(tts, 'WorkingDirectory')).toEqual([`${dataDir}/voice/tts-runtime`]);
+    expect(properties(tts, 'MemoryMax')).toEqual(['6G']);
+    expect(properties(tts, 'MemorySwapMax')).toEqual(['0']);
+    expect(properties(tts, 'ExecStartPost')).toEqual([`/usr/bin/python3 ${appDir}/docker/voice-tts/wait-ready.py`]);
+    expect(properties(koishi, 'After')[0].split(' ')).toContain('qqbot-voice-tts.service');
+    expect(properties(control, 'Environment')).toContain(`QQBOT_VOICE_TTS_ENV_FILE=${sharedDir}/.env.voice-tts`);
     const terminal = readFileSync(join(quadletDir, 'qqbot-open-terminal.container'), 'utf8');
     expect(properties(terminal, 'PublishPort')).toEqual(['127.0.0.1:18890:8000']);
     expect(properties(terminal, 'Volume')).toEqual([`${dataDir}/open-terminal:/home/user:Z`]);
