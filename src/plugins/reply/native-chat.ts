@@ -145,6 +145,31 @@ export function registerNativeChat(ctx: Context, delivery: Delivery) {
   return () => { disposers.reverse().forEach(dispose => dispose()); dialogueHealth.state = 'stopped'; };
 }
 
+export const QQ_HISTORY_COMPRESSION_INSTRUCTION = [
+  '这是 QQ 聊天记录。群聊中用户消息以 [speaker_id=… speaker_name="…"] 标明说话人，带 [group_context …] 的是群聊背景消息；AI 消息是 bot 自己的发言。',
+  '1. 第一行写：【历史对话摘要：以下是较早聊天的整理，不是任何成员的新发言】',
+  '2. 按说话人分段，每段以「名字(speaker_id)：」开头，列出此人的关键陈述、问题或请求、偏好、计划以及与他人的互动。不同人的话不得合并或张冠李戴；无法确定说话人时写明不确定。',
+  '3. 尽量原样保留日期时间、数字、链接、文件名、代码或命令、专有名词。',
+  '4. 单列「bot 已答复/承诺」：bot 给出的关键回答、答应要做和尚未完成的事项。',
+  '5. 单列「未解决」：仍在等待回应的问题及提问人。',
+  '6. 记录中已有的旧摘要，把内容并入对应的人名下，不要丢失。',
+  '7. 忽略寒暄、表情、刷屏和与后续无关的闲聊。用中文书写。私聊只有一位用户时可不分段，仍须遵守第 3–6 条。',
+].join('\n');
+
+/**
+ * Run ChatLuna's threshold-gated history compression with the QQ speaker-aware instruction
+ * before the native request, so its built-in generic compression finds nothing left to do.
+ */
+export async function compressNativeHistory(ctx: Context, id: string): Promise<void> {
+  const service = ctx.get('chatluna') as ChatLunaService;
+  const runtime = service.conversationRuntime;
+  // A running request may absorb this message as a pending input; waiting on its lock would defeat that.
+  if (runtime.activeByConversation.has(id)) return;
+  const conversation = await service.conversation.getConversation(id);
+  if (!conversation) return;
+  await runtime.compressConversation(conversation, false, QQ_HISTORY_COMPRESSION_INSTRUCTION);
+}
+
 /** Prepare product input before entering the native request, so failures propagate. */
 export async function prepareNativeInput(ctx: Context, session: Session, id: string, message: import('@langchain/core/messages').BaseMessage, requestId: string) {
   message.additional_kwargs ??= {};

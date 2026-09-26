@@ -188,10 +188,10 @@ describe('qq voice plugin / config', () => {
     expect(getPolicy()).toBeTypeOf('function');
     expect(getPromptCompiler()).toBeTypeOf('function');
     expect(getExecutor()).toBeTypeOf('function');
-    expect(chatChain.middleware).toHaveBeenCalledTimes(5);
+    expect(chatChain.middleware).toHaveBeenCalledTimes(6);
 
     await chatChainAdded?.();
-    expect(chatChain.middleware).toHaveBeenCalledTimes(5);
+    expect(chatChain.middleware).toHaveBeenCalledTimes(6);
   });
 
   it('fails fast when ChatLuna exposes a chain without contextManager', async () => {

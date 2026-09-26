@@ -112,7 +112,7 @@ import {
   type ExplicitReplyModality,
 } from '../modality/explicit-invariant.js';
 import { migrateDeliveryMarkers } from '../delivery/migrate-native-history.js';
-import { registerNativeChat, prepareNativeInput } from '../native-chat.js';
+import { registerNativeChat, prepareNativeInput, compressNativeHistory } from '../native-chat.js';
 import { ownsQqReplyTransport } from '../native-invocation.js';
 import { reconcileNativeHistory } from '../native-history.js';
 import {
@@ -3270,6 +3270,33 @@ export function apply(ctx: Context, config: Config = {}): void {
       }) as ChatLunaChainBuilderLike;
     requestGuardBuilder.after('qqbot_reply_prompt_compiler');
     requestGuardBuilder.before('lifecycle-request_conversation');
+
+    const historyCompressionBuilder = chain.middleware('qqbot_reply_history_compression', async (rawSession, rawContext) => {
+        const session = rawSession as SessionWithVoiceState;
+        const context = rawContext as MiddlewareContextLike;
+        if (!ownsQqReplyTransport(context.options?.invocation)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
+        if (!isReplyPlanSessionAvailable(session)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
+        if (getReplyRouteState(session) !== 'agent') return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
+        const conversationId = resolveChatLunaRoomLike(context.options)?.conversationId?.trim();
+        if (!conversationId) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
+        try {
+          await compressNativeHistory(ctx, conversationId);
+        } catch (error) {
+          // ChatLuna's built-in compression still runs inside the request if the history stays over threshold.
+          const providerFailure = readReplyProviderHttpFailure(error);
+          logger.warn(
+            'speaker-aware history compression failed: runId=%s conversationId=%s error=%s httpStatus=%s providerCode=%s',
+            getReplyRunId(session) ?? '<unknown>',
+            conversationId,
+            error instanceof Error ? error.message : String(error ?? 'unknown error'),
+            String(providerFailure?.httpStatus ?? '<none>'),
+            providerFailure?.providerCode ?? '<none>',
+          );
+        }
+        return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
+      }) as ChatLunaChainBuilderLike;
+    historyCompressionBuilder.after('qqbot_reply_request_guard');
+    historyCompressionBuilder.before('lifecycle-request_conversation');
 
     const executorBuilder = chain.middleware('qqbot_reply_plan_executor', async (rawSession, rawContext) => {
         const session = rawSession as SessionWithVoiceState;
