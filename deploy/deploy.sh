@@ -25,6 +25,7 @@ REMOTE_BUNDLE="${REMOTE_INCOMING}/qqbot.tar.gz"
 REMOTE_STAGING="${BASE_DIR}/.staging"
 REMOTE_INSTALLER="${REMOTE_STAGING}/installer.sh"
 REMOTE_TRANSACTION_POLICY="${REMOTE_STAGING}/deployment-transaction.sh"
+REMOTE_OWNERSHIP_POLICY="${REMOTE_STAGING}/runtime-ownership.sh"
 REMOTE_MANIFEST="${BASE_DIR}/app/build-manifest.json"
 REMOTE_SHARED="${BASE_DIR}/shared"
 REMOTE_DATA="${BASE_DIR}/data"
@@ -126,6 +127,7 @@ verify_bundle() {
   require_bundle_catalog "qqbot/data/chathub/role-presets"
   require_bundle_entry "qqbot/deploy/installer.sh"
   require_bundle_entry "qqbot/deploy/deployment-transaction.sh"
+  require_bundle_entry "qqbot/deploy/runtime-ownership.sh"
   require_bundle_entry "qqbot/deploy/render-systemd.mjs"
 }
 
@@ -218,6 +220,6 @@ if [[ "${DEPLOY_MODE}" == "upload-only" ]]; then
 fi
 
 echo "[deploy] install on ${HOST}"
-ssh "${HOST}" "tar -xOf $(printf '%q' "${REMOTE_BUNDLE}") qqbot/deploy/installer.sh > $(printf '%q' "${REMOTE_INSTALLER}") && tar -xOf $(printf '%q' "${REMOTE_BUNDLE}") qqbot/deploy/deployment-transaction.sh > $(printf '%q' "${REMOTE_TRANSACTION_POLICY}") && chmod 700 $(printf '%q' "${REMOTE_INSTALLER}") $(printf '%q' "${REMOTE_TRANSACTION_POLICY}") && QQBOT_BASE_DIR=$(printf '%q' "${BASE_DIR}") bash $(printf '%q' "${REMOTE_INSTALLER}") $(printf '%q' "${REMOTE_BUNDLE}") full $(printf '%q' "${ACTIVATION_MODE}")"
+ssh "${HOST}" "tar -xOf $(printf '%q' "${REMOTE_BUNDLE}") qqbot/deploy/installer.sh > $(printf '%q' "${REMOTE_INSTALLER}") && tar -xOf $(printf '%q' "${REMOTE_BUNDLE}") qqbot/deploy/deployment-transaction.sh > $(printf '%q' "${REMOTE_TRANSACTION_POLICY}") && tar -xOf $(printf '%q' "${REMOTE_BUNDLE}") qqbot/deploy/runtime-ownership.sh > $(printf '%q' "${REMOTE_OWNERSHIP_POLICY}") && chmod 700 $(printf '%q' "${REMOTE_INSTALLER}") $(printf '%q' "${REMOTE_TRANSACTION_POLICY}") $(printf '%q' "${REMOTE_OWNERSHIP_POLICY}") && QQBOT_BASE_DIR=$(printf '%q' "${BASE_DIR}") bash $(printf '%q' "${REMOTE_INSTALLER}") $(printf '%q' "${REMOTE_BUNDLE}") full $(printf '%q' "${ACTIVATION_MODE}")"
 
 echo "[deploy] done"

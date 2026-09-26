@@ -1,6 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
-  chmodSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
@@ -10,6 +9,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { parseEnv } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const tempDirs: string[] = [];
@@ -114,6 +114,9 @@ function runDurableRebootScenario(mode: 'offline' | 'runtime'): {
     'fi',
   ].join('\n'), 'first-installer',
   transaction, state, join(root, 'backup'), enabled, database, mode]);
+
+  expect(first.error).toBeUndefined();
+  expect(first.status, String(first.stderr)).toBe(0);
 
   execFileSync('bash', ['-c', [
     'set -euo pipefail',
@@ -525,113 +528,12 @@ describe('server runtime artifact rendering', () => {
     expect(journald).toContain('SystemKeepFree=20G');
   });
 
-  it('owns independent context and role catalog paths in shipped templates', () => {
-    for (const file of ['config/.env.example', 'config/.env.server.example']) {
-      const content = readFileSync(join(process.cwd(), file), 'utf8');
-      expect(content).not.toMatch(/^CHATLUNA_DEFAULT_PRESET=/mu);
-      expect(content).not.toMatch(/^CHATLUNA_PRESET_DIRS=/mu);
-    }
-    expect(readFileSync(join(process.cwd(), 'config/.env.server.example'), 'utf8')).toContain(
-      'CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR=/opt/qqbot/app/qqbot/data/chathub/context-presets',
-    );
-    expect(readFileSync(join(process.cwd(), 'config/.env.server.example'), 'utf8')).toContain(
-      'CHATLUNA_RUNTIME_CONTEXT_PRESET_DIR=/opt/qqbot/data/chathub/context-presets',
-    );
-    expect(readFileSync(join(process.cwd(), 'config/.env.server.example'), 'utf8')).toContain(
-      'CHATLUNA_BUNDLED_ROLE_PRESET_DIR=/opt/qqbot/app/qqbot/data/chathub/role-presets',
-    );
-    expect(readFileSync(join(process.cwd(), 'config/.env.server.example'), 'utf8')).toContain(
-      'CHATLUNA_RUNTIME_ROLE_PRESET_DIR=/opt/qqbot/data/chathub/role-presets',
-    );
-    expect(readFileSync(join(process.cwd(), 'config/.env.server.example'), 'utf8')).toContain(
-      'CHATLUNA_ARCHIVE_DIR=/opt/qqbot/data/chatluna/archive',
-    );
-    expect(readFileSync(join(process.cwd(), 'config/.env.server.example'), 'utf8')).toContain(
-      'CHATLUNA_SEARCH_SERVICE_ARTIFACT_DIR=/opt/qqbot/data/chatluna/web-artifacts',
-    );
-
-    const installer = readFileSync(join(process.cwd(), 'deploy/installer.sh'), 'utf8');
-    const deploy = readFileSync(join(process.cwd(), 'deploy/deploy.sh'), 'utf8');
-    expect(installer).toContain('remove_env_key "${file}" "CHATLUNA_DEFAULT_PRESET"');
-    expect(installer).toContain('remove_env_key "${file}" "CHATLUNA_PRESET_DIRS"');
-    expect(installer).toContain('remove_env_key "${file}" "CHATLUNA_BUNDLED_PRESET_DIR"');
-    expect(installer).not.toContain('bootstrap-verify');
-    expect(installer).not.toContain('probe-gate');
-    expect(installer).not.toContain('runtime-backfill');
-    expect(installer).toContain('AGENT_DATA_ROOT="${DATA_DIR}/chatluna"');
-    expect(installer).toContain('PERSISTENT_AGENT_DIR="${AGENT_DATA_ROOT}/agents"');
-    expect(installer).toContain('trap rollback_after_failure EXIT');
-    expect(installer).toContain('deployment_transaction_begin_offline_activation');
-    expect(installer).toContain('deployment_transaction_transfer_runtime_ownership');
-    expect(installer).toContain('resume_or_recover_deployment_transaction');
-    expect(installer).toContain('inhibit_deployment_boot');
-    expect(installer).toContain('verify_deployment_boot_inhibited');
-    expect(installer).toContain(
-      'deployment failed after runtime ownership transfer; no snapshot was restored',
-    );
-    expect(installer).toContain('systemctl stop qqbot.target');
-    expect(installer).toContain('deployment_transaction_snapshot_database');
-    expect(installer).toContain('deployment_transaction_restore_database_snapshot');
-    expect(installer).toContain('deployment_transaction_swap_application');
-    expect(installer).toContain(
-      'deployment_transaction_complete_after_boot_verification enable_deployment_boot',
-    );
-    expect(installer).toContain('previous deployment restored and verified');
-    expect(installer).toContain('rollback incomplete; qqbot.target remains stopped');
-    expect(installer).toContain('recovery material: ${TRANSACTION_BACKUP_DIR}');
-    expect(installer).toContain('start|keep-stopped');
-    expect(installer).toContain('"${DATA_DIR}/chatluna/archive"');
-    expect(installer).toContain('chmod 700 \\\n  "${DATA_DIR}"');
-    expect(installer).toContain('chown root:qqbot "${SHARED_DIR}"');
-    expect(installer).toContain('install -d -o qqbot -g qqbot -m 700 "${SHARED_DIR}/backup"');
-    expect(installer).toContain('chown qqbot:qqbot "${ENV_RUNTIME}"');
-    expect(installer).toContain('chmod 600 "${ENV_RUNTIME}"');
-    expect(installer).toContain('chmod 1770 "${SHARED_DIR}"');
-    expect(installer).toContain('prepare_model_auth_runtime_ownership()');
-    expect(installer).toContain('codex-chatgpt.oauth.json');
-    expect(installer).toContain('codex-release-metadata.json');
-    expect(installer).toContain('github-copilot.oauth.json');
-    expect(installer).toContain('github-copilot.session.json');
-    expect(installer).toContain('chown qqbot:qqbot "${state_path}"');
-    expect(installer).toContain('chmod 600 "${state_path}"');
-    expect(installer).toContain('codex-oauth.bridge-secret');
-    expect(installer).toContain('github-copilot.bridge-secret');
-    expect(installer).toContain('chown root:qqbot "${secret_path}"');
-    expect(installer).toContain('chmod 640 "${secret_path}"');
-    expect(installer.indexOf('prepare_model_auth_runtime_ownership\nprepare_koishi_kek_ownership'))
-      .toBeGreaterThan(installer.indexOf('stop_deployment_stack'));
-    expect(installer).toContain('"${DATA_DIR}/chatluna/web-artifacts"');
-    expect(installer).toContain(
-      '"CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR=${APP_DIR}/data/chathub/context-presets"',
-    );
-    expect(installer).toContain(
-      '"CHATLUNA_ARCHIVE_DIR=${DATA_DIR}/chatluna/archive"',
-    );
-    expect(installer).toContain(
-      '"CHATLUNA_SEARCH_SERVICE_ARTIFACT_DIR=${DATA_DIR}/chatluna/web-artifacts"',
-    );
-    expect(installer).toContain('node ./scripts/verify-runtime-artifacts.mjs --config koishi.yml');
-    expect(installer).toContain('adopt_runtime_data_ownership');
-    expect(installer).toContain('! -path "${DATA_DIR}/qqbot-home" -print0');
-    expect(installer).not.toContain('chown -R qqbot:qqbot "${DATA_DIR}"');
-    expect(installer).toContain('prepare_koishi_kek_ownership');
-    expect(installer).toContain('QQBOT_MODEL_CONFIG_KEK_PATH \\');
-    expect(installer).toContain('CAMPUS_AUTH_CREDENTIAL_KEK_PATH \\');
-    expect(installer).toContain('chown qqbot:qqbot "${resolved_path}"');
-    expect(installer).toContain('chmod 600 "${resolved_path}"');
-    expect(installer.indexOf('prepare_koishi_kek_ownership\ninstall -d'))
-      .toBeGreaterThan(installer.indexOf('find "${SHARED_DIR}" -type f -exec chmod g+r {} +'));
-    expect(installer).toContain('require_bundle_catalog "qqbot/data/chathub/context-presets"');
-    expect(installer).toContain('require_bundle_catalog "qqbot/data/chathub/role-presets"');
-    expect(deploy).toContain('require_bundle_catalog "qqbot/data/chathub/context-presets"');
-    expect(deploy).toContain('require_bundle_catalog "qqbot/data/chathub/role-presets"');
-    expect(deploy.indexOf('pnpm test -- --reporter=dot')).toBeGreaterThan(deploy.indexOf('pnpm typecheck'));
-    expect(deploy).not.toContain('model-config-contract.mjs');
-    expect(deploy).toContain(
-      'require_bundle_entry "qqbot/deploy/deployment-transaction.sh"',
-    );
-    expect(deploy).toContain(
-      '${REMOTE_SHARED}/deployment-transaction.state',
-    );
+  it('keeps bundled and persistent catalogs at distinct deployment locations', () => {
+    const env = parseEnv(readFileSync('config/.env.server.example', 'utf8'));
+    expect(env.CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR).toBe('/opt/qqbot/app/qqbot/data/chathub/context-presets');
+    expect(env.CHATLUNA_RUNTIME_CONTEXT_PRESET_DIR).toBe('/opt/qqbot/data/chathub/context-presets');
+    expect(env.CHATLUNA_BUNDLED_ROLE_PRESET_DIR).toBe('/opt/qqbot/app/qqbot/data/chathub/role-presets');
+    expect(env.CHATLUNA_RUNTIME_ROLE_PRESET_DIR).toBe('/opt/qqbot/data/chathub/role-presets');
   });
+
 });

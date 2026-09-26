@@ -81,6 +81,8 @@ Deployment accepts Model Config V4 and the current Context/Role documents. Initi
 
 The installer disables `qqbot.target` and persists a deployment transaction before offline changes. It snapshots the application and runtime data together. Failures before startup restore that snapshot; failures after startup retain the new data and require roll-forward repair. Successful verification re-enables the target and clears the transaction.
 
+The bundle includes `installer.sh`, `deployment-transaction.sh`, and `runtime-ownership.sh`. The installer applies the ownership module after stopping the stack and taking snapshots; the module prepares shared access, then restricts runtime credentials and key files. Its filesystem behavior is tested independently of system service operations.
+
 Use `QQBOT_DEPLOY_MODE=upload-only` to upload a bundle, or `QQBOT_DEPLOY_ACTIVATION_MODE=keep-stopped` to install with the target stopped.
 
 ## Services
