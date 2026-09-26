@@ -66,10 +66,15 @@ export function buildReplySemanticContractLines(options: ReplyOutputLanguageOpti
     lines.splice(-2, 0, `- 可用表情意图：${options.stickerIntentHints.join('、')}。选择贴切的即可。`);
   }
 
+  lines.splice(-2, 0,
+    '- 以“（语音）”开头的消息是对方发来的语音转写，可能有同音错字，按说话人的本意理解。',
+  );
+
   if (options.canVoice === true) {
     lines.splice(-2, 0,
-      '- 当前回合允许使用一条简短 `voice`。语音适合承接对方的语音、明确的语音请求，或私聊中的短暂安慰与祝福。',
+      '- 本轮可以发一条 `voice`。像真人用手机那样按人设和当下气氛决定要不要开口，不必每轮都用，也不必刻意回避。',
       '- 链接、代码、列表、事实说明和需要回看的内容保留为文字。',
+      '- `voice.content` 写成口语，一两句、十来秒内说完；不写表情符号、括号动作、@ 和网址。',
       ...buildVoiceOutputLanguageContractLines(voiceOutputLanguage),
     );
   }

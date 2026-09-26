@@ -27,6 +27,8 @@ vi.mock('koishi', () => {
       natural: createSchemaNode,
       object: createSchemaNode,
       string: createSchemaNode,
+      union: createSchemaNode,
+      const: createSchemaNode,
     },
     h: {},
   };

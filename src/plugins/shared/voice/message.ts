@@ -53,6 +53,14 @@ export function extractTextContentWithoutVoice(content: string): string {
   return parts.join(' ').replace(/\s+/g, ' ').trim();
 }
 
+export const VOICE_INPUT_MARKER = '（语音）';
+
+export function markVoiceInputText(text: string): string {
+  const normalized = text.trim();
+  if (!normalized || normalized.includes(VOICE_INPUT_MARKER)) return normalized;
+  return `${VOICE_INPUT_MARKER}${normalized}`;
+}
+
 export function mergeVoiceInputText(originalText: string, transcript: string): string {
   const original = originalText.trim();
   const voice = transcript.trim();

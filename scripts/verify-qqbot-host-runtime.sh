@@ -268,6 +268,22 @@ NODE
   }
   wait_until "CPU voice model is ready" voice_runtime_ready
 fi
+if [[ -f "${QQBOT_DATA_DIR}/../shared/.env.voice-asr" ]]; then
+  wait_until "CPU voice recognition service is active" systemd_unit_active qqbot-voice-asr.service
+  voice_recognition_ready() {
+    node <<'NODE'
+fetch('http://127.0.0.1:5161/healthz', { signal: AbortSignal.timeout(5000) })
+  .then(async response => {
+    const health = await response.json();
+    if (!response.ok || health.status !== 'ok' || !health.modelLoaded) {
+      throw new Error('CPU voice recognition model is not ready');
+    }
+  })
+  .catch(error => { console.error(error.message); process.exitCode = 1; });
+NODE
+  }
+  wait_until "CPU voice recognition model is ready" voice_recognition_ready
+fi
 if [[ "${SCOPE}" == "koishi" ]]; then
   exit 0
 fi

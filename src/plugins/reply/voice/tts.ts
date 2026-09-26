@@ -1,3 +1,4 @@
+import type { VoiceOutputLanguage } from '../../shared/voice/language.js';
 export {
   extractFirstIncomingVoice,
   extractTextContentWithoutVoice,
@@ -112,9 +113,9 @@ function normalizeVoiceMeasurements(text: string): string {
   });
 }
 
-export function normalizeVoiceSynthesisText(text: string): string {
+export function normalizeVoiceSynthesisText(text: string, language: VoiceOutputLanguage = 'zh'): string {
   const normalized = text.replace(/\r\n?/g, '\n').replace(/\s+/g, ' ').trim();
-  return normalizeVoiceMeasurements(normalized);
+  return language === 'zh' || language === 'auto' ? normalizeVoiceMeasurements(normalized) : normalized;
 }
 
 export function buildVoiceFailureReply(kind: 'too-long' | 'empty' | 'broken', maxSeconds = 60): string {

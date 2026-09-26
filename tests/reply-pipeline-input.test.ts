@@ -75,6 +75,22 @@ describe('reply pipeline / input', () => {
     });
   });
 
+  it('keeps per-message voice markers when interrupted inputs are aggregated', () => {
+    const aggregated = '先打一句字\n（语音）后面补的语音';
+    const turnInput = buildReplyTurnInput(
+      { content: aggregated, userId: 'u1', isDirect: true } as never,
+      { conversationId: 'conv-1' },
+      {
+        content: aggregated,
+        additional_kwargs: {
+          qqbot_input_content_meta: { hasImageInput: false, imageCount: 0, hasVoiceInput: true },
+        },
+      },
+    );
+
+    expect(turnInput.text).toBe(aggregated);
+  });
+
   it('uses aggregated transient input metadata after an interrupted voice turn', () => {
     const turnInput = buildReplyTurnInput(
       {
@@ -97,7 +113,7 @@ describe('reply pipeline / input', () => {
     );
 
     expect(turnInput).toMatchObject({
-      text: '语音转写内容\n还有一句',
+      text: '（语音）语音转写内容\n还有一句',
       hasVoiceInput: true,
       hasImageInput: false,
       imageCount: 0,

@@ -1,3 +1,4 @@
 fastapi[standard]>=0.115.2
-faster-whisper>=1.1.1
+numpy>=1.26
 python-multipart>=0.0.9
+sherpa-onnx>=1.12

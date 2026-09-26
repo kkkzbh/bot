@@ -142,7 +142,7 @@ export class ReplyFinalizerTool extends StructuredTool {
     }
     const reply = normalizeStructuredReplyForDelivery(unwrapNativeStructuredReplyEnvelope(envelope));
     assertExplicitModalityInvariant({
-      voiceReason: context.explicitVoiceRequested ? 'explicit_request' : 'not_admitted',
+      voiceReason: context.explicitVoiceRequested ? 'explicit_request' : 'model_choice',
       stickerReason: context.explicitMemeRequested ? 'explicit_request' : 'not_admitted',
     }, {
       stage: 'orchestration',

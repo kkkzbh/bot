@@ -1,0 +1,10 @@
+# Install as /opt/qqbot/shared/.env.voice-asr, readable only by qqbot/root.
+# Use the same private key as QQ_VOICE_ASR_API_KEY in .env.server.
+VOICE_ASR_API_KEY=replace-with-private-key
+VOICE_ASR_HOST=127.0.0.1
+VOICE_ASR_PORT=5161
+VOICE_ASR_MODEL_DIR=/opt/qqbot/data/voice/asr-runtime/models/sense-voice-2024-07-17
+VOICE_ASR_NUM_THREADS=4
+VOICE_ASR_MAX_SECONDS=60
+VOICE_ASR_LAUNCH_TIMEOUT_SECONDS=60
+TMPDIR=/opt/qqbot/data/voice/asr-runtime/tmp

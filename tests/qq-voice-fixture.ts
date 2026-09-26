@@ -5,6 +5,7 @@ import {
   type ReplyDeliveryCheckpointRecord
 } from '../src/plugins/reply/delivery/checkpoint-store.js';
 import { apply } from '../src/plugins/reply/index.js';
+import { resetSharedReplyTransportCapabilityCaches } from '../src/plugins/reply/voice/generation.js';
 import {
   createTestModelRuntime,
   type TestModelRuntimeOptions,
@@ -690,6 +691,7 @@ function createStickerState(availableCount = 1) {
 beforeEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
+  resetSharedReplyTransportCapabilityCaches();
   promptAssemblyMocks.registerPromptFragment.mockReset();
   promptAssemblyMocks.beginPromptAssemblyTurn.mockReset();
   promptAssemblyMocks.peekPromptFragments.mockReset();

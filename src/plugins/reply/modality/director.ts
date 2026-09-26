@@ -3,8 +3,7 @@ import type { TurnInput } from '../pipeline/types.js';
 export type VoiceAdmissionReason =
   | 'explicit_request'
   | 'voice_reply'
-  | 'private_social_moment'
-  | 'not_admitted';
+  | 'model_choice';
 
 export type StickerAdmissionReason =
   | 'explicit_request'
@@ -45,7 +44,6 @@ export interface ModalityTurnInput {
 interface ConversationModalityState {
   turn: number;
   lastStickerTurn: number | null;
-  lastVoiceTurn: number | null;
   lastTouchedAt: number;
 }
 
@@ -57,7 +55,6 @@ interface ActiveModalityTurn {
 
 export interface ModalityDirectorOptions {
   stickerCooldownTurns?: number;
-  voiceCooldownTurns?: number;
   maxConversationStates?: number;
   now?: () => number;
 }
@@ -87,8 +84,6 @@ const STICKER_REQUEST_PATTERNS = [
   /(?:发|整)(?:一|几)?(?:张|个)?(?:表情包|贴图|meme|梗图)(?:给我|回我)/iu,
 ] as const;
 const STICKER_OPTOUT_PATTERN = /(?:(?:别|不要|不用|禁止).{0,8}(?:表情包|贴图|meme|梗图)|(?:表情包|贴图|meme|梗图).{0,8}(?:别|不要|不用))/iu;
-const INFORMATION_TASK_PATTERN = /(?:查一下|查查|搜索|搜一下|联网|资料|来源|链接|代码|报错|教程|步骤|总结|整理|比较|分析|解释|为什么|是什么|怎么做|如何|列出|计算|证明|作业|论文|文档|格式|功能|制作|支持)/u;
-const SOCIAL_VOICE_PATTERN = /(?:晚安|生日快乐|祝你|恭喜|想你|想听你说|安慰我|难过|委屈|想哭|撑不住|好累|累死|害怕|紧张|失眠)/u;
 const EXCLUSIVE_VOICE_REQUEST_PATTERN = /(?:(?:只|就)(?:给我|回我)?(?:用|发|来|录)?.{0,6}(?:语音|录音)|(?:语音|录音).{0,8}(?:就行|就好|即可)|(?:别|不要|不用)发?(?:文字|文本))/u;
 const VOICE_WITH_TEXT_REQUEST_PATTERN = /(?:(?:链接|网址|地址|代码|清单|步骤).{0,10}(?:发|用|写成)?(?:文字|文本)|(?:另外|同时|再|然后).{0,10}(?:发|用|写)?(?:文字|文本))/u;
 const QUOTED_SPAN_PATTERN = /“[^”]*”|‘[^’]*’|「[^」]*」|『[^』]*』|"[^"]*"|'[^']*'|`[^`]*`/gu;
@@ -154,12 +149,8 @@ function resolveVoiceReason(input: TurnInput): VoiceAdmissionReason {
     VOICE_OPTOUT_PATTERN,
   );
   if (directIntent === 'request') return 'explicit_request';
-  if (directIntent === 'opt_out') return 'not_admitted';
   if (input.hasVoiceInput) return 'voice_reply';
-  if (input.isDirect && SOCIAL_VOICE_PATTERN.test(input.text) && !INFORMATION_TASK_PATTERN.test(input.text)) {
-    return 'private_social_moment';
-  }
-  return 'not_admitted';
+  return 'model_choice';
 }
 
 export function isExplicitVoiceRequest(text: string): boolean {
@@ -191,22 +182,17 @@ function resolveStickerReason(input: TurnInput): StickerAdmissionReason {
 export function deriveModalityPolicy(
   input: TurnInput,
   transport: ModalityTransportCapabilities,
-  cooldown: { stickerReady: boolean; voiceReady: boolean },
+  cooldown: { stickerReady: boolean },
   preference: ModalityPreferenceSnapshot,
 ): ModalityPolicySnapshot {
   const voiceReason = resolveVoiceReason(input);
   const stickerReason = resolveStickerReason(input);
-  const voiceBypassesCooldown = voiceReason === 'explicit_request' || voiceReason === 'voice_reply';
   const stickerBypassesCooldown = stickerReason === 'explicit_request';
   const voicePreferenceAllows = preference.voiceAutomatic || voiceReason === 'explicit_request';
   const stickerPreferenceAllows = preference.stickerAutomatic || stickerReason === 'explicit_request';
 
   return {
-    canVoice:
-      transport.canVoice
-      && voiceReason !== 'not_admitted'
-      && voicePreferenceAllows
-      && (voiceBypassesCooldown || cooldown.voiceReady),
+    canVoice: transport.canVoice && voicePreferenceAllows,
     canSticker:
       transport.canSticker
       && transport.stickerAvailableCount > 0
@@ -222,13 +208,11 @@ export class ModalityDirector {
   private readonly conversations = new Map<string, ConversationModalityState>();
   private readonly activeTurns = new Map<string, ActiveModalityTurn>();
   private readonly stickerCooldownTurns: number;
-  private readonly voiceCooldownTurns: number;
   private readonly maxConversationStates: number;
   private readonly now: () => number;
 
   constructor(options: ModalityDirectorOptions = {}) {
     this.stickerCooldownTurns = options.stickerCooldownTurns ?? 3;
-    this.voiceCooldownTurns = options.voiceCooldownTurns ?? 3;
     this.maxConversationStates = options.maxConversationStates ?? 512;
     this.now = options.now ?? Date.now;
   }
@@ -247,7 +231,6 @@ export class ModalityDirector {
     const current = this.conversations.get(conversationKey) ?? {
       turn: 0,
       lastStickerTurn: null,
-      lastVoiceTurn: null,
       lastTouchedAt: this.now(),
     };
     current.turn += 1;
@@ -256,7 +239,6 @@ export class ModalityDirector {
 
     const snapshot = deriveModalityPolicy(rawInput.input, rawInput.transport, {
       stickerReady: cooldownReady(current.lastStickerTurn, current.turn, this.stickerCooldownTurns),
-      voiceReady: cooldownReady(current.lastVoiceTurn, current.turn, this.voiceCooldownTurns),
     }, rawInput.preference);
     this.activeTurns.set(turnId, {
       conversationKey,
@@ -277,7 +259,6 @@ export class ModalityDirector {
       throw new Error(`modality conversation ${active.conversationKey} is unavailable.`);
     }
     if (modality === 'sticker') state.lastStickerTurn = active.turn;
-    else state.lastVoiceTurn = active.turn;
     state.lastTouchedAt = this.now();
   }
 

@@ -136,8 +136,9 @@ settings. Environment values are reserved for secrets, service endpoints,
 listener parameters, storage locations and host-process launch configuration.
 The reply plugin owns voice enablement and language. The feature-policy plugin
 owns `realtimeMessageEnabled` and `replyInterruptEnabled`. Voice is disabled on
-fresh installs; keep input disabled on the server and provision the local CPU TTS
-service before enabling output. The offline voice environment validator checks
+fresh installs; provision the local CPU ASR service before enabling input and the
+local CPU TTS service before enabling output. The voice language setting drives both
+the model's voice text and the TTS reading language. The offline voice environment validator checks
 endpoint credentials; the reply plugin validates enablement at startup.
 
 During an upgrade, the installer converts recognized plugin environment
@@ -186,9 +187,9 @@ Application operations have explicit scope:
 
 | Operation | Components |
 | --- | --- |
-| Start | PMHQ, LLBot, Koishi, configured CPU TTS, both public Tunnels |
-| Stop | PMHQ, LLBot, Koishi, configured CPU TTS, both public Tunnels |
-| Restart | LLBot, Koishi, configured CPU TTS and both Tunnels; preserve the QQ login process in PMHQ |
+| Start | PMHQ, LLBot, Koishi, configured CPU ASR/TTS, both public Tunnels |
+| Stop | PMHQ, LLBot, Koishi, configured CPU ASR/TTS, both public Tunnels |
+| Restart | LLBot, Koishi, configured CPU ASR/TTS and both Tunnels; preserve the QQ login process in PMHQ |
 
 The application controller aggregates all component states; an active target with
 a stopped or failed component is degraded. Concurrent lifecycle operations and
@@ -203,6 +204,7 @@ qqbot.target
   qqbot-llbot.service       OneBot interface
   qqbot-koishi.service      bot, AI and feature runtime
   qqbot-voice-tts.service   CPU voice synthesis, when shared/.env.voice-tts exists
+  qqbot-voice-asr.service   CPU voice recognition, when shared/.env.voice-asr exists
   cloudflared-qqbot-hbu-jw.service
   cloudflared-qqbot-genshin.service
 ```
@@ -250,10 +252,10 @@ torchvision 0.20.1+cpu and GPT-SoVITS revision
 creating the gateway environment file. Keep the runtime outside the replaceable
 application tree. The application bundle owns the gateway and launch scripts.
 
-The server template selects CPU FP32 and six computation threads. Set
-`VOICE_TTS_TEXT_LANG=all_ja` with the reply plugin's `voiceOutputLanguage: ja`
-for the current Japanese voice. `inputEnabled` remains false and
-`outputEnabled` is true in the production plugin configuration.
+The server template selects CPU FP32 and six computation threads. The reply
+plugin sends its `voiceOutputLanguage` (zh, ja, en or auto) with every request, so
+changing the language or voice style on the Config page takes effect without editing
+the gateway; `VOICE_TTS_TEXT_LANG` applies only to requests without a language.
 
 `qqbot-voice-tts.service` belongs to `qqbot.target`, waits for model health before
 startup completes, and restarts on failure. Its process group is capped at 6 GiB
@@ -266,6 +268,29 @@ and restore its systemd unit together with other application units.
 After changing the gateway configuration, restart `qqbot-voice-tts.service`.
 After changing the bot endpoint or plugin settings, restart `qqbot-koishi.service`.
 Use `curl -fsS http://127.0.0.1:5162/healthz` on km6 to inspect model health.
+
+## CPU voice recognition
+
+Production voice input also runs on km6. The reply plugin and the attachment
+plugin call `http://127.0.0.1:5161/transcribe`; the service runs SenseVoice-Small
+(int8, sherpa-onnx) and binds to loopback. It recognizes Chinese, English,
+Japanese, Korean and Cantonese, and returns the detected language and emotion.
+
+- Persistent Python environment and model: `/opt/qqbot/data/voice/asr-runtime`
+  (`venv`, `models/sense-voice-2024-07-17/{model.int8.onnx,tokens.txt}`).
+- Private service configuration: `/opt/qqbot/shared/.env.voice-asr`, owned by `qqbot`, mode `0600`; start from `config/voice-asr.server.example`.
+- Bot endpoint and credential: `QQ_VOICE_ASR_BASE_URL=http://127.0.0.1:5161` and `QQ_VOICE_ASR_API_KEY`, using the same key as `VOICE_ASR_API_KEY`.
+
+Create the environment with the TTS runtime's Python 3.12 and install
+`docker/voice-asr/requirements.txt`. Download the model from the
+`csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17` repository; km6
+reaches it through `HF_ENDPOINT=https://hf-mirror.com` with `HF_HUB_DISABLE_XET=1`.
+
+`qqbot-voice-asr.service` belongs to `qqbot.target`, waits for the model before
+startup completes, and is capped at 1 GiB. A 3–7 second clip is transcribed in
+about 0.1 seconds with roughly 400 MiB resident memory. Enable `inputEnabled` on
+the voice plugin's Config page after the service is healthy. Transcripts reach the
+model prefixed with `（语音）`, in the current turn and in history.
 
 ## Cleanup release prerequisites
 

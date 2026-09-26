@@ -73,7 +73,7 @@ describe('qq voice plugin / standalone', () => {
       modalityPolicy: {
         canVoice: false,
         canSticker: true,
-        voiceReason: 'not_admitted',
+        voiceReason: 'model_choice',
         stickerReason: 'explicit_request',
       },
     });
@@ -112,7 +112,7 @@ describe('qq voice plugin / standalone', () => {
       modalityPolicy: {
         canVoice: false,
         canSticker: true,
-        voiceReason: 'not_admitted',
+        voiceReason: 'model_choice',
         stickerReason: 'explicit_request',
       },
     });
@@ -150,7 +150,7 @@ describe('qq voice plugin / standalone', () => {
       modalityPolicy: {
         canVoice: false,
         canSticker: true,
-        voiceReason: 'not_admitted',
+        voiceReason: 'model_choice',
         stickerReason: 'explicit_request',
       },
     });

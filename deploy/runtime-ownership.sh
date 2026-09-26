@@ -140,7 +140,7 @@ prepare_runtime_ownership() {
   find "${SHARED_DIR}" -type f -exec chmod g+r {} +
   install -d -o qqbot -g qqbot -m 700 "${SHARED_DIR}/backup"
   local runtime_env
-  for runtime_env in "${ENV_RUNTIME}" "${SHARED_DIR}/.env.voice-tts"; do
+  for runtime_env in "${ENV_RUNTIME}" "${SHARED_DIR}/.env.voice-tts" "${SHARED_DIR}/.env.voice-asr"; do
     if [[ -f "${runtime_env}" ]]; then
       chown qqbot:qqbot "${runtime_env}"
       chmod 600 "${runtime_env}"

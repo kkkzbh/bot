@@ -46,6 +46,7 @@ MAX_TEXT_CHARS = env_int("VOICE_TTS_MAX_TEXT_CHARS", 200)
 RUNTIME_DEVICE = os.getenv("VOICE_TTS_DEVICE", "cpu").strip() or "cpu"
 RUNTIME_IS_HALF = env_bool("VOICE_TTS_IS_HALF", False)
 TEXT_LANG = os.getenv("VOICE_TTS_TEXT_LANG", "all_zh")
+TEXT_LANG_BY_LANGUAGE = {"zh": "all_zh", "ja": "all_ja", "en": "en", "auto": "auto"}
 TEXT_SPLIT_METHOD = os.getenv("VOICE_TTS_SPLIT_METHOD", os.getenv("VOICE_TTS_TEXT_SPLIT_METHOD", "cut5"))
 MEDIA_FORMAT = os.getenv("VOICE_TTS_MEDIA_TYPE", os.getenv("VOICE_TTS_MEDIA_FORMAT", "wav"))
 TTS_VERSION = os.getenv("VOICE_TTS_VERSION", "v2ProPlus")
@@ -288,6 +289,7 @@ class SynthesizeRequest(BaseModel):
     text: str = Field(min_length=1, max_length=MAX_TEXT_CHARS)
     speaker: Literal["sakiko"] = "sakiko"
     style: Literal["white", "black"] = "white"
+    language: Literal["zh", "ja", "en", "auto"] | None = None
     format: Literal["wav"] = MEDIA_FORMAT
 
 
@@ -386,7 +388,7 @@ async def synthesize(request: SynthesizeRequest, authorization: str | None = Hea
     style = style_config(request.style)
     payload = {
         "text": request.text.strip(),
-        "text_lang": TEXT_LANG,
+        "text_lang": TEXT_LANG_BY_LANGUAGE[request.language] if request.language else TEXT_LANG,
         "ref_audio_path": str(style.ref_audio_path),
         "prompt_text": style.prompt_text,
         "prompt_lang": style.prompt_lang,

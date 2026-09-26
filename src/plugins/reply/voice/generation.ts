@@ -152,6 +152,11 @@ const sharedReplyTransportSendStrand = createKeyedStrandRunner();
 const sharedReplyTransportCanSendRecordCache = new Map<string, boolean>();
 const sharedReplyTransportTtsCapabilityStates = new Map<string, TtsCapabilityState>();
 
+export function resetSharedReplyTransportCapabilityCaches(): void {
+  sharedReplyTransportCanSendRecordCache.clear();
+  sharedReplyTransportTtsCapabilityStates.clear();
+}
+
 export interface Config {
   inputEnabled?: boolean;
   outputEnabled?: boolean;
@@ -162,7 +167,8 @@ export interface Config {
   inputMaxSeconds?: number;
   outputMaxWords?: number;
   outputMaxSeconds?: number;
-  voiceOutputLanguage?: string;
+  voiceOutputLanguage?: VoiceOutputLanguage;
+  voiceStyle?: VoiceStyleSetting;
   transcribeTimeoutMs?: number;
   synthTimeoutMs?: number;
   replyInterruptCollectWindowMs?: number;
@@ -179,7 +185,17 @@ export const Config: Schema<Config> = Schema.object({
   inputMaxSeconds: Schema.natural().min(1).default(60).description('单条入站语音最大时长（秒）。'),
   outputMaxWords: Schema.natural().min(1).default(80).description('单个语音段最大词数。'),
   outputMaxSeconds: Schema.natural().min(1).default(45).description('单个语音段最大时长（秒）。'),
-  voiceOutputLanguage: Schema.string().default('zh').description('模型生成语音回复文本的目标语言：zh、ja、en 或 auto。'),
+  voiceOutputLanguage: Schema.union([
+    Schema.const('zh').description('中文'),
+    Schema.const('ja').description('日语'),
+    Schema.const('en').description('英语'),
+    Schema.const('auto').description('自动'),
+  ]).default('zh').description('语音回复的语言，同时决定模型写语音内容和 TTS 朗读所用的语言。'),
+  voiceStyle: Schema.union([
+    Schema.const('auto').description('按语气自动选择'),
+    Schema.const('white').description('白祥'),
+    Schema.const('black').description('黑祥'),
+  ]).default('auto').description('语音回复使用的声线。'),
   transcribeTimeoutMs: Schema.natural().min(1).default(45000).role('time').description('ASR 请求超时（毫秒）。'),
   synthTimeoutMs: Schema.natural().min(1).default(300000).role('time').description('TTS 请求超时（毫秒）。'),
   replyInterruptCollectWindowMs: Schema.natural().min(1).default(400).role('time').description('回复中断聚合窗口（毫秒）。'),
@@ -197,6 +213,7 @@ export interface RuntimeConfig {
   outputMaxWords: number;
   outputMaxSeconds: number;
   voiceOutputLanguage: VoiceOutputLanguage;
+  voiceStyle: VoiceStyleSetting;
   transcribeTimeoutMs: number;
   synthTimeoutMs: number;
   replyInterruptCollectWindowMs: number;
@@ -444,7 +461,6 @@ type ReplyVoiceServicesLike = {
   toolPolicy?: ToolPolicyServiceLike;
   database: ModalityPreferenceDatabase & ReplyDeliveryCheckpointDatabase;
 };
-type RuntimeRole = 'local' | 'server' | 'unknown';
 
 function normalizeBaseUrl(input?: string | null): string {
   return String(input ?? '').trim().replace(/\/+$/, '');
@@ -466,6 +482,14 @@ function requireBooleanConfig(config: Config, key: keyof Config): boolean {
   return value;
 }
 
+const VOICE_STYLE_SETTINGS = ['auto', 'white', 'black'] as const;
+type VoiceStyleSetting = (typeof VOICE_STYLE_SETTINGS)[number];
+
+function requireVoiceStyleSetting(value: string): VoiceStyleSetting {
+  if ((VOICE_STYLE_SETTINGS as readonly string[]).includes(value)) return value as VoiceStyleSetting;
+  throw new Error(`QQ voice style must be one of ${VOICE_STYLE_SETTINGS.join(', ')}, got ${value}.`);
+}
+
 function requireStringConfig(config: Config, key: keyof Config): string {
   return String(requireConfigValue<unknown>(config, key)).trim();
 }
@@ -476,25 +500,6 @@ function requireNaturalConfig(config: Config, key: keyof Config): number {
     throw new Error(`QQ 语音配置 ${String(key)} 必须是正整数。`);
   }
   return Math.floor(value);
-}
-
-function detectRuntimeRole(): RuntimeRole {
-  const candidates = [
-    process.env.QQBOT_ENV_BASE_FILE,
-    process.env.QQBOT_ENV_FILE,
-  ]
-    .map((value) => value?.trim())
-    .filter((value): value is string => Boolean(value));
-
-  if (candidates.some((value) => value.endsWith('.env.server'))) {
-    return 'server';
-  }
-
-  if (candidates.some((value) => value.endsWith('.env.local'))) {
-    return 'local';
-  }
-
-  return 'unknown';
 }
 
 function toRuntimeConfig(config: Config): RuntimeConfig {
@@ -509,6 +514,7 @@ function toRuntimeConfig(config: Config): RuntimeConfig {
     outputMaxWords: requireNaturalConfig(config, 'outputMaxWords'),
     outputMaxSeconds: requireNaturalConfig(config, 'outputMaxSeconds'),
     voiceOutputLanguage: requireVoiceOutputLanguage(requireStringConfig(config, 'voiceOutputLanguage')),
+    voiceStyle: requireVoiceStyleSetting(config.voiceStyle ?? 'auto'),
     transcribeTimeoutMs: requireNaturalConfig(config, 'transcribeTimeoutMs'),
     synthTimeoutMs: requireNaturalConfig(config, 'synthTimeoutMs'),
     replyInterruptCollectWindowMs: requireNaturalConfig(config, 'replyInterruptCollectWindowMs'),
@@ -521,12 +527,6 @@ export function createVoiceRuntimeConfig(config: Config): RuntimeConfig {
 }
 
 function assertVoiceRuntimeConfig(runtime: RuntimeConfig): void {
-  const runtimeRole = detectRuntimeRole();
-
-  if (runtimeRole === 'server' && runtime.inputEnabled) {
-    throw new Error('server runtime does not support QQ voice input; set reply.inputEnabled=false in plugin configuration.');
-  }
-
   if (runtime.inputEnabled && !runtime.asrBaseUrl) {
     throw new Error('QQ voice input is enabled but QQ_VOICE_ASR_BASE_URL is empty.');
   }
@@ -605,6 +605,7 @@ export async function synthesizeVoice(
         text,
         speaker: 'sakiko',
         style,
+        language: runtime.voiceOutputLanguage,
         format: 'wav',
       }),
       signal: controller.signal,
@@ -2022,7 +2023,7 @@ async function prepareVoiceDeliveries(args: {
   try {
     const preparedEntries = await Promise.all(
       voiceSegments.map(async (segment) => {
-        const text = normalizeVoiceSynthesisText(segment.content);
+        const text = normalizeVoiceSynthesisText(segment.content, runtime.voiceOutputLanguage);
         if (!text) {
           throw new VoiceOutputError({
             code: 'voice_content_empty',
@@ -2040,7 +2041,7 @@ async function prepareVoiceDeliveries(args: {
           }, `voice segment exceeds ${runtime.outputMaxWords} words.`);
         }
 
-        const style = pickVoiceStyle(text);
+        const style = runtime.voiceStyle === 'auto' ? pickVoiceStyle(text) : runtime.voiceStyle;
         const wav = await synthesizeVoice(runtime, text, style);
         const durationMs = estimateWavDurationMs(wav);
         if (durationMs == null) {

@@ -478,7 +478,7 @@ describe('server runtime artifact rendering', () => {
     expect(properties(control, 'WantedBy')).toEqual(['multi-user.target']);
     expect(properties(target, 'Wants')[0].split(' ')).toEqual([
       'qqbot-llbot.service', 'qqbot-koishi.service', 'qqbot-open-terminal.service',
-      'qqbot-voice-tts.service',
+      'qqbot-voice-tts.service', 'qqbot-voice-asr.service',
       'cloudflared-qqbot-hbu-jw.service', 'cloudflared-qqbot-genshin.service',
     ]);
     expect(properties(koishi, 'PartOf')).toEqual(['qqbot.target']);
@@ -492,6 +492,16 @@ describe('server runtime artifact rendering', () => {
     expect(properties(tts, 'MemorySwapMax')).toEqual(['0']);
     expect(properties(tts, 'ExecStartPost')).toEqual([`/usr/bin/python3 ${appDir}/docker/voice-tts/wait-ready.py`]);
     expect(properties(koishi, 'After')[0].split(' ')).toContain('qqbot-voice-tts.service');
+    const asr = readFileSync(join(systemdDir, 'qqbot-voice-asr.service'), 'utf8');
+    expect(properties(asr, 'User')).toEqual(['qqbot']);
+    expect(properties(asr, 'PartOf')).toEqual(['qqbot.target']);
+    expect(properties(asr, 'ConditionPathExists')).toEqual([`${sharedDir}/.env.voice-asr`]);
+    expect(properties(asr, 'EnvironmentFile')).toEqual([`${sharedDir}/.env.voice-asr`]);
+    expect(properties(asr, 'ExecStart')).toEqual([
+      `${dataDir}/voice/asr-runtime/venv/bin/python -m uvicorn app:APP --app-dir ${appDir}/docker/voice-asr --host \${VOICE_ASR_HOST} --port \${VOICE_ASR_PORT}`,
+    ]);
+    expect(properties(asr, 'MemoryMax')).toEqual(['1G']);
+    expect(properties(koishi, 'After')[0].split(' ')).toContain('qqbot-voice-asr.service');
     expect(properties(control, 'Environment')).toContain(`QQBOT_VOICE_TTS_ENV_FILE=${sharedDir}/.env.voice-tts`);
     const terminal = readFileSync(join(quadletDir, 'qqbot-open-terminal.container'), 'utf8');
     expect(properties(terminal, 'PublishPort')).toEqual(['127.0.0.1:18890:8000']);

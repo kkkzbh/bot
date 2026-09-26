@@ -26,28 +26,27 @@ if (!envPath) {
 
 const content = readFileSync(resolve(envPath), 'utf8');
 const env = parseEnv(content);
-const ttsBaseUrl = String(env.QQ_VOICE_TTS_BASE_URL ?? '').trim();
-const ttsApiKey = String(env.QQ_VOICE_TTS_API_KEY ?? '').trim();
-
 // Plugin enablement is validated by the reply plugin at startup.
-// This offline check validates only the deployment endpoint and its credentials.
-if (!ttsBaseUrl && !ttsApiKey) {
-  process.exit(0);
-}
+// This offline check validates only the deployment endpoints and their credentials.
+function validateEndpoint(name) {
+  const baseUrlKey = `QQ_VOICE_${name}_BASE_URL`;
+  const apiKeyKey = `QQ_VOICE_${name}_API_KEY`;
+  const baseUrl = String(env[baseUrlKey] ?? '').trim();
+  const apiKey = String(env[apiKeyKey] ?? '').trim();
+  if (!baseUrl && !apiKey) return;
+  if (!baseUrl) fail(`${apiKeyKey} is set but ${baseUrlKey} is empty.`);
+  if (!apiKey) fail(`${baseUrlKey} is set but ${apiKeyKey} is empty.`);
 
-if (!ttsBaseUrl) {
-  fail('QQ_VOICE_TTS_API_KEY is set but QQ_VOICE_TTS_BASE_URL is empty.');
-}
-
-if (!ttsApiKey) {
-  fail('QQ_VOICE_TTS_BASE_URL is set but QQ_VOICE_TTS_API_KEY is empty.');
-}
-
-try {
-  const url = new URL(ttsBaseUrl);
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
-    fail('QQ_VOICE_TTS_BASE_URL must be an HTTP(S) endpoint without URL credentials.');
+  let url;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    fail(`${baseUrlKey} must be a valid HTTP(S) endpoint.`);
   }
-} catch {
-  fail('QQ_VOICE_TTS_BASE_URL must be a valid HTTP(S) endpoint.');
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    fail(`${baseUrlKey} must be an HTTP(S) endpoint without URL credentials.`);
+  }
 }
+
+validateEndpoint('TTS');
+validateEndpoint('ASR');

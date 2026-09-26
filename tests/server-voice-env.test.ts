@@ -29,8 +29,13 @@ describe('server voice environment validation', () => {
     expect(result.status).toBe(0);
   });
 
-  it.each(['QQ_VOICE_TTS_BASE_URL', 'QQ_VOICE_TTS_API_KEY'])('requires %s when the deployment endpoint is configured', (key) => {
-    const result = validate({ [key]: '' });
+  it.each([
+    ['QQ_VOICE_TTS_BASE_URL', {}],
+    ['QQ_VOICE_TTS_API_KEY', {}],
+    ['QQ_VOICE_ASR_BASE_URL', { QQ_VOICE_ASR_API_KEY: 'test-only-secret' }],
+    ['QQ_VOICE_ASR_API_KEY', { QQ_VOICE_ASR_BASE_URL: 'http://127.0.0.1:5161' }],
+  ])('requires %s when the deployment endpoint is configured', (key, endpoint) => {
+    const result = validate({ ...endpoint, [key]: '' });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(key);
   });

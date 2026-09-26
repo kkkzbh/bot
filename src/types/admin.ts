@@ -23,6 +23,7 @@ export type BotServiceUnit =
   | 'cloudflared-qqbot-hbu-jw.service'
   | 'cloudflared-qqbot-genshin.service'
   | 'qqbot-voice-tts.service'
+  | 'qqbot-voice-asr.service'
   | 'qqbot-voice-tts-tailnet.service';
 
 export interface BotServiceStatus {

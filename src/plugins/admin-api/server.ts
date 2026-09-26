@@ -673,11 +673,14 @@ function isServerEnvFilePath(filePath: string | null | undefined): boolean {
 export function resolveManagedServiceUnits(
   baseFilePath: string | null | undefined,
   hasTtsEnvironment = false,
+  hasAsrEnvironment = false,
 ): readonly BotServiceUnit[] {
   if (isServerEnvFilePath(baseFilePath)) {
-    return hasTtsEnvironment
-      ? [...ADMIN_SERVER_SERVICE_UNITS, 'qqbot-voice-tts.service']
-      : ADMIN_SERVER_SERVICE_UNITS;
+    return [
+      ...ADMIN_SERVER_SERVICE_UNITS,
+      ...(hasTtsEnvironment ? ['qqbot-voice-tts.service' as const] : []),
+      ...(hasAsrEnvironment ? ['qqbot-voice-asr.service' as const] : []),
+    ];
   }
   return ADMIN_SERVICE_UNITS;
 }
@@ -798,7 +801,11 @@ export class AdminRuntimeManager {
   }
 
   get managedServiceUnits(): readonly BotServiceUnit[] {
-    return resolveManagedServiceUnits(this.envFiles.baseFilePath, existsSync(this.ttsEnvFilePath));
+    return resolveManagedServiceUnits(
+      this.envFiles.baseFilePath,
+      existsSync(this.ttsEnvFilePath),
+      existsSync(join(dirname(this.ttsEnvFilePath), '.env.voice-asr')),
+    );
   }
 
   private get systemdScope(): SystemdScope {

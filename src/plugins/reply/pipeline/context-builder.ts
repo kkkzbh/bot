@@ -1,6 +1,7 @@
 import type { Session } from 'koishi';
 import { resolveSessionDisplayName } from '../../shared/session/index.js';
 import { normalizeMentionLikeText } from '../../shared/mention-text.js';
+import { markVoiceInputText } from '../../shared/voice/index.js';
 import type { ReplyRuntimeRoomLike } from '../runtime/index.js';
 import {
   classifyReplyRoute,
@@ -138,7 +139,7 @@ export function buildReplyTurnInput(
       && session.state.qqVoice.transcript.trim().length > 0;
   const rawText = inputMessageText.trim() || normalizeInputText(stripped) || normalizeInputText(String(session.content ?? ''));
   return {
-    text: rawText,
+    text: hasVoiceInput ? markVoiceInputText(rawText) : rawText,
     imageParts,
     hasImageInput: imageCount > 0,
     imageCount,

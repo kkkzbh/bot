@@ -61,6 +61,51 @@ describe('qq voice plugin / voice', () => {
     );
   });
 
+  it.each([
+    [{}, { language: 'zh', style: 'white' }],
+    [{ voiceOutputLanguage: 'ja', voiceStyle: 'black' }, { language: 'ja', style: 'black' }],
+  ])('synthesizes with the configured voice language and style %j', async (pluginConfig, expected) => {
+    const synthesizeBodies: unknown[] = [];
+    const { ready, getExecutor, bot } = createHarness({ pluginConfig });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === 'http://127.0.0.1:8082/healthz') return new Response('ok', { status: 200 });
+        if (url === 'http://127.0.0.1:8082/synthesize') {
+          synthesizeBodies.push(JSON.parse(String(init?.body)));
+          return new Response(createTestWav(), { status: 200 });
+        }
+        throw new Error(`unexpected fetch: ${url}`);
+      }),
+    );
+
+    await ready();
+    await flushMicrotasks();
+
+    const session = createSession(bot, {
+      content: '请只发一句语音',
+      strippedContent: '请只发一句语音',
+      state: {
+        qqReplyTransport: {
+          capabilitySnapshot: { canMultiline: true, canVoice: true, source: 'cached', refreshedAt: Date.now() },
+        },
+      },
+    });
+    await getExecutor()?.(session, {
+      options: {
+        conversation: createPluginConversation('conv-voice-settings'),
+        inputMessage: createExecutorInputMessage('请只发一句语音'),
+        responseMessage: createReplyV2Response({
+          decision: 'reply',
+          outbound_messages: [{ type: 'voice', content: '收到。' }],
+        }),
+      },
+    });
+
+    expect(synthesizeBodies).toEqual([expect.objectContaining({ text: '收到。', ...expected })]);
+  });
+
   it('surfaces a natural failure message when an explicitly requested voice cannot be synthesized', async () => {
     const { ready, getExecutor, bot, chatluna } = createHarness();
     vi.stubGlobal(

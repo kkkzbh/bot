@@ -35,29 +35,25 @@ function input(text: string, options: Partial<TurnInput> = {}): TurnInput {
 }
 
 describe('modality director', () => {
-  it('admits private social voice but keeps the same group message in text', () => {
-    const privatePolicy = deriveModalityPolicy(input('晚安，我今天好累'), transport, {
+  it('leaves automatic voice to the model in private and group conversations', () => {
+    for (const isDirect of [true, false]) {
+      for (const text of ['晚安，我今天好累', '哈哈太离谱了', '帮我分析报错']) {
+        const policy = deriveModalityPolicy(input(text, { isDirect }), transport, {
+          stickerReady: true,
+        }, defaultPreference);
+        expect(policy.canVoice, text).toBe(true);
+        expect(policy.voiceReason, text).toBe('model_choice');
+      }
+    }
+    const unsupported = deriveModalityPolicy(input('晚安'), { ...transport, canVoice: false }, {
       stickerReady: true,
-      voiceReady: true,
     }, defaultPreference);
-    const groupPolicy = deriveModalityPolicy(
-      input('晚安，我今天好累', { isDirect: false }),
-      transport,
-      { stickerReady: true, voiceReady: true },
-      defaultPreference,
-    );
-
-    expect(privatePolicy.canVoice).toBe(true);
-    expect(privatePolicy.voiceReason).toBe('private_social_moment');
-    expect(groupPolicy.canVoice).toBe(false);
-    expect(groupPolicy.voiceReason).toBe('not_admitted');
+    expect(unsupported.canVoice).toBe(false);
   });
 
   it('honors explicit voice and sticker requests when transport supports them', () => {
     const policy = deriveModalityPolicy(input('用语音回我，再来个表情包'), transport, {
-      stickerReady: false,
-      voiceReady: false,
-    }, defaultPreference);
+      stickerReady: false }, defaultPreference);
 
     expect(policy).toMatchObject({
       canVoice: true,
@@ -89,7 +85,7 @@ describe('modality director', () => {
       const policy = deriveModalityPolicy(
         input(text),
         transport,
-        { stickerReady: true, voiceReady: true },
+        { stickerReady: true },
         defaultPreference,
       );
       expect(policy.voiceReason, text).toBe('explicit_request');
@@ -100,7 +96,7 @@ describe('modality director', () => {
       const policy = deriveModalityPolicy(
         input(text),
         transport,
-        { stickerReady: true, voiceReady: true },
+        { stickerReady: true },
         defaultPreference,
       );
       expect(policy.stickerReason, text).toBe('explicit_request');
@@ -111,12 +107,12 @@ describe('modality director', () => {
   it('leaves contextual sticker suitability to the model, including calm everyday conversation', () => {
     for (const text of ['准备喝杯茶', '今天有点累', '好，我记下了', '帮我分析报错', '朋友住院了']) {
       const policy = deriveModalityPolicy(input(text), transport,
-        { stickerReady: true, voiceReady: true }, defaultPreference);
+        { stickerReady: true }, defaultPreference);
       expect(policy.canSticker).toBe(true);
       expect(policy.stickerReason).toBe('model_choice');
     }
     const optedOut = deriveModalityPolicy(input('不要发表情包'), transport,
-      { stickerReady: true, voiceReady: true }, defaultPreference);
+      { stickerReady: true }, defaultPreference);
     expect(optedOut.canSticker).toBe(false);
   });
 
@@ -125,7 +121,7 @@ describe('modality director', () => {
       const policy = deriveModalityPolicy(
         input('收到啦', { isDirect, hasVoiceInput: true }),
         transport,
-        { stickerReady: true, voiceReady: false },
+        { stickerReady: true },
         defaultPreference,
       );
       expect(policy.canVoice).toBe(true);
@@ -179,6 +175,28 @@ describe('modality director', () => {
     expect(afterCooldown.canSticker).toBe(true);
   });
 
+  it('keeps voice available after a delivered voice reply', () => {
+    const director = new ModalityDirector();
+    director.beginTurn({
+      turnId: 'turn-1',
+      conversationKey: 'conversation-1',
+      input: input('晚安'),
+      transport,
+      preference: defaultPreference,
+    });
+    director.recordDelivered('turn-1', 'voice');
+    director.finishTurn('turn-1');
+
+    const next = director.beginTurn({
+      turnId: 'turn-2',
+      conversationKey: 'conversation-1',
+      input: input('晚安'),
+      transport,
+      preference: defaultPreference,
+    });
+    expect(next.canVoice).toBe(true);
+  });
+
   it('does not treat informational modality mentions as current requests', () => {
     const cases = [
       '语音消息是什么格式',
@@ -192,10 +210,10 @@ describe('modality director', () => {
       const policy = deriveModalityPolicy(
         input(text),
         transport,
-        { stickerReady: true, voiceReady: true },
+        { stickerReady: true },
         defaultPreference,
       );
-      expect(policy.canVoice).toBe(false);
+      expect(policy.voiceReason).not.toBe('explicit_request');
       expect(policy.stickerReason).not.toBe('explicit_request');
     }
   });
@@ -216,7 +234,7 @@ describe('modality director', () => {
       const policy = deriveModalityPolicy(
         input(text),
         transport,
-        { stickerReady: true, voiceReady: true },
+        { stickerReady: true },
         defaultPreference,
       );
       expect(policy.voiceReason, text).not.toBe('explicit_request');
@@ -234,7 +252,7 @@ describe('modality director', () => {
       const policy = deriveModalityPolicy(
         input(text),
         transport,
-        { stickerReady: true, voiceReady: true },
+        { stickerReady: true },
         defaultPreference,
       );
       if (text.includes('语音')) expect(policy.voiceReason, text).toBe('explicit_request');
@@ -244,11 +262,10 @@ describe('modality director', () => {
     const reversed = deriveModalityPolicy(
       input('给我发一段语音，不过算了，不要发语音了'),
       transport,
-      { stickerReady: true, voiceReady: true },
+      { stickerReady: true },
       defaultPreference,
     );
-    expect(reversed.voiceReason).toBe('not_admitted');
-    expect(reversed.canVoice).toBe(false);
+    expect(reversed.voiceReason).toBe('model_choice');
   });
 
   it('suppresses automatic modalities after a stored preference', () => {
@@ -259,19 +276,19 @@ describe('modality director', () => {
     const social = deriveModalityPolicy(
       input('晚安，我今天好累'),
       transport,
-      { stickerReady: true, voiceReady: true },
+      { stickerReady: true },
       preference,
     );
     const casual = deriveModalityPolicy(
       input('哈哈太离谱了'),
       transport,
-      { stickerReady: true, voiceReady: true },
+      { stickerReady: true },
       preference,
     );
     const voiceReply = deriveModalityPolicy(
       input('收到', { hasVoiceInput: true }),
       transport,
-      { stickerReady: true, voiceReady: true },
+      { stickerReady: true },
       preference,
     );
 
@@ -288,7 +305,7 @@ describe('modality director', () => {
     const policy = deriveModalityPolicy(
       input('能不能给我发一段语音，再来个表情包'),
       transport,
-      { stickerReady: false, voiceReady: false },
+      { stickerReady: false },
       preference,
     );
 

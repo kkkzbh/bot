@@ -1,5 +1,5 @@
 import { HumanMessage, type MessageContent, type MessageContentComplex } from '@langchain/core/messages';
-import { mergeVoiceInputText } from '../shared/voice/index.js';
+import { markVoiceInputText, mergeVoiceInputText } from '../shared/voice/index.js';
 import type { RealtimeMessageEntry } from './types.js';
 
 function formatSpeakerName(name: string): string {
@@ -27,7 +27,8 @@ function mergeVisibleText(baseText: string, extraText: string): string {
 }
 
 export function buildRealtimeVisibleText(entry: RealtimeMessageEntry): string {
-  return mergeVisibleText(entry.text, entry.voiceTranscript ?? '');
+  const visibleText = mergeVisibleText(entry.text, entry.voiceTranscript ?? '');
+  return entry.voiceTranscript ? markVoiceInputText(visibleText) : visibleText;
 }
 
 function formatSpeakerTaggedContent(

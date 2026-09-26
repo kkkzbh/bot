@@ -146,8 +146,8 @@ WantedBy=qqbot.target
 writeUnit(systemdDir, 'qqbot-koishi.service', `
 [Unit]
 Description=QQBot Koishi Service
-After=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service qqbot-voice-tts.service
-Wants=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service qqbot-voice-tts.service
+After=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service qqbot-voice-tts.service qqbot-voice-asr.service
+Wants=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service qqbot-voice-tts.service qqbot-voice-asr.service
 PartOf=qqbot.target
 
 [Service]
@@ -219,6 +219,36 @@ KillMode=control-group
 WantedBy=qqbot.target
 `);
 
+writeUnit(systemdDir, 'qqbot-voice-asr.service', `
+[Unit]
+Description=QQBot CPU Voice Recognition
+After=network-online.target
+Wants=network-online.target
+PartOf=qqbot.target
+ConditionPathExists=${sharedDir}/.env.voice-asr
+
+[Service]
+Type=exec
+User=qqbot
+Group=qqbot
+WorkingDirectory=${data}/voice/asr-runtime
+EnvironmentFile=${sharedDir}/.env.voice-asr
+Environment=PYTHONUNBUFFERED=1
+ExecStart=${data}/voice/asr-runtime/venv/bin/python -m uvicorn app:APP --app-dir ${app}/docker/voice-asr --host \${VOICE_ASR_HOST} --port \${VOICE_ASR_PORT}
+ExecStartPost=/usr/bin/python3 ${app}/docker/voice-asr/wait-ready.py
+MemoryMax=1G
+MemorySwapMax=0
+OOMPolicy=kill
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=90
+TimeoutStopSec=15
+KillMode=control-group
+
+[Install]
+WantedBy=qqbot.target
+`);
+
 writeUnit(systemdDir, 'cloudflared-qqbot-hbu-jw.service', `
 [Unit]
 Description=Cloudflare Tunnel qqbot-hbu-jw
@@ -281,7 +311,7 @@ WantedBy=multi-user.target
 writeUnit(systemdDir, 'qqbot.target', `
 [Unit]
 Description=QQBot Application Stack Target
-Wants=qqbot-llbot.service qqbot-koishi.service qqbot-open-terminal.service qqbot-voice-tts.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service
+Wants=qqbot-llbot.service qqbot-koishi.service qqbot-open-terminal.service qqbot-voice-tts.service qqbot-voice-asr.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service
 After=qqbot-llbot.service
 
 [Install]

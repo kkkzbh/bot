@@ -17,6 +17,8 @@ RUN python -m pip install --upgrade pip setuptools wheel \
 
 COPY app.py /app/app.py
 
+ENV VOICE_ASR_MODEL_DIR=/data/voice/asr/sense-voice
+
 EXPOSE 8080
 
 CMD ["uvicorn", "app:APP", "--host", "0.0.0.0", "--port", "8080"]
