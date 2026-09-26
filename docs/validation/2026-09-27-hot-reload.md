@@ -19,3 +19,12 @@
 ## 验证边界
 
 本地未启动 QQ/OneBot 完整栈。学习通测试的网络和 QQ 发送边界受控，未操作真实课程或签到。配置重载的插件生命周期验证不等同于所有插件在任意在途负载下都能无缝热更新代码。
+
+## km6 验收
+
+- `deploy/deploy.sh km6` 成功部署代码提交 `f3f3c01`，安装器服务与运行时检查通过。
+- 通过原生 Console `manager/reload` 连续更新回复插件三次，最后恢复原配置。保存结果保持 `voiceOutputLanguage: zh`，原始配置和环境变量表达式完整保留。
+- 重载期间 Koishi 进程保持运行；重载后 PID 为 `4112293`，服务启动时间早于三次重载。
+- 使用 `qqbot-group-probe` 流程、独立临时群和 `sakiko` 预设请求中文语音。探针报告 `terminalStatus: delivered`、`timeout: false`、`firstErrorSignature: null`，捕获一次语音发送。
+- 同时段 TTS 上游 `/tts` 和网关 `/synthesize` 均返回 HTTP 200。探针正常退出并完成隔离数据清理，未向真实 QQ 群发送测试内容。
+- 本地脱敏结果：`.runtime/tmp/hot-reload-live-probe.json`；部署日志：`.runtime/tmp/hot-reload-deploy.log`。
