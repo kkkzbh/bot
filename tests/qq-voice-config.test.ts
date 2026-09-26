@@ -88,6 +88,15 @@ describe('qq voice plugin / config', () => {
     ).not.toThrow();
   });
 
+  it.each(['asrBaseUrl', 'ttsBaseUrl'] as const)('rejects unresolved or malformed %s at configuration time without leaking its value', key => {
+    for (const value of ['${{ env.PRIVATE_ENDPOINT }}', 'relative/private', 'file:///private', 'https://user:private@example.test']) {
+      expect(() => createHarness({ pluginConfig: { [key]: value } })).toThrow(`QQ voice ${key} must be`);
+      try { createHarness({ pluginConfig: { [key]: value } }); } catch (error) {
+        expect((error as Error).message).not.toContain(value);
+      }
+    }
+  });
+
   it('does not preheat canSendRecord during ready', async () => {
     const { ready, bot } = createHarness();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));

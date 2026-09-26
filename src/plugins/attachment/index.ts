@@ -121,7 +121,7 @@ type ContextWithAttachment = Context & {
   };
   chatluna: {
     chatChain?: {
-      middleware: (name: string, middleware: (session: unknown, context: unknown) => Promise<number>) => {
+      middleware: (name: string, middleware: (session: unknown, context: unknown) => Promise<number>, owner: Context) => {
         after: (name: string) => any;
         before: (name: string) => any;
       };
@@ -1323,7 +1323,7 @@ export function apply(ctx: Context, config: Config): void {
         }
 
         return CHAT_CHAIN_CONTINUE;
-      })
+      }, ctx)
       .after('transform_chat_message')
       .before('qqbot_turn_context');
 
@@ -1382,7 +1382,7 @@ export function apply(ctx: Context, config: Config): void {
         }
 
         return CHAT_CHAIN_CONTINUE;
-      })
+      }, ctx)
       .after('qqbot_attachment_archive')
       .after('qqbot_turn_context');
 

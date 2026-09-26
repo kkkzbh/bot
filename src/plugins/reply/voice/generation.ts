@@ -442,7 +442,7 @@ type ChatLunaLike = {
     }) => void;
   };
   chatChain?: {
-    middleware: (name: string, middleware: (session: unknown, context: unknown) => Promise<number>) => {
+    middleware: (name: string, middleware: (session: unknown, context: unknown) => Promise<number>, owner: Context) => {
       after: (name: string) => { before: (name: string) => unknown };
       before: (name: string) => unknown;
     };
@@ -527,6 +527,16 @@ export function createVoiceRuntimeConfig(config: Config): RuntimeConfig {
 }
 
 function assertVoiceRuntimeConfig(runtime: RuntimeConfig): void {
+  for (const key of ['asrBaseUrl', 'ttsBaseUrl'] as const) {
+    if (!runtime[key]) continue;
+    let url: URL;
+    try { url = new URL(runtime[key]); } catch {
+      throw new Error(`QQ voice ${key} must be an absolute HTTP(S) URL.`);
+    }
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+      throw new Error(`QQ voice ${key} must be an HTTP(S) base URL without credentials, query or fragment.`);
+    }
+  }
   if (runtime.inputEnabled && !runtime.asrBaseUrl) {
     throw new Error('QQ voice input is enabled but QQ_VOICE_ASR_BASE_URL is empty.');
   }
@@ -3101,7 +3111,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           throw error;
         }
         return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-      }) as ChatLunaChainBuilderLike;
+      }, ctx) as ChatLunaChainBuilderLike;
     prepareBuilder.after('read_chat_message');
     prepareBuilder.after('resolve_conversation');
     prepareBuilder.after('chatluna_model_guard');
@@ -3142,7 +3152,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           if (runId) finishReplyRun(session, runId);
           throw error;
         }
-      }) as ChatLunaChainBuilderLike;
+      }, ctx) as ChatLunaChainBuilderLike;
     policyBuilder.after('qqbot_turn_context');
     policyBuilder.after('qqbot_sticker_policy');
     policyBuilder.before('lifecycle-handle_command');
@@ -3245,7 +3255,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           finishReplyRun(session, runId);
           throw error;
         }
-      }) as ChatLunaChainBuilderLike;
+      }, ctx) as ChatLunaChainBuilderLike;
     promptCompilerBuilder.after('qqbot_reply_transport_policy');
     promptCompilerBuilder.after('qqbot_turn_context');
     promptCompilerBuilder.after('qqbot_sticker_policy');
@@ -3267,7 +3277,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         if (context.options) context.options.responseMessage = null;
         finishReplyRun(session, runId);
         return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
-      }) as ChatLunaChainBuilderLike;
+      }, ctx) as ChatLunaChainBuilderLike;
     requestGuardBuilder.after('qqbot_reply_prompt_compiler');
     requestGuardBuilder.before('lifecycle-request_conversation');
 
@@ -3294,7 +3304,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           );
         }
         return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-      }) as ChatLunaChainBuilderLike;
+      }, ctx) as ChatLunaChainBuilderLike;
     historyCompressionBuilder.after('qqbot_reply_request_guard');
     historyCompressionBuilder.before('lifecycle-request_conversation');
 
@@ -3614,7 +3624,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         } finally {
           finishReplyRun(session, runId, executorError);
         }
-      }) as ChatLunaChainBuilderLike;
+      }, ctx) as ChatLunaChainBuilderLike;
     executorBuilder.after('request_conversation');
     executorBuilder.before('censor');
     replyRuntimeMiddlewaresRegistered = true;

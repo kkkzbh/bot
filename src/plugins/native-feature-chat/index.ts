@@ -70,6 +70,7 @@ type NativeFeatureChatLuna = ChatLunaHistoryServiceLike & {
     middleware: (
       name: string,
       middleware: (session: unknown, context: unknown) => Promise<number>,
+      owner: Context,
     ) => ChainHookBuilder;
   };
 };
@@ -348,7 +349,7 @@ export function apply(ctx: Context, _config: Config = {}): void {
           },
         });
         return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-      })
+      }, ctx)
       .after('qqbot_turn_context')
       .before('qqbot_reply_transport_policy')
       .before('lifecycle-handle_command');

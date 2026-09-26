@@ -1,0 +1,39 @@
+diff --git a/lib/shared.js b/lib/shared.js
+index 401f7b49c1cf4097c290f2408fc5dbbb1ab1e8cc..b18044aa0646dbd40aaad5b55ec774c61b6f98cc 100644
+--- a/lib/shared.js
++++ b/lib/shared.js
+@@ -295,7 +295,7 @@ var Loader = class _Loader {
+         return;
+       }
+       fork[kUpdate] = true;
+-      fork.update(config);
++      fork.update(name === 'group' ? config : this.interpolate(config));
+     } else {
+       if (!this.isTruthyLike(meta.$if)) return;
+       this.logUpdate("apply", parent, key);
+diff --git a/lib/shared.mjs b/lib/shared.mjs
+index bba176de1364d8b6eaad881c3a2544ee87d2425c..b8669af49a847d6feb27cb3d494fd600d546f78f 100644
+--- a/lib/shared.mjs
++++ b/lib/shared.mjs
+@@ -268,7 +268,7 @@ var Loader = class _Loader {
+         return;
+       }
+       fork[kUpdate] = true;
+-      fork.update(config);
++      fork.update(name === 'group' ? config : this.interpolate(config));
+     } else {
+       if (!this.isTruthyLike(meta.$if)) return;
+       this.logUpdate("apply", parent, key);
+diff --git a/src/shared.ts b/src/shared.ts
+index f8f60dff8af5e36fe8e9a75f74536553bc52f224..b7af9707cb4769999099a9661b61432d173f73d8 100644
+--- a/src/shared.ts
++++ b/src/shared.ts
+@@ -332,7 +332,7 @@ export abstract class Loader {
+         return
+       }
+       fork[kUpdate] = true
+-      fork.update(config)
++      fork.update(name === 'group' ? config : this.interpolate(config))
+     } else {
+       if (!this.isTruthyLike(meta.$if)) return
+       this.logUpdate('apply', parent, key)

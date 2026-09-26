@@ -57,7 +57,7 @@ type ChatLunaLike = {
     findModel?: (fullModelName: string) => { value?: unknown } | null | undefined;
   };
   chatChain?: {
-    middleware: (name: string, middleware: (session: unknown, context: unknown) => Promise<number>) => ChainHookBuilder;
+    middleware: (name: string, middleware: (session: unknown, context: unknown) => Promise<number>, owner: Context) => ChainHookBuilder;
   };
 };
 
@@ -242,7 +242,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           }
         }
         return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-      })
+      }, ctx)
       .after('read_chat_message')
       .before('lifecycle-handle_command');
 
@@ -352,7 +352,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         }
 
         return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-      })
+      }, ctx)
       .after('resolve_conversation')
       .before('resolve_model');
     modelGuardRegistered = true;

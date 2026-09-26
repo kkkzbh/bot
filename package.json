@@ -107,5 +107,10 @@
     "vue": "^3.5.39",
     "vue-tsc": "^3.3.7",
     "ws": "^8.21.1"
+  },
+  "pnpm": {
+    "patchedDependencies": {
+      "@koishijs/loader@4.6.11": "patches/@koishijs__loader@4.6.11.patch"
+    }
   }
 }

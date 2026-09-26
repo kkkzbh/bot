@@ -180,6 +180,33 @@ both `allowedGroups` and a `$filter` stops installation until they are reconcile
 The application directory is writable by qqbot because the native loader saves
 configuration by atomic rename. Configuration files remain private (0600).
 
+### Hot configuration reload
+
+Saving a plugin's settings in Console reconfigures that plugin without restarting
+Koishi. The pinned `@koishijs/loader@4.6.11` patch in `patches/` resolves expressions
+before updating leaf plugins, just as initial loading does. Group configurations
+retain their child expressions, and YAML retains the original expressions rather
+than resolved secrets. Install with the repository's pinned pnpm and lockfile so
+the patch is applied. When upgrading the loader, run `koishi-config-reload.test.ts`
+against the new version before removing or updating the patch.
+
+Reply, model guard, stickers, attachments and native feature chat register their
+ChatLuna middleware with the owning plugin context. Unloading releases those
+handlers before the replacement registers them. Invalid voice service URLs fail
+at configuration time without logging their values.
+
+Chaoxing stops admitting work, stops its timers, interrupts study execution at a
+checkpoint and waits for admitted requests and account operations to settle.
+The replacement then recovers persisted jobs. A cancelled intermediate reload
+cannot start a worker. In-flight upstream requests may delay this handover until
+they complete or time out; pending account commands receive a retry message.
+
+These guarantees cover configuration updates with the existing database and
+infrastructure services running. Changing shared environment files, application
+code, database drivers or transport services still uses a service restart and the
+deployment workflow. Other plugins' in-flight workloads require their own
+lifecycle verification.
+
 The QQBot operations extension exposes Start, Stop and Restart. Internal components
 appear in a collapsed status section.
 
@@ -273,7 +300,8 @@ The deploy verifier checks that the CPU model is ready. Deployments snapshot
 and restore its systemd unit together with other application units.
 
 After changing the gateway configuration, restart `qqbot-voice-tts.service`.
-After changing the bot endpoint or plugin settings, restart `qqbot-koishi.service`.
+After changing the bot's shared environment files, restart `qqbot-koishi.service`.
+Save language, voice style and other plugin settings in Console to hot reload them.
 Use `curl -fsS http://127.0.0.1:5162/healthz` on km6 to inspect model health.
 
 ## CPU voice recognition

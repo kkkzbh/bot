@@ -28,6 +28,7 @@ import { ChaoxingProtocolError, ChaoxingUserError, type ChaoxingJob, type Chaoxi
 import { renderChaoxingBindPage } from './web/bind-page.js';
 import { renderChaoxingSignActionPage } from './web/sign-action-page.js';
 import { ChaoxingWorker, formatJobStatus, parseAnswerJobProgress, type ChaoxingNotifier } from './worker.js';
+import { ChaoxingRuntimeLifetime, ChaoxingRuntimeStoppedError } from './runtime-lifetime.js';
 
 export const name = 'chaoxing';
 export const inject = { required: ['server', 'database', 'nativeFeatureChat', 'puppeteer'] } as const;
@@ -127,12 +128,16 @@ interface Services {
   store: ChaoxingTaskStore;
   worker: ChaoxingWorker;
   coordinator: ChaoxingOwnerCoordinator;
+  lifetime: ChaoxingRuntimeLifetime;
   menu: ChaoxingMenuService;
   puppeteer: ChaoxingMenuPuppeteerLike;
 }
 
-export function apply(ctx: Context, config: Config): void {
+export async function apply(ctx: Context, config: Config): Promise<void> {
   const runtime = resolveRuntimeConfig(ctx, config);
+  const lifetime = new ChaoxingRuntimeLifetime(ctx.root);
+  ctx.on('dispose', () => lifetime.stop());
+  if (!await lifetime.activate()) return;
   const serviceCtx = ctx as unknown as ChaoxingServicesContext;
   ensureChaoxingTables(ctx);
   const store = new ChaoxingTaskStore(serviceCtx.database);
@@ -171,10 +176,18 @@ export function apply(ctx: Context, config: Config): void {
     pollIntervalMs: runtime.workerPollIntervalMs,
     signWatchIntervalMs: runtime.signWatchIntervalMs,
   });
+  let syncTimer: ReturnType<typeof setInterval> | null = null;
+  let initialSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  lifetime.onStop(async () => {
+    if (initialSyncTimer) clearTimeout(initialSyncTimer);
+    if (syncTimer) clearInterval(syncTimer);
+    await worker.stop();
+  });
+  lifetime.onStop(() => coordinator.stop());
   const menu = new ChaoxingMenuService(serviceCtx.puppeteer);
-  const services: Services = { auth, catalog, deadline, sign, signAction, answer, store, worker, coordinator, menu, puppeteer: serviceCtx.puppeteer };
+  const services: Services = { auth, catalog, deadline, sign, signAction, answer, store, worker, coordinator, lifetime, menu, puppeteer: serviceCtx.puppeteer };
 
-  registerWebRoutes(serviceCtx, auth, signAction, runtime);
+  registerWebRoutes(serviceCtx, auth, signAction, runtime, lifetime);
   const commands = registerCommands(ctx, serviceCtx.nativeFeatureChat, services);
   const unregister = serviceCtx.nativeFeatureChat.registerCapability({
     id: 'chaoxing',
@@ -183,23 +196,28 @@ export function apply(ctx: Context, config: Config): void {
   });
   ctx.on('dispose', unregister);
 
-  let syncTimer: ReturnType<typeof setInterval> | null = null;
-  let initialSyncTimer: ReturnType<typeof setTimeout> | null = null;
   ctx.on('ready', async () => {
-    await store.cleanupExpiredChallenges(Date.now());
-    await store.recoverInterruptedSignActions(Date.now());
-    await store.cleanupExpiredSignActions(Date.now());
-    await store.recoverInterruptedJobs(Date.now());
-    worker.start();
-    const backoff = createDeadlineSyncBackoff(runtime.deadlineSyncIntervalMs);
-    const sync = (): void => { void syncDeadlines(store, deadline, coordinator, backoff); };
-    initialSyncTimer = setTimeout(sync, Math.min(10_000, runtime.deadlineSyncIntervalMs));
-    syncTimer = setInterval(sync, runtime.deadlineSyncIntervalMs);
-  });
-  ctx.on('dispose', () => {
-    worker.stop();
-    if (initialSyncTimer) clearTimeout(initialSyncTimer);
-    if (syncTimer) clearInterval(syncTimer);
+    try {
+      await lifetime.run(async () => {
+        await store.cleanupExpiredChallenges(Date.now());
+        await store.recoverInterruptedSignActions(Date.now());
+        await store.cleanupExpiredSignActions(Date.now());
+        await store.recoverInterruptedJobs(Date.now());
+        lifetime.signal.throwIfAborted();
+        worker.start();
+        const backoff = createDeadlineSyncBackoff(runtime.deadlineSyncIntervalMs);
+        const sync = (): void => {
+          void lifetime.run(() => syncDeadlines(store, deadline, coordinator, backoff)).catch(error => {
+            if (error instanceof ChaoxingRuntimeStoppedError) return;
+            logger.warn('deadline sync failed: %s', error instanceof Error ? error.message : String(error));
+          });
+        };
+        initialSyncTimer = setTimeout(sync, Math.min(10_000, runtime.deadlineSyncIntervalMs));
+        syncTimer = setInterval(sync, runtime.deadlineSyncIntervalMs);
+      });
+    } catch (error) {
+      if (!(error instanceof ChaoxingRuntimeStoppedError)) throw error;
+    }
   });
   logger.info('Chaoxing bind page registered at %s.', runtime.bindPagePath);
 }
@@ -209,7 +227,7 @@ function registerCommands(ctx: Context, nativeFeatureChat: NativeFeatureChatServ
     const text = commandText(session);
     try {
       const identity = resolveOwnerIdentity(session);
-      const operation = () => executeCommand(command, identity, services);
+      const operation = () => services.lifetime.run(() => executeCommand(command, identity, services));
       const reply = requiresChaoxingSession(command)
         ? await services.coordinator.run(identity.ownerKey, operation)
         : await operation();
@@ -373,10 +391,17 @@ function registerWebRoutes(
   auth: ChaoxingAuthService,
   signAction: ChaoxingSignActionService,
   runtime: RuntimeConfig,
+  lifetime: ChaoxingRuntimeLifetime,
 ): void {
+  const track = (handler: (koaCtx: any) => void | Promise<void>) => async (koaCtx: any): Promise<void> => {
+    try { await lifetime.run(async () => handler(koaCtx)); } catch (error) {
+      if (!(error instanceof ChaoxingRuntimeStoppedError)) throw error;
+      writeJson(koaCtx, 503, { ok: false, message: error.message });
+    }
+  };
   const qrArmPath = `${runtime.signActionPagePath}/arm`;
   const qrDecoderPath = `${runtime.signActionPagePath}/${QR_DECODER_ASSET_NAME}`;
-  ctx.server.get(runtime.bindPagePath, async (koaCtx: any) => {
+  ctx.server.get(runtime.bindPagePath, track(async (koaCtx: any) => {
     const token = requestToken(koaCtx);
     try {
       const state = await auth.resolveBindPage(token);
@@ -389,15 +414,15 @@ function registerWebRoutes(
     } catch (error) {
       writeHtml(koaCtx, 400, renderChaoxingBindPage({ qq: '', state: 'invalid', message: toUserMessage(error) }));
     }
-  });
-  ctx.server.get(runtime.bindStatusPath, async (koaCtx: any) => {
+  }));
+  ctx.server.get(runtime.bindStatusPath, track(async (koaCtx: any) => {
     try {
       writeJson(koaCtx, 200, await auth.pollQrLogin(requestToken(koaCtx)));
     } catch (error) {
       writeJson(koaCtx, 400, { kind: 'error', message: toUserMessage(error) });
     }
-  });
-  ctx.server.post(runtime.passwordSubmitPath, async (koaCtx: any) => {
+  }));
+  ctx.server.post(runtime.passwordSubmitPath, track(async (koaCtx: any) => {
     const body = await readRequestBody(koaCtx);
     const token = String(body.token ?? '').trim();
     const username = String(body.username ?? '');
@@ -416,8 +441,8 @@ function registerWebRoutes(
         username, persistCredentialConsent, message: toUserMessage(error),
       }));
     }
-  });
-  ctx.server.get(runtime.signActionPagePath, async (koaCtx: any) => {
+  }));
+  ctx.server.get(runtime.signActionPagePath, track(async (koaCtx: any) => {
     const token = requestToken(koaCtx);
     const nonce = randomBytes(18).toString('base64');
     setSignActionSecurityHeaders(koaCtx, nonce);
@@ -441,15 +466,15 @@ function registerWebRoutes(
         message: actionErrorMessage(error),
       }));
     }
-  });
-  ctx.server.get(qrDecoderPath, (koaCtx: any) => {
+  }));
+  ctx.server.get(qrDecoderPath, track((koaCtx: any) => {
     koaCtx.status = 200;
     koaCtx.set('content-type', 'application/javascript; charset=utf-8');
     koaCtx.set('cache-control', 'public, max-age=31536000, immutable');
     koaCtx.set('x-content-type-options', 'nosniff');
     koaCtx.body = QR_DECODER_SOURCE;
-  });
-  ctx.server.post(qrArmPath, async (koaCtx: any) => {
+  }));
+  ctx.server.post(qrArmPath, track(async (koaCtx: any) => {
     try {
       const body = await readRequestBody(koaCtx);
       const armed = await signAction.armQr(String(body.token ?? '').trim());
@@ -457,8 +482,8 @@ function registerWebRoutes(
     } catch (error) {
       writeJson(koaCtx, 400, { ok: false, message: actionErrorMessage(error) });
     }
-  });
-  ctx.server.post(runtime.signActionPagePath, async (koaCtx: any) => {
+  }));
+  ctx.server.post(runtime.signActionPagePath, track(async (koaCtx: any) => {
     try {
       const submission = await readSignActionSubmission(koaCtx);
       const token = requestToken(koaCtx) || String(submission.body?.token ?? '').trim();
@@ -471,7 +496,7 @@ function registerWebRoutes(
     } catch (error) {
       writeJson(koaCtx, 400, { ok: false, message: actionErrorMessage(error) });
     }
-  });
+  }));
 }
 
 function resolveRuntimeConfig(ctx: Context, config: Config): RuntimeConfig {
@@ -547,6 +572,7 @@ async function syncDeadlines(store: ChaoxingTaskStore, deadline: ChaoxingDeadlin
       await coordinator.run(identity.ownerKey, () => deadline.syncIdentity(identity, true));
       backoff.succeeded(identity.ownerKey);
     } catch (error) {
+      if (error instanceof ChaoxingRuntimeStoppedError) throw error;
       const reason = error instanceof Error ? error.message : String(error);
       const delayMs = backoff.failed(identity.ownerKey, reason);
       if (delayMs == null) logger.warn('deadline sync failed: owner=%s reason=%s', identity.ownerKey, reason);
@@ -614,7 +640,7 @@ function resolveOwnerIdentity(session: Session): OwnerIdentity {
 }
 
 function toUserMessage(error: unknown): string {
-  if (error instanceof ChaoxingUserError) return error.message;
+  if (error instanceof ChaoxingUserError || error instanceof ChaoxingRuntimeStoppedError) return error.message;
   logger.warn('chaoxing operation failed: %s', error instanceof Error ? error.message : String(error));
   return '学习通操作失败，请稍后重试。';
 }

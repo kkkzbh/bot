@@ -1,5 +1,6 @@
 import { formatAnswerDraft } from './answer-service.js';
 import { Logger } from 'koishi';
+import { ChaoxingRuntimeStoppedError } from './runtime-lifetime.js';
 import type { ChaoxingAuthService } from './auth-service.js';
 import type { ChaoxingOwnerCoordinator } from './owner-coordinator.js';
 import type { ChaoxingSignActionService } from './sign-action-service.js';
@@ -34,7 +35,8 @@ const logger = new Logger('chaoxing-worker');
 
 export class ChaoxingWorker {
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private busy = false;
+  private active: Promise<boolean> | null = null;
+  private closed = false;
   private stopped = true;
 
   constructor(
@@ -50,36 +52,45 @@ export class ChaoxingWorker {
   ) {}
 
   start(): void {
+    if (this.closed) throw new ChaoxingRuntimeStoppedError();
     if (!this.stopped) return;
     this.stopped = false;
     this.schedule(0);
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
+    this.closed = true;
     this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    this.studyRunner.stop();
+    await this.active;
   }
 
   wake(): void {
-    if (this.stopped || this.busy) return;
+    if (this.stopped || this.active) return;
     if (this.timer) clearTimeout(this.timer);
     this.schedule(0);
   }
 
-  async runOnce(): Promise<boolean> {
-    if (this.busy) return false;
-    this.busy = true;
+  runOnce(): Promise<boolean> {
+    if (this.closed || this.active) return Promise.resolve(false);
+    this.active = this.processNext().finally(() => { this.active = null; });
+    return this.active;
+  }
+
+  private async processNext(): Promise<boolean> {
     try {
       const queued = await this.store.nextQueuedJob(this.now());
-      if (!queued) return false;
+      if (this.closed || !queued) return false;
       await this.store.markJobRunning(queued.id, this.now());
       const job = await this.store.getJob(queued.id);
-      if (!job || job.status !== 'running') return true;
+      if (this.closed || !job || job.status !== 'running') return true;
       await this.coordinator.run(job.ownerKey, () => this.dispatch(job));
       return true;
-    } finally {
-      this.busy = false;
+    } catch (error) {
+      if (error instanceof ChaoxingRuntimeStoppedError) return false;
+      throw error;
     }
   }
 
@@ -106,12 +117,14 @@ export class ChaoxingWorker {
     try {
       if (job.type === 'study') {
         const progress = await this.studyRunner.runStudy(job);
+        if (this.closed) return;
         await this.store.finishJob(job.id, 'succeeded', { progress, result: progress }, this.now());
         await this.sendNotification(job, identity, `学习通刷课任务 #${job.id} 已完成：处理 ${progress.completedTasks} 项，跳过 ${progress.skippedTasks} 项。`);
         return;
       }
       if (job.type === 'answer') {
         const progress = await this.studyRunner.prepareAnswer(job);
+        if (this.closed) return;
         if (!progress) {
           await this.store.finishJob(job.id, 'succeeded', { result: { message: '没有未完成的章节测验。' } }, this.now());
           await this.sendNotification(job, identity, `学习通答题任务 #${job.id}：没有找到未完成的章节测验。`);
@@ -127,7 +140,7 @@ export class ChaoxingWorker {
       }
       throw new Error(`unsupported chaoxing job type: ${job.type}`);
     } catch (error) {
-      if (error instanceof JobCancelledError) return;
+      if (error instanceof JobCancelledError || error instanceof ChaoxingRuntimeStoppedError) return;
       const current = await this.store.getJob(job.id);
       if (!current || current.status === 'cancelled') return;
       let failure = error;

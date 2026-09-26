@@ -39,7 +39,7 @@ describe('chaoxing command availability', () => {
     let held: Promise<void> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      apply(ctx as any,{publicBaseUrl:'https://example.test'});
+      await apply(ctx as any,{publicBaseUrl:'https://example.test'});
       held=invoke('学习通绑定');
       await entered;
       await Promise.race([

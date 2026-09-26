@@ -3,6 +3,7 @@ import type { ChaoxingAuthService, ChaoxingAuthenticatedSession } from './auth-s
 import type { ChaoxingCatalogService } from './catalog-service.js';
 import type { ChaoxingClient, ChaoxingTaskAttachment, ChaoxingTaskCardDefaults } from './client.js';
 import type { ChaoxingTaskStore } from './store.js';
+import { ChaoxingRuntimeStoppedError } from './runtime-lifetime.js';
 import {
   ChaoxingProtocolError,
   ChaoxingUserError,
@@ -48,6 +49,11 @@ export interface ChaoxingAnswerJobProgress {
 }
 
 export class ChaoxingStudyRunner {
+  private readonly shutdown = new AbortController();
+
+  stop(): void {
+    this.shutdown.abort(new ChaoxingRuntimeStoppedError());
+  }
   constructor(
     private readonly authService: ChaoxingAuthService,
     private readonly catalogService: ChaoxingCatalogService,
@@ -60,6 +66,7 @@ export class ChaoxingStudyRunner {
   ) {}
 
   async runStudy(job: ChaoxingJob): Promise<ChaoxingStudyProgress> {
+    await this.assertRunning(job.id);
     const identity = jobIdentity(job);
     const course = await this.resolveJobCourse(identity, job);
     const chapterResult = await this.catalogService.listChapters(identity, course.courseId);
@@ -155,6 +162,7 @@ export class ChaoxingStudyRunner {
   }
 
   async prepareAnswer(job: ChaoxingJob): Promise<ChaoxingAnswerJobProgress | null> {
+    await this.assertRunning(job.id);
     const identity = jobIdentity(job);
     const course = await this.resolveJobCourse(identity, job);
     const { chapters } = await this.catalogService.listChapters(identity, course.courseId);
@@ -331,7 +339,9 @@ export class ChaoxingStudyRunner {
   }
 
   private async assertRunning(jobId: number): Promise<void> {
+    this.shutdown.signal.throwIfAborted();
     const current = await this.store.getJob(jobId);
+    this.shutdown.signal.throwIfAborted();
     if (!current || current.status !== 'running') throw new JobCancelledError();
   }
 
