@@ -1329,6 +1329,7 @@ function registerReplyRunRequestModelGuard(args: {
   session: SessionWithVoiceState;
   runId: string;
   conversationId?: string;
+  requestSignal: AbortSignal | null;
   finishRun: (requestSettlementError?: unknown) => boolean;
   normalizeHistory: (
     visibleText: string,
@@ -1339,11 +1340,14 @@ function registerReplyRunRequestModelGuard(args: {
     session,
     runId,
     conversationId,
+    requestSignal,
     finishRun,
     normalizeHistory,
   } = args;
   setReplyRequestModelErrorHandler(session, async (error, requestState) => {
-    const expectedCancellation = error instanceof ReplyRunCancellationError && error.runId === runId;
+    // ChatLuna replaces the abort reason with its own ABORTED error, so the run's signal decides.
+    const cancellation = error instanceof ReplyRunCancellationError ? error : requestSignal?.reason;
+    const expectedCancellation = cancellation instanceof ReplyRunCancellationError && cancellation.runId === runId;
     const userNotice = expectedCancellation ? null : formatReplyModelFailureNotice(error);
     if (!expectedCancellation) {
       const message = error instanceof Error ? error.message : String(error ?? 'unknown error');
@@ -3075,6 +3079,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             session,
             runId,
             conversationId,
+            requestSignal: replyRuntime.getRequestSignal(runId),
             finishRun: (error) => finishReplyRun(session, runId, error),
             normalizeHistory: (visibleText, allowMissingBoundary) => reconcileReplyDeliveryHistory(
               room,
@@ -3341,6 +3346,7 @@ export function apply(ctx: Context, config: Config = {}): void {
               session,
               runId: guardedRunId,
               conversationId,
+              requestSignal: replyRuntime.getRequestSignal(guardedRunId),
               finishRun: (error) => finishReplyRun(session, guardedRunId, error),
               normalizeHistory: (visibleText, allowMissingBoundary) => reconcileReplyDeliveryHistory(
                 room,

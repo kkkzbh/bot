@@ -1487,6 +1487,14 @@ export class CodexOAuthBridgeService implements CodexBridgeStateProvider {
         body: response.ok ? text : normalizeCodexHttpErrorBody(text),
       };
     } catch (error) {
+      if (signal?.aborted) {
+        // The bridge client disconnected; there is no upstream or authorization failure to report.
+        return {
+          status: 499,
+          headers: { 'content-type': 'application/json; charset=utf-8' },
+          body: JSON.stringify(buildJsonError('Codex Responses request was cancelled by the client.', 'request_cancelled', 'client_closed_request')),
+        };
+      }
       const releaseError = error instanceof CodexReleaseMetadataError;
       const transportError = error instanceof CodexUpstreamTransportError;
       return {

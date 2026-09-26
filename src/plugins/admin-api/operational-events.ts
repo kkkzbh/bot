@@ -118,6 +118,14 @@ const KNOWN_NOISE_PATTERNS = [
   /ERR_IPC_CHANNEL_CLOSED/u, // The Koishi worker reports its closed IPC channel while stopping.
   // cloudflared keeps four edge connections and re-registers a dropped one within seconds.
   /connection with edge closed|Lost connection with the edge|Error shutting down control stream/u,
+  // cloudflared reports an edge connection whose registration timed out or raced another connection.
+  /Register tunnel error from server side|failed to serve incoming request error="(?:context deadline exceeded|already connected to this server)/u,
+  // Headless QQ has no D-Bus services and renders with a software GL driver.
+  /:ERROR:object_proxy\.cc\(\d+\)\] Failed to call method: org\.freedesktop\./u,
+  /:ERROR:(?:gl_utils|gles2_cmd_decoder_passthrough)\.cc\(\d+\)\]/u,
+  /Errors from xkbcomp are not fatal to the X server/u, // Xvfb's keymap lacks newer keysyms.
+  // ChatLuna logs every aborted request; the reply runtime owns and reports unexpected cancellations.
+  /ChatLunaError: 使用 ChatLuna 时出现错误，错误码为 5。/u,
 ];
 
 function isKnownNoise(content: string): boolean {
@@ -128,7 +136,10 @@ function isKnownNoise(content: string): boolean {
 function componentName(name: string | null | undefined): string {
   return name?.trim().replace(/_/gu, '-') || 'koishi';
 }
-const EXTERNAL_LOG_LEVEL_PATTERN = /\[(ERROR|WARN(?:ING)?|FATAL|CRITICAL)\]/iu;
+const EXTERNAL_LOG_LEVEL_PATTERN = /\[(TRACE|DEBUG|INFO|NOTICE|ERROR|WARN(?:ING)?|FATAL|CRITICAL)\]/iu;
+const LOGFMT_LEVEL_PATTERN = /(?:^|\s)level="?(trace|debug|info|warn(?:ing)?|error|fatal|panic)\b/iu;
+// Chromium and Electron prefix their own log lines with "[pid:MMDD/HHMMSS.micros:LEVEL:source.cc(line)]".
+const CHROMIUM_LOG_PATTERN = /^\[\d+:\d{4}\/\d{6}\.\d+:(VERBOSE\d*|INFO|WARNING|ERROR|FATAL):/u;
 const RUNTIME_FAILURE_PATTERN = /\b(?:uncaught|unhandled rejection|fatal|panic|traceback|exception|error:|failed(?:\s|:)|failure(?:\s|:))\b/iu;
 const DECORATIVE_ERROR_PATTERN = /^=+[^=].*=+$/u;
 const LEADING_TIMESTAMP_PATTERN = /^(?:\d{4}-\d{2}-\d{2}[T ][0-9:.+-]+Z?\s+)+/u;
@@ -249,6 +260,21 @@ function runtimeIssueFromLog(entry: AdminLogEntry): RuntimeIssue | null {
   };
 }
 
+/** Returns the level a service wrote into the line itself, or null when the line carries none. */
+function explicitLogSeverity(message: string): RuntimeIssue['severity'] | 'ignore' | null {
+  const chromiumLevel = message.match(CHROMIUM_LOG_PATTERN)?.[1];
+  if (chromiumLevel) {
+    // QQ's embedded Chromium warns about the headless container at every start. Its errors stay
+    // inside QQ; a stopped client surfaces through the PMHQ connection and service health instead.
+    if (chromiumLevel === 'FATAL') return 'error';
+    return chromiumLevel === 'ERROR' ? 'warning' : 'ignore';
+  }
+  const level = (message.match(EXTERNAL_LOG_LEVEL_PATTERN)?.[1] ?? message.match(LOGFMT_LEVEL_PATTERN)?.[1])?.toUpperCase();
+  if (!level) return null;
+  if (level === 'WARN' || level === 'WARNING') return 'warning';
+  return ['ERROR', 'FATAL', 'CRITICAL', 'PANIC'].includes(level) ? 'error' : 'ignore';
+}
+
 function runtimeIssueFromJournal(
   entry: Awaited<ReturnType<AdminRuntimeManager['readRuntimeIssueJournal']>>['entries'][number],
 ): RuntimeIssue | null {
@@ -286,10 +312,11 @@ function runtimeIssueFromJournal(
       // Non-JSON service output continues through the plain-text classifiers below.
     }
   }
-  const externalLevel = entry.message.match(EXTERNAL_LOG_LEVEL_PATTERN)?.[1]?.toUpperCase();
-  if (externalLevel) {
+  const explicitSeverity = explicitLogSeverity(entry.message);
+  if (explicitSeverity === 'ignore') return null;
+  if (explicitSeverity) {
     return {
-      severity: externalLevel === 'WARN' || externalLevel === 'WARNING' ? 'warning' : 'error',
+      severity: explicitSeverity,
       component: componentName(entry.syslogIdentifier || entry.unit),
       content: entry.message,
       occurredAt: entry.occurredAt,
@@ -298,9 +325,12 @@ function runtimeIssueFromJournal(
       invocationId: entry.invocationId,
     };
   }
-  if (!RUNTIME_FAILURE_PATTERN.test(entry.message) && (entry.priority == null || entry.priority > 4)) return null;
+  // Podman journals container stderr at priority 3 whatever the line says, so only the
+  // text of an untagged container line can indicate a failure.
+  const priority = entry.containerName ? null : entry.priority;
+  if (!RUNTIME_FAILURE_PATTERN.test(entry.message) && (priority == null || priority > 4)) return null;
   return {
-    severity: entry.priority != null && entry.priority <= 3 ? 'error' : 'warning',
+    severity: priority != null && priority <= 3 ? 'error' : 'warning',
     component: entry.syslogIdentifier || entry.unit,
     content: entry.message,
     occurredAt: entry.occurredAt,

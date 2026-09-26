@@ -429,6 +429,54 @@ describe('operational event service', () => {
     expect(items[0]).toMatchObject({ component: 'koishi', occurrenceCount: 1 });
   });
 
+  it('classifies service lines by the level they carry instead of their output stream', async () => {
+    const database = createDatabase();
+    const pmhq = (cursor: string, message: string) => ({
+      cursor, unit: 'qqbot-pmhq.service', invocationId: null, priority: 3, syslogIdentifier: 'pmhq',
+      containerName: 'pmhq', messageId: null, message, occurredAt: 1_800_000_000_100,
+    });
+    const service = (cursor: string, unit: string, syslogIdentifier: string, message: string) => ({
+      cursor, unit, invocationId: null, priority: 3, syslogIdentifier, containerName: null,
+      messageId: null, message, occurredAt: 1_800_000_000_100,
+    });
+    const manager = {
+      readServiceFailureJournal: vi.fn(async () => ({ entries: [], cursor: 'cursor-1' })),
+      readRuntimeIssueJournal: vi.fn(async () => ({
+        entries: [
+          pmhq('p1', '[255:0926/184753.812791:INFO:perf_util.cc(137)] ListenLowPerformanceNotification: severe_slot=49'),
+          pmhq('p2', '[37:0926/184748.826242:WARNING:power_observer_linux.cc(181)] Failed to connect to PrepareForShutdown'),
+          pmhq('p3', '[18:47:48.272][INFO] [EVAL-JS] Step 11: eval executed successfully'),
+          pmhq('p4', '[PMHQ-INIT] Step 0: Checking main process'),
+          pmhq('p5', '> Warning:          Could not resolve keysym XF86Sos'),
+          pmhq('p5b', 'Errors from xkbcomp are not fatal to the X server'),
+          pmhq('p6', '[66:0926/184748.871029:ERROR:gl_utils.cc(425)] GL Driver Message (OpenGL, Performance, High): GPU stall'),
+          pmhq('p7', '[37:0926/184748.815888:ERROR:object_proxy.cc(576)] Failed to call method: org.freedesktop.DBus.NameHasOwner'),
+          pmhq('p8', '[37:0926/184751.000001:ERROR:network_service.cc(88)] network process crashed'),
+          pmhq('p9', 'Uncaught Exception: TypeError: Cannot read properties of undefined'),
+          service('s1', 'qqbot-pmhq.service', 'qqbot-pmhq', 'time="2026-09-26T18:47:16+08:00" level=warning msg="StopSignal SIGTERM failed to stop container pmhq in 10 seconds"'),
+          service('s2', 'qqbot-pmhq.service', 'qqbot-pmhq', 'time="2026-09-26T18:47:16+08:00" level=info msg="container removed"'),
+          service('c1', 'cloudflared-qqbot-genshin.service', 'cloudflared', '2026-09-26T11:08:34Z ERR failed to serve incoming request error="context deadline exceeded"'),
+          service('c2', 'cloudflared-qqbot-genshin.service', 'cloudflared', '2026-09-26T11:08:34Z WRN Register tunnel error from server side error="context deadline exceeded" connIndex=3'),
+          service('k1', 'qqbot-koishi.service', 'env', '2026-09-25 22:25:17 [E] chatluna ChatLunaError: 使用 ChatLuna 时出现错误，错误码为 5。请联系开发者以解决此问题。'),
+          service('k2', 'qqbot-koishi.service', 'env', '2026-09-25 22:25:17 [E] chatluna ChatLunaError: 使用 ChatLuna 时出现错误，错误码为 103。请联系开发者以解决此问题。'),
+        ],
+        cursor: 'k2',
+      })),
+      getServiceStatuses: vi.fn(async () => []),
+    };
+    const events = new OperationalEventService(database as any, manager as any, createLogger());
+
+    await events.sync();
+    const { items } = await events.list({ view: 'pending', page: 1, pageSize: 20 });
+
+    expect(items.map(({ component, severity, occurrenceCount }) => ({ component, severity, occurrenceCount }))
+      .sort((left, right) => String(left.component).localeCompare(String(right.component)))).toEqual([
+      { component: 'chatluna', severity: 'error', occurrenceCount: 1 },
+      { component: 'pmhq', severity: 'warning', occurrenceCount: 2 },
+      { component: 'qqbot-pmhq', severity: 'warning', occurrenceCount: 1 },
+    ]);
+  });
+
   it('collects structured errors emitted by other managed services', async () => {
     const database = createDatabase();
     const manager = {

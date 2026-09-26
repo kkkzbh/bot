@@ -177,7 +177,16 @@ describe('admin manager / systemd', () => {
           SYSLOG_IDENTIFIER: 'env',
           MESSAGE: '2026-07-27 11:29:49 [E] chatluna Error: Call Embedding Error',
         }),
-        '-- cursor: runtime-cursor-2',
+        JSON.stringify({
+          __CURSOR: 'runtime-cursor-3',
+          __REALTIME_TIMESTAMP: '1800000000001000',
+          _SYSTEMD_UNIT: 'qqbot-pmhq.service',
+          PRIORITY: '3',
+          SYSLOG_IDENTIFIER: 'pmhq',
+          CONTAINER_NAME: 'pmhq',
+          MESSAGE: '[PMHQ-INIT] Step 0: Checking main process',
+        }),
+        '-- cursor: runtime-cursor-3',
       ],
       stderr: '',
     });
@@ -190,18 +199,29 @@ describe('admin manager / systemd', () => {
         invocationId: 'a030b1fd7f4c49d2b54c3e7c339eb284',
         priority: 6,
         syslogIdentifier: 'env',
+        containerName: null,
         messageId: null,
         message: '2026-07-27 11:29:49 [E] chatluna Error: Call Embedding Error',
         occurredAt: 1_800_000_000_000,
+      }, {
+        cursor: 'runtime-cursor-3',
+        unit: 'qqbot-pmhq.service',
+        invocationId: null,
+        priority: 3,
+        syslogIdentifier: 'pmhq',
+        containerName: 'pmhq',
+        messageId: null,
+        message: '[PMHQ-INIT] Step 0: Checking main process',
+        occurredAt: 1_800_000_000_001,
       }],
-      cursor: 'runtime-cursor-2',
+      cursor: 'runtime-cursor-3',
     });
     const [, args] = readProcessLines.mock.calls[0];
     expect(args).toContain('--after-cursor=runtime-cursor-1');
     expect(args).toContain('qqbot-koishi.service');
     expect(args).not.toContain('qqbot-voice-tts.service');
     expect(args.some((arg: unknown) => (
-      typeof arg === 'string' && arg.startsWith('--output-fields=MESSAGE')
+      typeof arg === 'string' && arg.startsWith('--output-fields=MESSAGE') && arg.includes('CONTAINER_NAME')
     ))).toBe(true);
   });
 

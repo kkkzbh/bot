@@ -142,6 +142,52 @@ describe('qq voice plugin / queue', () => {
     expect(contextA2.options.inputMessage.content).toBe('A1\nA2');
   });
 
+  it('treats ChatLuna ABORTED from an interrupted run as the expected cancellation', async () => {
+    const { ready, getPrepare, bot } = createHarness({ replyInterruptEnabled: true });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
+    await ready();
+    await flushMicrotasks();
+
+    const prepare = getPrepare();
+    const room = createPluginRoom('conv-interrupt-aborted');
+    const createTurn = (content: string) => ({
+      session: createSession(bot, { userId: 'u1', content, strippedContent: content, author: { nick: '甲', name: '甲' } }),
+      context: {
+        options: {
+          conversation: createPluginConversationFromRoom(room),
+          inputMessage: { content, additional_kwargs: {} },
+        },
+      },
+    });
+    const first = createTurn('A1');
+    const second = createTurn('A2');
+
+    await prepare?.(first.session, first.context);
+    const firstRequestSignal = (first.context.options as Record<string, unknown>).requestSignal as AbortSignal;
+    const secondPrepared = prepare?.(second.session, second.context);
+    await flushMicrotasks();
+    expect(firstRequestSignal.aborted).toBe(true);
+
+    // ChatLuna drops the abort reason and reports its own ABORTED error.
+    const chatlunaAborted = Object.assign(new Error('使用 ChatLuna 时出现错误，错误码为 5。请联系开发者以解决此问题。'), {
+      name: 'ChatLunaError',
+      errorCode: 5,
+    });
+    const notice = await first.session.state.qqReplyTransport.handleRequestModelError(
+      chatlunaAborted,
+      { requestBoundaryPersisted: false },
+    );
+    await secondPrepared;
+
+    expect(notice).toBeUndefined();
+    expect(loggerMocks.error).not.toHaveBeenCalledWith(
+      expect.stringContaining('reply request_conversation failed before executor cleanup'),
+      expect.anything(),
+      expect.anything(),
+      expect.anything(),
+    );
+  });
+
   it('releases a blocked interrupt queue when request_conversation fails and keeps the failure in koishi logs only', async () => {
     const { ready, getPrepare, bot } = createHarness({ replyInterruptEnabled: true });
 

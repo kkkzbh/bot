@@ -113,7 +113,11 @@ export function registerInternalBridges(options: {
     const controller = new AbortController();
     koaCtx.res.once('close', () => controller.abort());
     const result = await options.codexBridge.proxyResponses(koaCtx.request.body, controller.signal);
-    if (typeof result.body === 'string') logBridgeFailure(options.logger, 'codex', 'responses', { status: result.status, body: result.body });
+    if (controller.signal.aborted) {
+      options.logger.debug('codex bridge request cancelled by client: operation=responses');
+    } else if (typeof result.body === 'string') {
+      logBridgeFailure(options.logger, 'codex', 'responses', { status: result.status, body: result.body });
+    }
     koaCtx.status = result.status;
     for (const [key, value] of Object.entries(result.headers)) koaCtx.set(key, value);
     koaCtx.body = typeof result.body === 'string' ? result.body : Readable.from(result.body);

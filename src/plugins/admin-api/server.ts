@@ -1537,6 +1537,7 @@ export class AdminRuntimeManager {
       invocationId: string | null;
       priority: number | null;
       syslogIdentifier: string | null;
+      containerName: string | null;
       messageId: string | null;
       message: string;
       occurredAt: number;
@@ -1547,7 +1548,7 @@ export class AdminRuntimeManager {
       ...(this.systemdScope === 'user' ? ['--user'] : []),
       '--no-pager',
       '--output=json',
-      '--output-fields=MESSAGE,_SYSTEMD_USER_UNIT,_SYSTEMD_UNIT,UNIT,_SYSTEMD_INVOCATION_ID,INVOCATION_ID,PRIORITY,SYSLOG_IDENTIFIER,MESSAGE_ID',
+      '--output-fields=MESSAGE,_SYSTEMD_USER_UNIT,_SYSTEMD_UNIT,UNIT,_SYSTEMD_INVOCATION_ID,INVOCATION_ID,PRIORITY,SYSLOG_IDENTIFIER,MESSAGE_ID,CONTAINER_NAME',
       '--show-cursor',
       ...(afterCursor ? [`--after-cursor=${afterCursor}`] : ['--boot', '--lines=5000']),
       ...this.managedServiceUnits.flatMap((unit) => ['--unit', unit]),
@@ -1572,12 +1573,14 @@ export class AdminRuntimeManager {
       const invocationId = String(record._SYSTEMD_INVOCATION_ID ?? record.INVOCATION_ID ?? '');
       const syslogIdentifier = String(record.SYSLOG_IDENTIFIER ?? '');
       const messageId = String(record.MESSAGE_ID ?? '');
+      const containerName = String(record.CONTAINER_NAME ?? '');
       return [{
         cursor,
         unit: unit as BotServiceUnit,
         invocationId: invocationId || null,
         priority: Number.isInteger(priority) ? priority : null,
         syslogIdentifier: syslogIdentifier || null,
+        containerName: containerName || null,
         messageId: messageId || null,
         message: typeof record.MESSAGE === 'string' ? record.MESSAGE : '',
         occurredAt: Number.isFinite(realtimeMicros) ? Math.floor(realtimeMicros / 1_000) : Date.now(),

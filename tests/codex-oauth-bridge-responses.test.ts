@@ -162,6 +162,26 @@ describe('codex oauth bridge helpers / responses', () => {
     reader.releaseLock();
   });
 
+  it('reports a client disconnect as a cancellation instead of an authorization failure', async () => {
+    const dir = createTempDir();
+    writeCodexAuth(dir, {
+      auth_mode: 'chatgpt', tokens: {
+        access_token: fakeJwt({ exp: Math.floor(Date.now() / 1000) + 3600, client_id: 'codex-client' }),
+        refresh_token: 'refresh-token', account_id: 'acct-managed',
+      }
+    });
+    const controller = new AbortController();
+    globalThis.fetch = vi.fn(async (_url, init) => {
+      controller.abort();
+      throw (init?.signal as AbortSignal).reason;
+    }) as typeof fetch;
+
+    const result = await createService(dir).proxyResponses({ model: 'gpt-5.5', stream: true, input: [] }, controller.signal);
+
+    expect(result.status).toBe(499);
+    expect(JSON.parse(result.body as string)).toMatchObject({ error: { code: 'client_closed_request' } });
+  });
+
   it.each([undefined, 'application/json'])('detects an SSE stream with content type %s before completion', async (contentType) => {
     const dir = createTempDir();
     writeCodexAuth(dir, {
