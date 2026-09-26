@@ -128,10 +128,6 @@ function isAddressedToOther(session: Session): boolean {
   return Boolean((stripped?.hasAt && !stripped.atSelf) || (quotedUserId && quotedUserId !== session.bot?.selfId));
 }
 
-function resolveGroupId(session: Session): string | null {
-  return normalizeGroupId(session.guildId) ?? normalizeGroupId(session.channelId);
-}
-
 export function naturalTriggerAllowsGroup(
   session: Pick<Session, 'isDirect' | 'guildId' | 'channelId'>,
   config: NaturalTriggerConfig,

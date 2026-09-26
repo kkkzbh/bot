@@ -937,18 +937,6 @@ export class CopilotOAuthBridgeService implements CopilotBridgeStateProvider {
     }
   }
 
-  private async proxyUpstream(args: {
-    method: 'GET' | 'POST';
-    path: '/chat/completions' | '/v1/responses';
-    body?: unknown;
-  }): Promise<{ status: number; headers: Record<string, string>; body: string }> {
-    try {
-      return await this.doProxyUpstream(args, false);
-    } catch (error) {
-      return this.buildProxyErrorResponse(error);
-    }
-  }
-
   private buildProxyErrorResponse(error: unknown): { status: number; headers: Record<string, string>; body: string } {
     const message = error instanceof Error ? error.message : String(error);
     const status = error instanceof CopilotBridgeHttpError ? error.status : 502;
@@ -960,35 +948,6 @@ export class CopilotOAuthBridgeService implements CopilotBridgeStateProvider {
       status,
       headers: { 'content-type': 'application/json; charset=utf-8' },
       body: JSON.stringify(buildJsonError(message, code, type)),
-    };
-  }
-
-  private async doProxyUpstream(
-    args: {
-      method: 'GET' | 'POST';
-      path: '/chat/completions' | '/v1/responses';
-      body?: unknown;
-    },
-    retried: boolean,
-  ): Promise<{ status: number; headers: Record<string, string>; body: string }> {
-    const session = await this.resolveCopilotSession({ forceRefresh: retried });
-    const response = await fetchExternal(`${session.baseUrl}${args.path}`, 'Copilot upstream 请求', {
-      method: args.method,
-      headers: buildCopilotRequestHeaders(session.token),
-      body: args.body == null ? undefined : JSON.stringify(args.body),
-    });
-
-    if (response.status === 401 && !retried) {
-      return this.doProxyUpstream(args, true);
-    }
-
-    const body = await response.text();
-    return {
-      status: response.status,
-      headers: {
-        'content-type': response.headers.get('content-type') || 'application/json; charset=utf-8',
-      },
-      body,
     };
   }
 

@@ -11,8 +11,6 @@ import { HbuJwCourseQueryService } from './course-query.js';
 import { HbuJwCourseGuidanceService, type HbuJwGuidanceStorageLike } from './course-guidance.js';
 import {
   GuidanceRunRegistry,
-  HBU_JW_COURSE_GUIDANCE_TOOL_SEQUENCE,
-  HBU_JW_VALIDATE_COURSE_RECOMMENDATION_TOOL,
   registerHbuJwCourseGuidanceTools,
   type HbuJwCourseGuidanceToolsContext,
 } from './course-guidance-tools.js';
@@ -34,10 +32,6 @@ import { HbuJwTermScoresService, type HbuJwTermScoresMode } from './term-scores.
 import { HbuJwUserError, type DatabaseLike, type OwnerIdentity } from './types.js';
 import { renderAutomationPage } from './web/automation-page.js';
 import { renderBindPage } from './web/bind-page.js';
-
-const ChatLunaChains = require('koishi-plugin-chatluna/chains') as {
-  ChainMiddlewareRunStatus: { CONTINUE: number };
-};
 
 export const name = 'hbu-jw';
 export const inject = { required: ['server', 'database', 'puppeteer', 'nativeFeatureChat', 'chatluna', 'chatluna_storage'] } as const;
@@ -118,14 +112,6 @@ interface HbuJwServicesLike {
 interface ChatLunaChainBuilderLike {
   after(name: string): ChatLunaChainBuilderLike;
   before(name: string): ChatLunaChainBuilderLike;
-}
-
-interface GuidanceChainContextLike {
-  options?: {
-    inputMessage?: {
-      additional_kwargs?: Record<string, unknown>;
-    };
-  };
 }
 
 interface RuntimeConfig {

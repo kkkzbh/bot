@@ -252,10 +252,6 @@ function methodLabel(method: string): string {
   } as Record<string, string>)[method] ?? method;
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
-
 function firstText(record: Record<string, unknown>, keys: string[]): string {
   for (const key of keys) {
     const value = textValue(record[key]);

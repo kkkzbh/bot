@@ -80,8 +80,8 @@ export class SearchOrchestrator {
 
     constructor(
         private readonly ctx: Context,
-        private readonly config: Config,
-        private readonly fetcher: WebFetch,
+        config: Config,
+        fetcher: WebFetch,
         private readonly store: SearchSessionStore,
         public readonly capabilities: ReadonlySet<WebCapability>
     ) {

@@ -84,11 +84,11 @@ LLONEBOT_DATA_DIR=./.runtime/llonebot
 
 新安装默认关闭语音输入和输出，通过 Console 的回复插件配置启用。服务器保持语音输入关闭；启用语音输出前，`QQ_VOICE_TTS_BASE_URL` 必须指向 Tailnet 可访问的 TTS 服务，不能指向服务器本机的 `127.0.0.1`。
 
-## 独立管理端
+## 管理控制台
 
-管理工作台由 Koishi 进程直接通过根路径 `/` 提供静态 SPA，并通过同源 `/api/admin/v1` 访问运行时能力。自有 Admin SPA 不依赖 Koishi Console。ChatLuna Agent 所需的官方 Console 位于内部路径 `/koishi-console`，WebSocket API 位于 `/koishi-console/status`。`/api/**`、校园绑定页和 Storage 等机器人 HTTP 路由继续由各自插件处理。
+管理入口由 `qqbot-control.service` 监听 5140 端口，根路径跳转到 `/koishi-console/`；Koishi 在 5141 端口提供 Console、机器人 HTTP 路由及 `/api/admin/v1`。QQBot 的首页、运维、模型和人设页面作为原生 Console 扩展加载。日志、沙盒和插件设置使用官方页面。
 
-`/intelligence/agent` 是 ChatLuna Agent 的长期管理入口，只保留 MCP、Tools、Skills 与 Plugin 四个模块。Tools 总览展示 runtime registry 状态并进入单个 Tool 详情，范围权限随 Tool 管理；Plugin 采用 Codex manifest 的能力包模型，由一个包声明其 MCP、Skills 与 Tools，Workspace 作为内建 Plugin 统一管理文件、Shell、终端和桌面 backend 的访问边界。Sub-Agent 暂停开放，Skill 写入会固定关闭其 Sub-Agent 权限。配置写入统一委托给上游 runtime service，规范文件为 `${CHATLUNA_AGENT_DATA_DIR}/agents/config.json`；托管环境变量保存不会同步覆盖该文件。
+Agent 通过 Console 的 `/chatluna-agent` 页面管理 MCP、工具、技能、Computer 和定时任务，写入由官方 runtime service 负责。配置保存在 `data/chatluna/agents/config.json`；部署将 `data/chatluna` 链接到持久化目录。QQBot 的工具策略负责 QQ 会话的产品权限边界，见 [能力架构](docs/agent-capability-architecture.md)。
 
 启动前必须显式配置浏览器实际使用的 Origin：
 

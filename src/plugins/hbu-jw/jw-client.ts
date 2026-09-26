@@ -293,7 +293,7 @@ export class HbuJwHttpClient {
     const reused = await this.tryReuseCasTicket(username, casJar);
     if (reused) return this.consumeCasTicket(username, reused, casJar, existingCasAuthenticatedAt ?? Date.now());
 
-    const captcha = await this.createSolvedCasCaptcha(username, casJar);
+    const captcha = await this.createSolvedCasCaptcha(casJar);
     const payload = await this.requestAccountTicket(username, password, casJar, captcha);
     if (!payload?.data?.code) return this.consumeCasTicket(username, payload, casJar, Date.now());
     if (payload.data.code !== 'TWOVERIFY') throw casAccountStateError(payload.data);
@@ -426,7 +426,7 @@ export class HbuJwHttpClient {
     };
   }
 
-  private async createSolvedCasCaptcha(username: string, casJar: CasCookieJar): Promise<{ uid: string; answer: string }> {
+  private async createSolvedCasCaptcha(casJar: CasCookieJar): Promise<{ uid: string; answer: string }> {
     const requestedUid = randomUUID();
     const response = await this.requestCas(`/lyuapServer/kaptcha?uid=${encodeURIComponent(requestedUid)}`, casJar);
     if (response.response.status !== 200) {

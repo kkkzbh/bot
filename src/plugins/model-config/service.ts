@@ -771,10 +771,6 @@ function assertStableIdentities(
 
 }
 
-function modelIdentity(connectionId: string, modelId: string): string {
-  return `${connectionId}/${modelId}`;
-}
-
 function redactConnection(
   connection: ConnectionDefinition,
   encryptedSecretRefs: ReadonlySet<string>,

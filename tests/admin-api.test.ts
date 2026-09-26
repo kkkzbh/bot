@@ -563,7 +563,7 @@ function createKoaCtx(options: {
   };
 }
 
-describe('independent admin API plugin', () => {
+describe('admin API plugin', () => {
   it('registers domain HTTP routes and no console IPC', () => {
     const { server } = createRuntime(createTempDir());
     const getPaths = server.get.mock.calls.map((call) => call[0]);
@@ -575,10 +575,7 @@ describe('independent admin API plugin', () => {
     expect(getPaths).toContain('/api/admin/v1/events/summary');
     expect(getPaths).toContain('/api/admin/v1/events/:id');
     expect(getPaths).toContain('/api/admin/v1/models');
-    expect(getPaths).toContain('/api/admin/v1/agent');
     expect(getPaths).toContain('/api/admin/v1/agent/tools/policy');
-    expect(getPaths).toContain('/api/admin/v1/agent/skills/:id/content');
-    expect(getPaths).toContain('/api/admin/v1/agent/plugins/workspace/instances');
     expect(getPaths).toContain('/api/admin/v1/context-presets');
     expect(getPaths).toContain('/api/admin/v1/context-presets/:id');
     expect(getPaths).toContain('/api/admin/v1/context-presets/:id/qqbot-fragments');
@@ -605,23 +602,9 @@ describe('independent admin API plugin', () => {
     expect(postPaths).toContain('/api/admin/v1/context-presets');
     expect(postPaths).toContain('/api/admin/v1/context-presets/preview');
     expect(postPaths).toContain('/api/admin/v1/role-presets');
-    expect(postPaths).toContain('/api/admin/v1/agent/mcp/reload');
-    expect(postPaths).toContain('/api/admin/v1/agent/skills/reload');
-    expect(postPaths).toContain('/api/admin/v1/agent/plugins/workspace/backends/:type/probe');
-    expect(postPaths).toContain('/api/admin/v1/agent/plugins/workspace/instances/:id/stop');
-    expect(postPaths).not.toContain('/api/admin/v1/agent/sub-agents');
-    expect(postPaths).not.toContain('/api/admin/v1/agent/trigger/tasks');
     expect(putPaths).toContain('/api/admin/v1/models');
-    expect(putPaths).toContain('/api/admin/v1/agent/mcp/server');
-    expect(putPaths).toContain('/api/admin/v1/agent/skills/:id/config');
-    expect(putPaths).toContain('/api/admin/v1/agent/plugins/workspace');
-    expect(putPaths).not.toContain('/api/admin/v1/agent/computer');
-    expect(putPaths).not.toContain('/api/admin/v1/agent/tools/:name');
-    expect(putPaths).not.toContain('/api/admin/v1/agent/trigger/tasks/:id');
     expect(putPaths).toContain('/api/admin/v1/context-presets/:id/qqbot-fragments');
     expect(patchPaths).toContain('/api/admin/v1/agent/tools/policy');
-    expect(patchPaths).toContain('/api/admin/v1/agent/tools/:name');
-    expect(patchPaths).toContain('/api/admin/v1/agent/plugins/:id');
     expect(patchPaths).not.toContain('/api/admin/v1/policies/tools');
     expect(postPaths).toContain('/api/admin/v1/tts/sample');
     expect(postPaths).toContain('/api/internal/copilot/v1/responses');

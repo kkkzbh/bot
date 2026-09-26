@@ -58,16 +58,6 @@ function buildAgentOnlyDisabledCatalogEntry(
   };
 }
 
-function buildLockedCatalogEntry(entry: ToolCatalogInput): ToolCatalogEntry {
-  return {
-    ...buildCatalogEntry({ ...entry, management: 'locked_off' }),
-    defaultEnabledByRoute: {
-      agent: false,
-      automation: false,
-    },
-  };
-}
-
 function buildAgentOnlyLockedCatalogEntry(entry: ToolCatalogInput): ToolCatalogEntry {
   return buildAgentOnlyDisabledCatalogEntry({ ...entry, management: 'locked_off' });
 }
@@ -101,94 +91,6 @@ export const TOOL_DEFAULT_SCOPES: ToolScopeTarget[] = [
     description: '所有私聊会话的默认值。单个私聊房间可继续覆盖。',
   },
 ];
-
-export interface AgentToolPluginDefinition {
-  id: string;
-  displayName: string;
-  shortDescription: string;
-  longDescription: string;
-  category: string;
-  capabilities: string[];
-  toolNames: string[];
-  kind: 'workspace' | 'tool-bundle';
-  lockedReason?: string;
-}
-
-export const AGENT_TOOL_PLUGINS: AgentToolPluginDefinition[] = [
-  {
-    id: 'workspace',
-    displayName: 'Workspace',
-    shortDescription: '文件、Shell 与会话附件上下文。',
-    longDescription: 'Workspace 管理 Agent 的文件系统、命令执行、附件回放与实时会话上下文能力。',
-    category: 'Agent Runtime',
-    capabilities: ['Read and edit files', 'Run shell commands', 'Read conversation artifacts'],
-    toolNames: [
-      'file_read',
-      'read_files',
-      'file_write',
-      'file_edit',
-      'file_publish',
-      'grep',
-      'glob',
-      'bash',
-      'qqbot_attachment_replay',
-      'qqbot_attachment_import',
-      'qqbot_group_files',
-      'realtime_message_history',
-    ],
-    kind: 'workspace',
-  },
-  {
-    id: 'automation',
-    displayName: 'Automation',
-    shortDescription: '创建与管理定时、周期和被动触发任务。',
-    longDescription: '使用 ChatLuna Agent 原生 Trigger 管理定时与被动触发任务。',
-    category: 'Agent Workflow',
-    capabilities: ['Scheduled tasks', 'Passive triggers'],
-    toolNames: ['trigger'],
-    kind: 'tool-bundle',
-  },
-  {
-    id: 'interaction',
-    displayName: 'Interaction',
-    shortDescription: '在 Agent 执行期间向用户提问或请求确认。',
-    longDescription: '当前 QQBot 回复流程不需要暂停 Agent run 等待交互输入。',
-    category: 'Agent Workflow',
-    capabilities: ['Structured questions', 'Open-ended confirmation'],
-    toolNames: ['question', 'user_confirm'],
-    kind: 'tool-bundle',
-    lockedReason: '当前机器人场景不使用执行中交互，保持关闭。',
-  },
-  {
-    id: 'hbu-course-guidance',
-    displayName: 'HBU Course Guidance',
-    shortDescription: '河北大学选课信息与推荐验证。',
-    longDescription: '选课能力由确定性的 QQBot 命令链路负责，不进入 Agent tool loop。',
-    category: 'Campus Command',
-    capabilities: ['Course context', 'Live offerings', 'Recommendation validation'],
-    toolNames: [
-      'hbu_jw_course_guidance_context',
-      'hbu_jw_course_offerings',
-      'hbu_jw_validate_course_recommendation',
-    ],
-    kind: 'tool-bundle',
-    lockedReason: '纯命令触发能力，不允许 Agent 调用。',
-  },
-  {
-    id: 'web',
-    displayName: 'Web',
-    shortDescription: '搜索、网页读取、PDF 截图与天气查询。',
-    longDescription: 'Web 通过一个统一工具向 Agent 提供可追溯的网络读取能力。',
-    category: 'Agent Runtime',
-    capabilities: ['Search', 'Read pages', 'Inspect PDFs'],
-    toolNames: ['web_run'],
-    kind: 'tool-bundle',
-  },
-];
-
-export const AGENT_TOOL_PLUGIN_MAP = new Map(
-  AGENT_TOOL_PLUGINS.map((plugin) => [plugin.id, plugin]),
-);
 
 export const TOOL_CATALOG: ToolCatalogEntry[] = [
   buildCatalogEntry({

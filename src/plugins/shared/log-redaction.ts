@@ -15,6 +15,6 @@ export function redactAdminLogContent(content: string, secretValues = configured
     .replace(/(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/gi, '$1[REDACTED]')
     .replace(/([?&](?:access_token|refresh_token|api_key|token|key)=)[^&#\s]+/gi, '$1[REDACTED]')
     .replace(/("(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|cookie|session[_-]?secret|password)"\s*:\s*)"[^"]*"/gi, '$1"[REDACTED]"')
-    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|session[_-]?secret|password)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1[REDACTED]');
+    .replace(/(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|session[_-]?secret|password|token|cookie|credential|secret)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1[REDACTED]');
 }
 

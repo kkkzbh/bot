@@ -91,7 +91,6 @@ describe('interactive reply delivery checkpoints', () => {
       conversationId: 'conversation-1',
       requestId: 'request-1',
       confirmedVisibleText: '',
-      requestDisposition: 'retain_request',
       allowMissingBoundary: false,
     });
     expect(result).toEqual({ scanned: 1, reconciled: 1, outcomeUnknown: 0 });
@@ -273,24 +272,15 @@ describe('interactive reply delivery checkpoints', () => {
     expect([...database.rows.keys()]).toEqual(['unknown-3']);
   });
 
-  it('finishes a dropped request after restart when history committed before checkpoint cleanup', async () => {
+  it('keeps recovery failed when a persisted request boundary is missing', async () => {
     const database = createDatabase();
     const store = new ReplyDeliveryCheckpointStore(database, () => 100);
-    const checkpoint = await store.beginRequest('request-drop', 'conversation-drop');
+    const checkpoint = await store.beginRequest('missing-request', 'conversation');
     await store.markRequestBoundaryPersisted(checkpoint);
-    await store.beginReconciliation(checkpoint, 'drop_request', '');
-
-    const reconcileHistory = vi.fn(async (input) => {
-      expect(input.requestDisposition).toBe('drop_request');
-      // The prior process committed the drop transaction, so the human boundary
-      // is intentionally absent when checkpoint cleanup retries after restart.
-      return { requestBoundaryFound: false };
-    });
-    await expect(recoverReplyDeliveryCheckpoints({ store, reconcileHistory })).resolves.toEqual({
-      scanned: 1,
-      reconciled: 1,
-      outcomeUnknown: 0,
-    });
-    expect(database.rows.has('request-drop')).toBe(false);
+    await store.beginReconciliation(checkpoint, '');
+    await expect(recoverReplyDeliveryCheckpoints({
+      store, reconcileHistory: async () => ({ requestBoundaryFound: false }),
+    })).rejects.toThrow('persisted request boundary is missing');
+    expect(database.rows.get('missing-request')?.state).toBe('reconciliation_failed');
   });
 });

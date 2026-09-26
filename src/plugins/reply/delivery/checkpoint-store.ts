@@ -12,8 +12,6 @@ export type ReplyDeliveryCheckpointState =
   | 'outcome_unknown'
   | 'reconciliation_failed';
 
-export type ReplyDeliveryRequestDisposition = 'retain_request' | 'drop_request';
-
 export interface ReplyDeliveryPlannedUnit {
   index: number;
   kind: string;
@@ -36,7 +34,6 @@ export interface ReplyDeliveryCheckpointRecord {
   dispatchingIndex: number | null;
   deliveryOutcomeUnknown: boolean;
   requestBoundaryPersisted: boolean;
-  reconciliationDisposition: ReplyDeliveryRequestDisposition | null;
   reconciliationVisibleText: string | null;
   reconciledAt: number | null;
   lastError: string | null;
@@ -142,13 +139,6 @@ function validateRecord(record: ReplyDeliveryCheckpointRecord): ReplyDeliveryChe
   requireIdentity(record.conversationId, 'conversationId');
   parseJsonArray(record.plannedUnitsJson, 'plannedUnits');
   parseJsonArray(record.confirmedUnitsJson, 'confirmedUnits');
-  if (
-    record.reconciliationDisposition != null
-    && record.reconciliationDisposition !== 'retain_request'
-    && record.reconciliationDisposition !== 'drop_request'
-  ) {
-    throw new Error('reply delivery checkpoint has an invalid reconciliation disposition.');
-  }
   return record;
 }
 
@@ -164,7 +154,6 @@ export function registerReplyDeliveryCheckpointTable(model: ReplyDeliveryCheckpo
       dispatchingIndex: { type: 'integer', nullable: true },
       deliveryOutcomeUnknown: 'boolean',
       requestBoundaryPersisted: 'boolean',
-      reconciliationDisposition: { type: 'string', nullable: true },
       reconciliationVisibleText: { type: 'text', nullable: true },
       reconciledAt: { type: 'double', nullable: true },
       lastError: { type: 'text', nullable: true },
@@ -202,7 +191,6 @@ export class ReplyDeliveryCheckpointStore {
       dispatchingIndex: null,
       deliveryOutcomeUnknown: false,
       requestBoundaryPersisted: false,
-      reconciliationDisposition: null,
       reconciliationVisibleText: null,
       reconciledAt: null,
       lastError: null,
@@ -221,27 +209,14 @@ export class ReplyDeliveryCheckpointStore {
 
   async beginReconciliation(
     record: ReplyDeliveryCheckpointRecord,
-    disposition: ReplyDeliveryRequestDisposition,
     visibleTextInput: string,
   ): Promise<void> {
     const visibleText = visibleTextInput.trim();
-    if (disposition === 'drop_request' && visibleText) {
-      throw new Error('reply delivery checkpoint cannot attach visible text to a dropped request.');
-    }
-    if (
-      record.reconciliationDisposition != null
-      && (
-        record.reconciliationDisposition !== disposition
-        || record.reconciliationVisibleText !== visibleText
-      )
-    ) {
+    if (record.reconciliationVisibleText !== null && record.reconciliationVisibleText !== visibleText) {
       throw new Error('reply delivery checkpoint reconciliation intent cannot change.');
     }
-    if (record.reconciliationDisposition === disposition) return;
-    await this.persist(record, {
-      reconciliationDisposition: disposition,
-      reconciliationVisibleText: visibleText,
-    });
+    if (record.reconciliationVisibleText === visibleText) return;
+    await this.persist(record, { reconciliationVisibleText: visibleText });
   }
 
   async setPlannedUnits(

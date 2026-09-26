@@ -512,7 +512,7 @@ export class ModelContextSnapshotStore {
       );
       return;
     }
-    const { callId, callOrdinal } = identity;
+    const { callId } = identity;
     this.prunePending();
     const context = this.pendingContexts.get(callId);
     if (context) {

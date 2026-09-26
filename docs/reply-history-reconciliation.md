@@ -1,72 +1,19 @@
-# Reply history reconciliation
+# 回复历史与投递确认
 
-This contract covers the shared ChatLuna history writer used by native features and automation, and its delivery reconciliation tests. The QQ main dialogue owns its active context and visible-message projection separately; see [dialogue core](dialogue-core.md).
+ChatLuna 负责会话历史和会话锁。QQBot 在发送前保存投递检查点，确认后将实际送达内容同步回对应的 assistant 历史行。
 
-Implementation: `src/plugins/shared/chatluna-history.ts`; regression coverage: `tests/reply-history-sqlite.test.ts` and the ChatLuna history tests.
+## 历史回写
 
-## Ownership and ordering
+[`reply/native-history.ts`](../src/plugins/reply/native-history.ts) 在原生会话锁内加载历史，以用户消息的 `additional_kwargs.qqbot_request_id` 定位请求，再以 `qqbot_delivery_request` 定位其最终 assistant 消息。只更新这条消息的内容及会话更新时间，保留用户输入、工具记录、消息标识和前后消息链。
 
-ChatLuna serializes model execution with its conversation lock. QQ delivery
-finishes after that lock is released. Native features, scheduled messages and
-realtime input can append history before delivery reconciliation obtains the
-lock. A request therefore owns a range of history, rather than the current tail.
+没有确认送达内容时记录“本轮没有确认送达的回复”。已写入相同文本时不再更新。无法找到已持久化的请求边界会令恢复失败，诊断信息留在检查点中。
 
-The range begins at its human message carrying `chatluna.requestId`. It ends at
-the next foreign request owner or human/system boundary. Each external write
-batch receives its own history request ID, including standalone assistant
-notifications. Human updates
-accepted during model execution carry the same request ID and remain in that
-range. Model execution holds the lock while persisting these messages, so
-external writers cannot interleave inside the range.
+## 外部消息与缓存
 
-Every external history writer acquires the same conversation lock. Lock
-ownership is not supplied as a boolean or mode by callers. Reconciliation also
-acquires that lock and reloads the committed history before locating the range.
+[`shared/chatluna-history.ts`](../src/plugins/shared/chatluna-history.ts) 为原生功能和实时窗口提供写入入口：获取同一会话锁，通过消息 `recordId` 去重，附加批次请求标记，写入后清除原生会话缓存。下一次模型调用由 ChatLuna 重新读取历史。
 
-## Transaction and replay
+## 重启恢复
 
-Reconciliation retains the request's human inputs, replaces its internal
-assistant/tool output with confirmed visible text, and reconnects the first
-successor. Cancellation removes the request range. Earlier messages and later
-exchanges retain their IDs, content, metadata, timestamps and order. The
-conversation's latest pointer remains on the later exchange when one exists.
-Relinking updates only `parentId`; it does not round-trip unrelated nullable
-JSON fields through the database driver. These writes and removals commit in
-one database transaction.
+检查点保存已确认发送单元与最终回写文本。恢复只对账历史，不重新发送 QQ 消息。发送途中进程退出时，投递状态记为结果未知并保留诊断。数据库历史与检查点更新有先后顺序，通过可重复执行的历史回写完成恢复。
 
-The final assistant row has a deterministic request-scoped ID and a stable
-timestamp. Repeating an already committed reconciliation performs no writes,
-including no timestamp update. QQ checkpoints record reconciliation intent
-before history changes and become reconciled afterwards. Recovery uses the
-saved intent and confirmed receipts; it does not resend messages. A genuinely
-missing retained request remains a recovery error. A previously committed
-cancellation can be recognized from its saved drop intent.
-
-## Cache behavior
-
-History writes refresh the existing ChatInterface's history under the lock.
-They preserve the model interface, chat counters and other per-interface state.
-Replacing the interface is reserved for configuration changes or explicit cache
-clearing.
-
-Model-side KV reuse depends on the rendered input prefix. Reconciliation leaves
-the prefix before the affected request unchanged. Finalizing raw tool output
-into confirmed visible text can change the input from that request onwards;
-the later suffix cannot be claimed as a reusable prefix across that change.
-Repeated recovery leaves the finalized history unchanged. Stable row IDs alone
-do not prove provider cache hits: actual hit rates must be measured from the
-provider's cache usage counters. The regression tests verify prefix equality,
-stable replay, retained successors and interface reuse without claiming a
-provider-side hit rate.
-
-## Regression coverage
-
-- A native exchange and realtime input arrive between model completion and
-  delivery reconciliation.
-- Retain and cancel operations preserve later exchanges and the earlier prefix.
-- Aggregated human inputs remain associated with their request.
-- Failure while reconnecting successors rolls the transaction back.
-- Restart/replay preserves finalized rows and conversation timestamps.
-- History refresh preserves the model interface and subsequent parent links.
-- The real SQLite driver recovers a failed delivery checkpoint, preserves raw
-  successor columns including SQL NULL, and replays without changing rows.
+SQLite 回归测试覆盖确认内容回写、后续消息及空字段保留、旧检查点历史标记迁移和重复恢复。检查点测试覆盖缺失请求边界时保留失败状态。

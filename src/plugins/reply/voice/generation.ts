@@ -36,7 +36,6 @@ import {
   createKeyedStrandRunner,
   dispatchOutboundMessagePlan,
   renderModelFacingMessageText,
-  renderMessageVisibleText,
   resolveReplyActorKey,
   resolveReplyQueueKey,
   sanitizeStructuredReplyText,
@@ -112,9 +111,6 @@ import {
   ExplicitModalityInvariantError,
   type ExplicitReplyModality,
 } from '../modality/explicit-invariant.js';
-import {
-  type ChatCallbacksProviderLike,
-} from '../dialogue/events.js';
 import { migrateDeliveryMarkers } from '../delivery/migrate-native-history.js';
 import { registerNativeChat, prepareNativeInput } from '../native-chat.js';
 import { ownsQqReplyTransport } from '../native-invocation.js';
@@ -1201,38 +1197,28 @@ function buildOptimisticPlannedUnitHistoryLines(plan: ReplyTransportPlan): strin
   });
 }
 
-async function normalizeResearchReplyHistory(
+async function reconcileReplyHistory(
   ctx: Context,
   room: Record<string, unknown> | undefined,
   requestId: string,
   visibleHistoryText: string,
-  requestDisposition: 'retain_request' | 'drop_request' = 'retain_request',
   allowMissingBoundary = false,
 ): Promise<void> {
-  const chatluna = (ctx.get?.('chatluna') ?? (ctx as { chatluna?: any }).chatluna) as ChatLunaLike | undefined;
   const conversationId = typeof room?.conversationId === 'string' ? room.conversationId.trim() : '';
-  const normalizeHistory = requireReplyHistoryNormalizer(ctx);
   if (!conversationId) {
     throw new Error('reply runtime history normalization requires room.conversationId.');
   }
-  const result = await normalizeHistory(
-    { ...room!, requestId, requestDisposition },
+  const result = await reconcileNativeHistory(
+    ctx,
+    { ...room!, requestId },
     visibleHistoryText.trim(),
   );
-  const requestBoundaryFound = (
-    result != null &&
-    typeof result === 'object' &&
-    'requestBoundaryFound' in result
-  ) ? (result as { requestBoundaryFound?: unknown }).requestBoundaryFound : undefined;
+  const { requestBoundaryFound } = result;
   if (requestBoundaryFound === true) return;
   if (allowMissingBoundary && requestBoundaryFound === false) return;
   throw new Error(
     `reply runtime history normalization did not find request boundary for ${requestId}.`,
   );
-}
-
-function requireReplyHistoryNormalizer(ctx: Context) {
-  return (room: Record<string, unknown>, text: string) => reconcileNativeHistory(ctx, room, text);
 }
 
 function buildTextOnlyAssistantHistoryText(
@@ -1359,7 +1345,6 @@ function registerReplyRunRequestModelGuard(args: {
   finishRun: (requestSettlementError?: unknown) => boolean;
   normalizeHistory: (
     visibleText: string,
-    requestDisposition?: 'retain_request' | 'drop_request',
     allowMissingBoundary?: boolean,
   ) => Promise<void>;
 }): void {
@@ -1413,7 +1398,6 @@ function registerReplyRunRequestModelGuard(args: {
     try {
       await normalizeHistory(
         visibleHistoryText,
-        expectedCancellation ? 'drop_request' : 'retain_request',
         !requestState.requestBoundaryPersisted,
       );
     } catch (cleanupError) {
@@ -2753,24 +2737,15 @@ export function apply(ctx: Context, config: Config = {}): void {
   const recoverPersistedReplyDeliveries = async (
     conversationId?: string,
   ) => {
-    const normalizeHistory = requireReplyHistoryNormalizer(ctx);
     return recoverReplyDeliveryCheckpoints({
       store: replyDeliveryCheckpointStore,
       conversationId,
       reconcileHistory: async (input) => {
-        const result = await normalizeHistory({
+        const result = await reconcileNativeHistory(ctx, {
           conversationId: input.conversationId,
           requestId: input.requestId,
-          requestDisposition: input.requestDisposition,
         }, input.confirmedVisibleText);
-        const requestBoundaryFound = (
-          result != null
-          && typeof result === 'object'
-          && 'requestBoundaryFound' in result
-        ) ? (result as { requestBoundaryFound?: unknown }).requestBoundaryFound : undefined;
-        if (typeof requestBoundaryFound !== 'boolean') {
-          throw new Error('reply delivery recovery requires an explicit requestBoundaryFound result.');
-        }
+        const { requestBoundaryFound } = result;
         return { requestBoundaryFound };
       },
     });
@@ -2812,7 +2787,6 @@ export function apply(ctx: Context, config: Config = {}): void {
     room: Record<string, unknown> | undefined,
     runId: string,
     visibleHistoryText: string,
-    requestDisposition: 'retain_request' | 'drop_request' = 'retain_request',
     allowMissingBoundary = false,
   ): Promise<void> => {
     const checkpoint = requireReplyDeliveryCheckpoint(runId);
@@ -2820,19 +2794,16 @@ export function apply(ctx: Context, config: Config = {}): void {
       .filter((unit) => unit.kind === 'speech' || unit.kind === 'file').map((unit) => unit.historyText).join('\n');
     if (confirmedSpeech) {
       visibleHistoryText = [confirmedSpeech, visibleHistoryText].filter(Boolean).join('\n');
-      requestDisposition = 'retain_request';
     }
     await replyDeliveryCheckpointStore.beginReconciliation(
       checkpoint,
-      requestDisposition,
       visibleHistoryText,
     );
-    await normalizeResearchReplyHistory(
+    await reconcileReplyHistory(
       ctx,
       room,
       runId,
       visibleHistoryText,
-      requestDisposition,
       allowMissingBoundary,
     );
     await replyDeliveryCheckpointStore.markReconciled(checkpoint);
@@ -3057,7 +3028,6 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (!chatluna.contextManager) {
       throw new Error('reply runtime requires chatluna.contextManager.');
     }
-    requireReplyHistoryNormalizer(ctx);
 
     const prepareBuilder = chain.middleware('qqbot_reply_runtime_prepare', async (rawSession, rawContext) => {
         const session = rawSession as SessionWithVoiceState;
@@ -3119,11 +3089,10 @@ export function apply(ctx: Context, config: Config = {}): void {
             runId,
             conversationId,
             finishRun: (error) => finishReplyRun(session, runId, error),
-            normalizeHistory: (visibleText, disposition, allowMissingBoundary) => reconcileReplyDeliveryHistory(
+            normalizeHistory: (visibleText, allowMissingBoundary) => reconcileReplyDeliveryHistory(
               room,
               runId,
               visibleText,
-              disposition,
               allowMissingBoundary,
             ),
           });
@@ -3386,11 +3355,10 @@ export function apply(ctx: Context, config: Config = {}): void {
               runId: guardedRunId,
               conversationId,
               finishRun: (error) => finishReplyRun(session, guardedRunId, error),
-              normalizeHistory: (visibleText, disposition, allowMissingBoundary) => reconcileReplyDeliveryHistory(
+              normalizeHistory: (visibleText, allowMissingBoundary) => reconcileReplyDeliveryHistory(
                 room,
                 guardedRunId,
                 visibleText,
-                disposition,
                 allowMissingBoundary,
               ),
             });
@@ -3404,7 +3372,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             context.options.responseMessage = null;
           }
           try {
-            await reconcileReplyDeliveryHistory(room, runId, '', 'drop_request');
+            await reconcileReplyDeliveryHistory(room, runId, '');
             finishReplyRun(session, runId);
           } catch (error) {
             finishReplyRun(session, runId, error);

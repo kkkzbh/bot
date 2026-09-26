@@ -17,7 +17,6 @@ export type ReplyDeliveryHistoryReconciler = (input: {
   conversationId: string;
   requestId: string;
   confirmedVisibleText: string;
-  requestDisposition: 'retain_request' | 'drop_request';
   allowMissingBoundary: boolean;
 }) => Promise<ReplyDeliveryHistoryReconciliationResult>;
 
@@ -45,21 +44,15 @@ export async function recoverReplyDeliveryCheckpoints(args: {
     }
 
     try {
-      const requestDisposition = record.reconciliationDisposition ?? 'retain_request';
       const confirmedVisibleText = record.reconciliationVisibleText
         ?? args.store.getConfirmedHistoryText(record);
       const result = await args.reconcileHistory({
         conversationId: record.conversationId,
         requestId: record.requestId,
         confirmedVisibleText,
-        requestDisposition,
         allowMissingBoundary: !record.requestBoundaryPersisted,
       });
-      const dropAlreadyApplied = (
-        !result.requestBoundaryFound
-        && record.reconciliationDisposition === 'drop_request'
-      );
-      if (!result.requestBoundaryFound && record.requestBoundaryPersisted && !dropAlreadyApplied) {
+      if (!result.requestBoundaryFound && record.requestBoundaryPersisted) {
         throw new Error(`persisted request boundary is missing for ${record.requestId}.`);
       }
       await args.store.markReconciled(record);

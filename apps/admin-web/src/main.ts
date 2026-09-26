@@ -1,5 +1,5 @@
 import type { ConsoleExtensionContext } from './console-contract';
-import { defineComponent, h, markRaw, ref, type Component } from 'vue';
+import { defineComponent, h, markRaw, type Component } from 'vue';
 import { createPinia } from 'pinia';
 import ConsolePage from './ConsolePage.vue';
 import ConsoleNavigation from './ConsoleNavigation.vue';
@@ -9,13 +9,11 @@ import './styles/theme.css';
 import './styles/sandbox.css';
 import { icons, useConfig, useColorMode } from '@koishijs/client';
 import { hiddenPages, homePath, navigation, type NavigationId } from './navigation';
-import { rawApi } from './api/client';
 import Home from './pages/HomePage.vue';
 import Operations from './pages/StatusPage.vue';
 import VoiceServicePanel from './components/VoiceServicePanel.vue';
 import Models from './pages/ModelsPage.vue';
 import Persona from './pages/PersonaPage.vue';
-import Summaries from './pages/GroupSummariesPage.vue';
 
 export default (ctx: ConsoleExtensionContext) => {
   ctx.app.use(createPinia());
@@ -42,19 +40,14 @@ export default (ctx: ConsoleExtensionContext) => {
   const toHome = (to: { path: string; redirectedFrom?: unknown }) => to.path === '/' && !to.redirectedFrom && themed();
   router.beforeEach(to => toHome(to) ? homePath : undefined);
 
-  // Group summaries are listed only while their plugin is loaded.
-  const summariesAvailable = ref(false);
-  void rawApi('/group-summaries').then(() => { summariesAvailable.value = true; }, () => {});
-
   const components: Record<NavigationId, Component> = {
-    overview: Home, operations: Operations, models: Models, presets: Persona, summaries: Summaries,
+    overview: Home, operations: Operations, models: Models, presets: Persona,
   };
   for (const [index, entry] of navigation.entries()) {
     const icon = `qqbot:${entry.id}`;
     icons.register(icon, defineComponent(() => () => h(entry.icon, { size: 24, strokeWidth: 1.75 })));
     ctx.page({ id: `qqbot-${entry.id}`, path: entry.path, name: entry.title, icon, order: 300 - index,
       authority: 4,
-      disabled: entry.id === 'summaries' ? () => !summariesAvailable.value : undefined,
       component: defineComponent(() => () => h(ConsolePage, {
         title: entry.title, home: entry.id === 'overview',
         content: markRaw(components[entry.id]),

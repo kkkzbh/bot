@@ -51,5 +51,4 @@ jobs:
       - name: Koishi startup smoke test
         env:
           ONEBOT_SELF_ID: '100000001'
-          TASK_AUTOMATION_INTENT_ENABLED: 'false'
         run: pnpm smoke:start

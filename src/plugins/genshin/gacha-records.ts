@@ -701,7 +701,7 @@ function renderPoolHistorySection(pool: GenshinGachaPoolView): string {
     </div>
     <div class="history-list">
       ${pool.currentPity > 0 ? renderCurrentPityRow(pool) : ''}
-      ${pool.historyRows.length ? pool.historyRows.map((row, index) => renderHistoryRow(row, pool, index)).join('') : '<div class="empty">暂无五星记录</div>'}
+      ${pool.historyRows.length ? pool.historyRows.map((row, index) => renderHistoryRow(row, index)).join('') : '<div class="empty">暂无五星记录</div>'}
     </div>
   </article>`;
 }
@@ -714,7 +714,7 @@ function renderCurrentPityRow(pool: GenshinGachaPoolView): string {
   </div>`;
 }
 
-function renderHistoryRow(row: GenshinGachaHistoryRowView, pool: GenshinGachaPoolView, index: number): string {
+function renderHistoryRow(row: GenshinGachaHistoryRowView, index: number): string {
   return `<div class="history-row">
     <img class="wish-icon" src="${escapeHtml(row.iconUrl)}" alt="${escapeHtml(row.name)}">
     <div class="turn">${index + 1}</div>

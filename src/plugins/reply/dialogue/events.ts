@@ -12,14 +12,6 @@ export type AgentEvent =
   | { type: 'round-decision'; canContinue?: boolean }
   | { type: 'done' };
 
-interface AgentCallbackEvent {
-  context?: {
-    kind?: 'main' | 'subagent';
-    requestId?: string;
-  };
-  event: AgentEvent;
-}
-
 export type ChatCallbacksProviderLike = (input: {
   session: Session;
   conversation: { id?: unknown };

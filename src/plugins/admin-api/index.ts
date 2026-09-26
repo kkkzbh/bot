@@ -1,5 +1,4 @@
 import { Context, Logger, Schema } from 'koishi';
-import type { PresetService } from '../presets/index.js';
 import type { PlatformService } from 'koishi-plugin-chatluna/llm-core/platform/service';
 import type { ModelUsagePayload } from 'koishi-plugin-chatluna/llm-core/platform/usage';
 import type { CopilotOAuthBridgeService } from '../copilot-oauth/index.js';
@@ -9,7 +8,6 @@ import type { PromptFragmentPolicyServiceLike } from '../prompt-fragment-policy/
 import type { FeaturePolicyServiceLike } from '../../types/feature-policy.js';
 import type { ToolPolicyServiceLike } from '../../types/tool-policy.js';
 import type { StickerMaintenanceService } from '../../types/model-config.js';
-import type { GroupSummaryServiceLike } from '../../types/group-summary.js';
 import { AdminRuntimeManager } from './server.js';
 import { AdminAccessPolicy } from '../shared/internal-access-policy.js';
 import { AdminLogService } from './logs.js';
@@ -20,10 +18,6 @@ import {
   ModelContextSnapshotStore,
   type ModelContextPayload,
 } from './model-context.js';
-import {
-  ChatLunaAgentAdminService,
-  type ChatLunaAgentRuntimeService,
-} from './chatluna-agent-admin.js';
 
 export const name = 'admin-api';
 export const inject = {
@@ -32,7 +26,6 @@ export const inject = {
     'database',
     'chatluna',
     'qqbotPresets',
-    'chatluna_agent',
     'modelConfig',
     'promptFragmentPolicy',
     'codexBridge',
@@ -43,7 +36,6 @@ export const inject = {
     'featurePolicy',
     'toolPolicy',
     'stickerMaintenance',
-    'groupSummary',
   ],
 } as const;
 
@@ -61,7 +53,6 @@ type RuntimeContext = Context & {
   chatluna: {
     platform: PlatformService;
   };
-  chatluna_agent: ChatLunaAgentRuntimeService;
   modelConfig: ModelConfigService;
   promptFragmentPolicy: PromptFragmentPolicyServiceLike;
   codexBridge: CodexOAuthBridgeService;
@@ -69,7 +60,6 @@ type RuntimeContext = Context & {
   featurePolicy?: FeaturePolicyServiceLike;
   toolPolicy?: ToolPolicyServiceLike;
   stickerMaintenance?: StickerMaintenanceService;
-  groupSummary?: GroupSummaryServiceLike;
 };
 
 export function apply(ctx: Context, config: Config): void {
@@ -93,12 +83,10 @@ export function apply(ctx: Context, config: Config): void {
   });
   ctx.setInterval(() => contextSnapshots.prunePending(), 30_000);
   const services: AdminRuntimeServices = {
-    agent: new ChatLunaAgentAdminService(runtimeCtx.chatluna_agent),
     database: ctx.database as unknown as AdminRuntimeServices['database'],
     get featurePolicy() { return runtimeCtx.featurePolicy; },
     get toolPolicy() { return runtimeCtx.toolPolicy; },
     get stickerMaintenance() { return runtimeCtx.stickerMaintenance; },
-    get groupSummary() { return runtimeCtx.groupSummary; },
   };
   const events = new OperationalEventService(
     services.database,

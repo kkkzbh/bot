@@ -29,7 +29,6 @@ it('recovers an old delivery through SQLite while preserving successor fields an
       addMessages(messages: BaseMessage[]): Promise<void>;
       loadConversation(): Promise<void>;
       getMessages(): Promise<BaseMessage[]>;
-      normalizeResearchReplyHistory(requestId: string, text: string, disposition: 'retain_request' | 'drop_request', updatedAt?: Date): Promise<{ requestBoundaryFound: boolean }>;
     };
   };
   const ctx = new KoishiContext();
@@ -78,7 +77,7 @@ it('recovers an old delivery through SQLite while preserving successor fields an
     await checkpointStore.setPlannedUnits(checkpoint, [unit]);
     await checkpointStore.beginUnit(checkpoint, 0);
     await checkpointStore.confirmUnit(checkpoint, unit, ['receipt']);
-    await checkpointStore.beginReconciliation(checkpoint, 'retain_request', 'confirmed');
+    await checkpointStore.beginReconciliation(checkpoint, 'confirmed');
     await checkpointStore.markReconciliationFailed(checkpoint, new Error('interrupted before reconciliation'));
     await migrateDeliveryMarkers(ctx);
     history = new KoishiChatMessageHistory(ctx, 'conversation', 100, {} as never);

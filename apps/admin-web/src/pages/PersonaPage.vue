@@ -45,7 +45,6 @@ const creation = reactive({ displayName: '', id: '', copy: true });
 const personas = computed(() => [...catalog.value?.contextPresets ?? []]
   .sort((a, b) => Number(b.isGlobalDefault) - Number(a.isGlobalDefault)));
 const selected = computed(() => personas.value.find(item => item.id === selectedId.value) ?? null);
-const roleBlockId = computed(() => context.value?.contextPreset.blocks.find(block => block.type === 'role')?.rolePresetId ?? null);
 /** Messages whose content is structured (images, files) are preserved untouched. */
 const structuredMessages = computed(() => role.value?.rolePreset.messages.filter(message => typeof message.content !== 'string') ?? []);
 const dirty = computed(() => Boolean(context.value) && snapshot() !== original.value);

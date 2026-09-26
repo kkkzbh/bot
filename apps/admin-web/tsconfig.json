@@ -23,7 +23,9 @@
     },
     "types": [
       "vite/client"
-    ]
+    ],
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
   },
   "include": [
     "src/**/*.ts",

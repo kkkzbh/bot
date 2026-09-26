@@ -14,6 +14,6 @@ export default defineConfig({
     outDir: process.env.QQBOT_ADMIN_OUT_DIR || resolve(projectRoot, 'dist/console'),
     emptyOutDir: true,
     lib: { entry: resolve(import.meta.dirname, 'src/main.ts'), formats: ['es'], fileName: () => 'index.js', cssFileName: 'style' },
-    rollupOptions: { external: ['vue', 'vue-router', '@koishijs/client'], output: { inlineDynamicImports: true } },
+    rolldownOptions: { external: ['vue', 'vue-router', '@koishijs/client'], output: { codeSplitting: false } },
   },
 });

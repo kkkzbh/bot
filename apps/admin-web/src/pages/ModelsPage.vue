@@ -85,7 +85,7 @@ const WORKLOAD_DETAILS: Record<string, {
 }> = {
   'main.chat': { label: '主对话', desc: '群聊回复与 Agent 工具调用', icon: MessagesSquare },
   'sticker.index': { label: '表情索引', desc: '为表情包生成检索描述', icon: Smile },
-  'groupSummary.generate': { label: '群聊总结', desc: '定期生成群聊摘要', icon: NotebookPen },
+  'groupSummary.generate': { label: '群聊总结', desc: '按命令分批整理群聊消息', icon: NotebookPen },
 };
 
 const route = useRoute();
@@ -110,7 +110,6 @@ const saved = ref<ModelConfigAdminAggregate | null>(null);
 const draft = ref<ModelConfigDraft | null>(null);
 const secretDrafts = reactive<SecretDrafts>({});
 const selectedConnectionId = ref('');
-const connectionQuery = ref('');
 const modelLoadError = ref<string | null>(null);
 const loading = ref(false);
 const saving = ref(false);
@@ -145,16 +144,6 @@ const selectedCatalog = computed(() => (
 const selectedCatalogError = computed(() => (
   catalogEntries[selectedConnectionId.value]?.error ?? null
 ));
-const filteredConnections = computed(() => {
-  const query = connectionQuery.value.trim().toLocaleLowerCase();
-  const connections = draft.value?.connections ?? [];
-  if (!query) return connections;
-  return connections.filter((connection) => (
-    `${connection.displayName} ${connection.id} ${connection.adapter}`
-      .toLocaleLowerCase()
-      .includes(query)
-  ));
-});
 const hasUnsavedChanges = computed(() => Boolean(
   saved.value
   && draft.value

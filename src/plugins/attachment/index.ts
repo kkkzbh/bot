@@ -2,7 +2,6 @@ import '../shared/chatluna-init.js';
 import { createAttachmentImportTool, createGroupFilesTool } from './workspace-tools.js';
 import {
   type BaseMessage,
-  HumanMessage,
   SystemMessage,
   type MessageContent,
   type MessageContentComplex,

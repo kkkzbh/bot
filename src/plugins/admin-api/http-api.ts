@@ -10,20 +10,6 @@ import { ContextPresetCompileError } from '../shared/presets/schema.js';
 import {
   agentToolPolicyPutSchema,
   connectionIdSchema,
-  groupSummaryAdminStateSchema,
-  groupSummaryClearRequestSchema,
-  groupSummaryClearResponseSchema,
-  groupSummaryDetailSchema,
-  groupSummaryGroupIdSchema,
-  groupSummaryGroupSchema,
-  groupSummaryGroupRequestSchema,
-  groupSummaryMessagesQuerySchema,
-  groupSummaryMessagesResponseSchema,
-  groupSummaryPreviewSchema,
-  groupSummaryRangeRequestSchema,
-  groupSummarySettingsRequestSchema,
-  groupSummaryTaskSchema,
-  groupSummaryTaskRequestSchema,
   emptyRequestSchema,
   modelAdminAggregateSchema,
   modelCatalogResponseSchema,
@@ -61,7 +47,6 @@ import {
 import type { FeaturePolicyServiceLike } from '../../types/feature-policy.js';
 import type { ToolPolicyServiceLike } from '../../types/tool-policy.js';
 import type { StickerMaintenanceService } from '../../types/model-config.js';
-import { GroupSummaryError, type GroupSummaryServiceLike } from '../../types/group-summary.js';
 import type {
   AdminApplyReason,
   AdminApplyRestartTarget,
@@ -96,8 +81,6 @@ import {
   AdminHttpError,
   createRequestId,
 } from '../shared/internal-access-policy.js';
-import type { ChatLunaAgentAdminService } from './chatluna-agent-admin.js';
-import { registerAgentAdminRoutes } from './agent-routes.js';
 
 type DatabaseLike = {
   get: (table: string, query: Record<string, unknown>, cursor?: unknown) => Promise<any[]>;
@@ -108,11 +91,9 @@ type DatabaseLike = {
 };
 
 export type AdminRuntimeServices = {
-  agent: ChatLunaAgentAdminService;
   featurePolicy?: FeaturePolicyServiceLike;
   toolPolicy?: ToolPolicyServiceLike;
   stickerMaintenance?: StickerMaintenanceService;
-  groupSummary?: GroupSummaryServiceLike;
   database: DatabaseLike;
 };
 
@@ -429,26 +410,6 @@ async function modelConfigDomain<T>(operation: () => Promise<T> | T): Promise<T>
   }
 }
 
-async function groupSummaryDomain<T>(operation: () => Promise<T> | T): Promise<T> {
-  try {
-    return await operation();
-  } catch (error) {
-    if (error instanceof GroupSummaryError) {
-      const status = error.code === 'not_found' ? 404
-        : error.code === 'conflict' ? 409
-          : error.code === 'model' ? 502
-            : error.code === 'storage' ? 503 : 400;
-      throw new AdminHttpError(status, status === 404 ? 'not_found' : status === 409 ? 'conflict' : status === 502 ? 'upstream_error' : status === 503 ? 'service_unavailable' : 'bad_request', error.message, {
-        groupSummaryErrorCode: error.code,
-        operation: error.operation,
-        stage: error.stage,
-        ...error.details,
-      });
-    }
-    throw error;
-  }
-}
-
 async function promptFragmentPolicyDomain<T>(
   operation: () => Promise<T> | T,
 ): Promise<T> {
@@ -648,7 +609,6 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
     return { ...page, entries: page.entries.map((event) => 'text' in event ? { ...event, text: options.logs.redact(event.text) } : event) };
   });
 
-  registerAgentAdminRoutes(register, options.services.agent, options.logger);
 
   register('get', '/overview', async () => {
     const [services, modelAggregate, tts, eventSummary] = await Promise.all([
@@ -987,68 +947,6 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
     const service = requireService(options.services.toolPolicy, 'tool policy');
     return { overrides: await domain(() => service.saveToolOverrides(input.overrides)) };
   }, { mutation: true });
-
-  register('get', '/group-summaries', async () => groupSummaryDomain(async () => {
-    const service = requireService(options.services.groupSummary, 'group summary');
-    const scopes = await options.services.featurePolicy?.listAdminGroupScopes() ?? [];
-    return groupSummaryAdminStateSchema.parse(await service.getAdminState(
-      scopes.map((scope) => ({ groupId: scope.groupId, roomName: scope.roomName })),
-    ));
-  }));
-  register('patch', '/group-summaries/settings', async (koaCtx) => groupSummaryDomain(async () => {
-    const input = parseInput(groupSummarySettingsRequestSchema, koaCtx.request.body);
-    return groupSummarySettingsRequestSchema.parse(
-      await requireService(options.services.groupSummary, 'group summary').updateGlobalPrompt(input.defaultPrompt),
-    );
-  }), { mutation: true });
-  register('put', '/group-summaries/groups/:groupId', async (koaCtx) => groupSummaryDomain(async () => {
-    const groupId = parseInput(groupSummaryGroupIdSchema, koaCtx.params.groupId);
-    const input = parseInput(groupSummaryGroupRequestSchema, koaCtx.request.body);
-    return groupSummaryGroupSchema.parse(
-      await requireService(options.services.groupSummary, 'group summary').updateGroup(groupId, input),
-    );
-  }), { mutation: true });
-  register('get', '/group-summaries/groups/:groupId', async (koaCtx) => groupSummaryDomain(async () => {
-    const groupId = parseInput(groupSummaryGroupIdSchema, koaCtx.params.groupId);
-    return groupSummaryDetailSchema.parse(
-      await requireService(options.services.groupSummary, 'group summary').getGroupDetail(groupId),
-    );
-  }));
-  register('get', '/group-summaries/groups/:groupId/messages', async (koaCtx) => groupSummaryDomain(async () => {
-    const groupId = parseInput(groupSummaryGroupIdSchema, koaCtx.params.groupId);
-    const query = parseInput(groupSummaryMessagesQuerySchema, koaCtx.query);
-    return groupSummaryMessagesResponseSchema.parse(
-      await requireService(options.services.groupSummary, 'group summary').listMessages(groupId, query.page, query.pageSize),
-    );
-  }));
-  register('post', '/group-summaries/groups/:groupId/preview', async (koaCtx) => groupSummaryDomain(async () => {
-    const groupId = parseInput(groupSummaryGroupIdSchema, koaCtx.params.groupId);
-    const input = parseInput(groupSummaryRangeRequestSchema, koaCtx.request.body);
-    return groupSummaryPreviewSchema.parse(
-      await requireService(options.services.groupSummary, 'group summary').preview(groupId, input),
-    );
-  }), { mutation: true });
-  register('post', '/group-summaries/groups/:groupId/tasks', async (koaCtx) => groupSummaryDomain(async () => {
-    const groupId = parseInput(groupSummaryGroupIdSchema, koaCtx.params.groupId);
-    const input = parseInput(groupSummaryTaskRequestSchema, koaCtx.request.body);
-    return groupSummaryTaskSchema.parse(
-      await requireService(options.services.groupSummary, 'group summary').createTask(groupId, input),
-    );
-  }), { mutation: true });
-  register('get', '/group-summaries/tasks/:taskId', async (koaCtx) => groupSummaryDomain(async () => {
-    const taskId = parseInput(z.coerce.number().int().positive(), koaCtx.params.taskId);
-    return groupSummaryTaskSchema.parse(
-      await requireService(options.services.groupSummary, 'group summary').getTask(taskId),
-    );
-  }));
-  register('delete', '/group-summaries/groups/:groupId/data', async (koaCtx) => groupSummaryDomain(async () => {
-    const groupId = parseInput(groupSummaryGroupIdSchema, koaCtx.params.groupId);
-    const input = parseInput(groupSummaryClearRequestSchema, koaCtx.request.body);
-    if (input.confirmGroupId !== groupId) throw new AdminHttpError(400, 'bad_request', '确认群号与清除目标不一致。');
-    return groupSummaryClearResponseSchema.parse(
-      await requireService(options.services.groupSummary, 'group summary').clearGroup(groupId),
-    );
-  }), { mutation: true });
 
   register('get', '/tts', async () => {
     const [tts, env] = await Promise.all([options.manager.getTtsState(), options.manager.getManagedEnv()]);

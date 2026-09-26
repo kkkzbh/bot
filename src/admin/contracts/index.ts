@@ -17,8 +17,7 @@ import {
   type ModelConfigPutInput,
 } from '../../plugins/model-config/types.js';
 
-export * from './agent.js';
-export * from './group-summary.js';
+export * from './tool-policy.js';
 
 export type AdminJsonValue =
   | null

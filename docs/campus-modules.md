@@ -59,24 +59,13 @@ QQBot 通过 `campus-auth-core` 提供统一的一次性绑定页、确认码、
 
 ## 运行配置
 
-统一认证：
+Console 的插件配置是运行设置的入口：
 
-- `CAMPUS_AUTH_PUBLIC_BASE_URL`
-- `CAMPUS_AUTH_BIND_PAGE_PATH`
-- `CAMPUS_AUTH_BIND_TOKEN_TTL_MS`
-- `CAMPUS_AUTH_ACTION_PAGE_PATH`
-- `CAMPUS_AUTH_ACTION_TOKEN_TTL_MS`
-- `CAMPUS_AUTH_CREDENTIAL_KEK_PATH`
-- `CAMPUS_AUTH_MAX_BINDING_ATTEMPTS`
+- 校园账号底座：`bindPagePath`、`bindTokenTtlMs`、`actionPagePath`、`actionTokenTtlMs`、`maxBindingAttempts`。
+- 志愿汇、第二课堂：各自的 `allowedGroups`、`naturalTriggerEnabled`、`naturalTriggerGroups`。
+- `CAMPUS_AUTH_PUBLIC_BASE_URL` 与 `CAMPUS_AUTH_CREDENTIAL_KEK_PATH` 保留为部署环境变量，分别提供公开地址和凭据密钥文件位置。
 
-模块白名单和自然触发：
-
-- `ZYH_ALLOWED_GROUPS`
-- `ZYH_NATURAL_TRIGGER_ENABLED`
-- `ZYH_NATURAL_TRIGGER_GROUPS`
-- `HBU_SECOND_CLASS_ALLOWED_GROUPS`
-- `HBU_SECOND_CLASS_NATURAL_TRIGGER_ENABLED`
-- `HBU_SECOND_CLASS_NATURAL_TRIGGER_GROUPS`
+字段默认值和校验以对应插件 Schema 为准，模板见 [`koishi.yml`](../koishi.yml)。
 
 生产环境继续使用 `cloudflared-qqbot-hbu-jw.service` 的 token-file Tunnel。将 `CAMPUS_AUTH_PUBLIC_BASE_URL` 指向现有教务域名，并让 Tunnel 的 ingress 将 `/campus/bind` 与 `/campus/action` 转发到 Koishi；无需创建 credentials JSON 或新的 CLI 管理 Tunnel。
 
