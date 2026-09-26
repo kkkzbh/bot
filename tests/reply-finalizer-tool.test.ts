@@ -33,6 +33,30 @@ function textEnvelope(content = '收到。') {
 }
 
 describe('reply finalizer tool', () => {
+  it('submits a voice-only reply through the Agent tool invocation boundary', async () => {
+    const registry = new ReplyFinalizerRequestRegistry();
+    registry.begin('request-voice', {
+      canVoice: true,
+      canMeme: false,
+      explicitVoiceRequested: true,
+      explicitMemeRequested: false,
+      hasImageAssetRef: () => false,
+    });
+    const tool = new ReplyFinalizerTool(registry);
+    const result = await tool.invoke({
+      result: {
+        decision: 'reply',
+        messages: [],
+        voice_message: { type: 'voice', content: 'こんばんは。祥子です。' },
+        meme_message: null,
+      },
+    }, runnableConfig('request-voice'));
+    expect(new ChatReplyV1Parser().parse(result)).toEqual({
+      decision: 'reply',
+      outbound_messages: [{ type: 'voice', content: 'こんばんは。祥子です。' }],
+    });
+  });
+
   it('returns a direct, compiler-compatible protocol only for an active main request', async () => {
     const registry = new ReplyFinalizerRequestRegistry();
     registry.begin('request-1', {

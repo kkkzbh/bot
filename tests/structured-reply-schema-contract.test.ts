@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import Ajv from 'ajv';
+import { toJsonSchema } from '@langchain/core/utils/json_schema';
 
 // Match the CommonJS entry used by the bot, retaining the real parser.
 vi.mock('koishi', async () => (await import('node:module')).createRequire(import.meta.url)('koishi'));
@@ -326,9 +327,11 @@ const CAPABILITY_CASES = [
 describe.each(CAPABILITY_CASES)('structured reply schema contract: $name', ({ capabilities }) => {
   const validateProvider = new Ajv({ allErrors: true }).compile(buildStructuredReplyJsonSchema(capabilities));
   const runtimeSchema = buildNativeStructuredReplyEnvelopeSchema(capabilities);
+  const validateToolArguments = new Ajv({ allErrors: true }).compile(toJsonSchema(runtimeSchema));
 
   it.each(buildContractCorpus(capabilities))('$name', ({ value, accepted }) => {
     expect(validateProvider(value), JSON.stringify(validateProvider.errors)).toBe(accepted);
+    expect(validateToolArguments(value), 'Agent tool argument schema').toBe(accepted);
     expect(runtimeSchema.safeParse(value).success, 'runtime Zod').toBe(accepted);
   });
 });

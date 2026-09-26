@@ -112,6 +112,7 @@ export class ReplyFinalizerTool extends StructuredTool {
     'Submit the final user-visible QQ reply after all required research and actions are complete.',
     'Use this tool for voice, stickers, images, separate messages, or choosing no reply. Ordinary text replies may be written directly.',
     'Use result.messages for ordered text, structured blocks, and tool-produced images.',
+    'For a voice-only or sticker-only reply, set decision to reply and messages to []; messages is null only for no_reply.',
     'Set voice_message or meme_message only when the current turn contract permits it.',
     'Submit these fields as tool arguments. Never print the argument JSON as the user-visible answer.',
   ].join(' ');

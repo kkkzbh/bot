@@ -166,72 +166,44 @@ export interface NativeStructuredReplySchemaOptions {
 }
 
 type NativeStructuredReplyResult = {
-  decision: 'reply' | 'no_reply';
-  messages: Array<z.infer<typeof NATIVE_STRUCTURED_REPLY_CONTENT_ITEM_SCHEMA>> | null;
+  decision: 'reply';
+  messages: Array<z.infer<typeof NATIVE_STRUCTURED_REPLY_CONTENT_ITEM_SCHEMA>>;
   voice_message?: z.infer<typeof STRUCTURED_REPLY_VOICE_ITEM_SCHEMA> | null;
   meme_message?: z.infer<typeof STRUCTURED_REPLY_MEME_ITEM_SCHEMA> | null;
+} | {
+  decision: 'no_reply';
+  messages: null;
+  voice_message?: null;
+  meme_message?: null;
 };
-
-function refineNativeStructuredReply(
-  reply: NativeStructuredReplyResult,
-  context: z.RefinementCtx,
-): void {
-  if (reply.decision === 'no_reply') {
-    if (reply.messages !== null) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['messages'],
-        message: 'decision=no_reply requires null messages.',
-      });
-    }
-    for (const field of ['voice_message', 'meme_message'] as const) {
-      if (reply[field] != null) {
-        context.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: [field],
-          message: `decision=no_reply requires null ${field}.`,
-        });
-      }
-    }
-    return;
-  }
-
-  if (reply.messages === null) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['messages'],
-      message: 'decision=reply requires an array of messages.',
-    });
-    return;
-  }
-
-  const total = reply.messages.length
-    + (reply.voice_message == null ? 0 : 1)
-    + (reply.meme_message == null ? 0 : 1);
-  if (total < 1 || total > 4) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['messages'],
-      message: 'decision=reply requires one to four total outbound messages.',
-    });
-  }
-}
 
 export function buildNativeStructuredReplyEnvelopeSchema(
   options: NativeStructuredReplySchemaOptions = {},
 ) {
   const canVoice = options.canVoice !== false;
   const canMeme = options.canMeme !== false;
-  const resultShape = {
-    decision: z.enum(['reply', 'no_reply']),
-    messages: z.array(NATIVE_STRUCTURED_REPLY_CONTENT_ITEM_SCHEMA).max(4).nullable(),
-    ...(canVoice ? { voice_message: STRUCTURED_REPLY_VOICE_ITEM_SCHEMA.nullable() } : {}),
-    ...(canMeme ? { meme_message: STRUCTURED_REPLY_MEME_ITEM_SCHEMA.nullable() } : {}),
-  };
-  const resultSchema = z.object(resultShape).strict() as z.ZodType<NativeStructuredReplyResult>;
-  return z.object({
-    result: resultSchema.superRefine(refineNativeStructuredReply),
+  const noReply = z.object({
+    decision: z.literal('no_reply'),
+    messages: z.null(),
+    ...(canVoice ? { voice_message: z.null() } : {}),
+    ...(canMeme ? { meme_message: z.null() } : {}),
   }).strict();
+  const replyVariant = (min: number, max: number, voice: boolean, meme: boolean) => z.object({
+    decision: z.literal('reply'),
+    messages: z.array(NATIVE_STRUCTURED_REPLY_CONTENT_ITEM_SCHEMA).min(min).max(max)
+      .describe('Ordered text, structured blocks, and images. Use [] for a reply containing only voice or a sticker.'),
+    ...(canVoice ? { voice_message: voice ? STRUCTURED_REPLY_VOICE_ITEM_SCHEMA : z.null() } : {}),
+    ...(canMeme ? { meme_message: meme ? STRUCTURED_REPLY_MEME_ITEM_SCHEMA : z.null() } : {}),
+  }).strict();
+  // Structural variants remain visible when LangChain exports the Agent tool schema.
+  const variants = [
+    noReply,
+    replyVariant(1, 4, false, false),
+    ...(canVoice ? [replyVariant(0, 3, true, false)] : []),
+    ...(canMeme ? [replyVariant(0, 3, false, true)] : []),
+    ...(canVoice && canMeme ? [replyVariant(0, 2, true, true)] : []),
+  ] as [z.ZodType<NativeStructuredReplyResult>, z.ZodType<NativeStructuredReplyResult>, ...z.ZodType<NativeStructuredReplyResult>[]];
+  return z.object({ result: z.union(variants) }).strict();
 }
 
 export const NATIVE_STRUCTURED_REPLY_ENVELOPE_SCHEMA = buildNativeStructuredReplyEnvelopeSchema();
@@ -252,7 +224,7 @@ export function unwrapNativeStructuredReplyEnvelope(
   return {
     decision: 'reply',
     outbound_messages: [
-      ...(result.messages ?? []),
+      ...result.messages,
       ...(result.voice_message == null ? [] : [result.voice_message]),
       ...(result.meme_message == null ? [] : [result.meme_message]),
     ],
