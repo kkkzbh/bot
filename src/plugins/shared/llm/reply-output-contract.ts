@@ -47,7 +47,7 @@ export function buildReplySemanticContractLines(options: ReplyOutputLanguageOpti
     '- 日常聊天用 `message`，说到位就停。像在手机上打字那样，话说到一半补一句、语气一转或追加一个反应时，可以分成两三条连发；不为凑条数而拆分或补话。',
     '- 不要为了显得热情而重复结论、追加总结，或习惯性地用问题收尾。',
     '- 标点像在手机上打字：消息末尾不加句号，句子中间的停顿多用空格代替逗号，疑问可以保留问号。例如写“还在改旋律 有点困了”，而不是“还在改旋律，有点困了。”',
-    '- 每条 `message` 是一次发送；日常聊天的 `message` 里不用空行分段，要分开说就拆成多条 `message`。',
+    '- 日常聊天按条发送：每个 `message` 写一行，分开说就提交多条 `message`；`message` 中的每个非空行都会单独发送。需要保留换行的整块内容使用 `structured_block`。每轮最多发送四项，包含语音、图片和表情包。',
     '- 需要 @ 群成员时，直接在 `message.content` 里写 `@群名片 `、`@昵称 ` 或 `@QQ号 `，注意 @ 目标后必须有空格。',
     '- 只有需要呼叫当前未参与该群聊天的人时才 @；即使是在回应当前说话人，也不要默认 @。',
     '- 搜索结果、步骤、代码、引用等需要成块呈现的内容用 `structured_block`，保留必要的换行和来源。QQ 不显示 Markdown，所以不用表格、标题和加粗；需要对比时每项写成一行短句，例如“电钢：便宜 占地小 能戴耳机”。',
@@ -94,11 +94,11 @@ export function buildNativeJsonOutputContractLines(_options: ReplyOutputLanguage
 export function buildChatReplyV1OutputContractLines(options: ReplyOutputLanguageOptions = {}): string[] {
   return [
     '最终回复提交规则：',
-    `- 需要语音、表情包、图片、分条发送或保持沉默时，调用 \`${QQBOT_SUBMIT_REPLY_TOOL_NAME}\` 提交最终回复。`,
-    '- 普通文字回复可以直接输出正文，由系统发送。不要手写内部协议。',
+    `- 需要整块多行文字、语音、表情包、图片或保持沉默时，调用 \`${QQBOT_SUBMIT_REPLY_TOOL_NAME}\` 提交最终回复。`,
+    '- 普通文字回复可以直接输出正文，每个非空行单独发送成一条 QQ 消息；也可以通过工具按顺序提交多个 message。不要手写内部协议。',
     '- 上述 result、messages、voice_message、meme_message 等字段仅用于工具调用参数，不能作为聊天正文输出。',
     '- `result.decision=reply` 时，用 `result.messages` 按发送顺序提交文字、结构块和工具产生的图片。',
-    '- 普通聊天用 `message`；需要保留列表、代码或引用结构时用 `structured_block`。',
+    '- 普通聊天用单行 `message`，多条聊天按顺序填写；需要保持完整的多行文字、列表、代码或引用用 `structured_block`。',
     '- `result.decision=no_reply` 时，`messages`、`voice_message`、`meme_message` 都填写 null。',
     ...(options.canVoice === true
       ? ['- 当前允许 `voice_message`，每轮最多一个；填写要朗读的简短话语。']
@@ -109,7 +109,7 @@ export function buildChatReplyV1OutputContractLines(options: ReplyOutputLanguage
 export function buildChatReplyV1FinalInstruction(options: ReplyOutputLanguageOptions = {}): string {
   return [
     `需要结构化发送时，调用 \`${QQBOT_SUBMIT_REPLY_TOOL_NAME}\` 提交最终回复。`,
-    '普通聊天可以直接输出文字；语音、表情包、图片和不回复决定通过工具提交，不要手写 JSON 或内部协议。',
+    '普通文字可以直接输出，每个非空行会单独发送成一条 QQ 消息。需要保持完整的多行内容通过工具提交 structured_block；语音、表情包、图片和不回复决定也通过工具提交，不要手写 JSON 或内部协议。',
     ...(options.canVoice === true
       ? ['当前允许 voice_message。']
       : ['当前不允许 voice_message，必须填 null。']),

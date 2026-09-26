@@ -482,7 +482,8 @@ describe('prompt assembly', () => {
 
     const compiledContent = envelope?.fragments.map((fragment) => fragment.content).join('\n\n') ?? '';
     expect(compiledContent).toContain('调用 `qqbot_submit_reply` 提交最终回复');
-    expect(compiledContent).toContain('普通文字回复可以直接输出正文');
+    expect(compiledContent).toContain('普通文字回复可以直接输出正文，每个非空行单独发送成一条 QQ 消息');
+    expect(compiledContent).toContain('每个非空行都会单独发送');
     expect(compiledContent).toContain('result.messages');
     expect(compiledContent).not.toContain('CHAT_REPLY_V1 <nonce>');
     expect(compiledContent).toContain('只有工具为本轮答案返回了图片 `assetRef` 时才使用 `image`');

@@ -12,20 +12,28 @@ const deliver = (...contents: string[]) => normalizeStructuredReplyForDelivery({
 }).outbound_messages?.map((message) => ('content' in message ? message.content : null));
 
 describe('structured reply delivery normalization', () => {
-  it('sends short blank-line separated chat paragraphs as separate messages', () => {
-    expect(deliver('……是吗\n\n那段钢琴确实改了很多遍')).toEqual(['……是吗', '那段钢琴确实改了很多遍']);
+  it.each(['\n', '\n\n', '\r\n', '\r'])('sends each chat line separately with separator %j', (separator) => {
+    expect(deliver(`我愿意听${separator}你可以慢慢讲`)).toEqual(['我愿意听', '你可以慢慢讲']);
   });
 
-  it('keeps lists, long paragraphs and single-newline text in one message', () => {
-    const list = '电钢琴\n\n- 占地小\n- 可戴耳机';
-    const long = `${'很长的一段话'.repeat(20)}\n\n补一句`;
-    expect(deliver(list)).toHaveLength(1);
-    expect(deliver(long)).toEqual([long]);
-    expect(deliver('第一行\n第二行')).toEqual(['第一行\n第二行']);
+  it('uses the message type to preserve multiline blocks and split chat regardless of length', () => {
+    const long = '很长的一段话'.repeat(20);
+    const block = '电钢琴\n占地小\n可戴耳机';
+    expect(normalizeStructuredReplyForDelivery({
+      decision: 'reply',
+      outbound_messages: [
+        { type: 'message', content: `${long}\n补一句` },
+        { type: 'structured_block', content: block },
+      ],
+    }).outbound_messages).toEqual([
+      { type: 'message', content: long },
+      { type: 'message', content: '补一句' },
+      { type: 'structured_block', content: block },
+    ]);
   });
 
-  it('does not split past the four-message delivery limit', () => {
-    expect(deliver('一', '二', '三', '四\n\n五')).toEqual(['一', '二', '三', '四\n\n五']);
-    expect(deliver('一\n\n二', '三', '四')).toEqual(['一', '二', '三', '四']);
+  it('validates the four-message limit after splitting chat lines', () => {
+    expect(() => deliver('一', '二', '三', '四\n五')).toThrow('one to four deliverable messages');
+    expect(deliver('一\n二', '三', '四')).toEqual(['一', '二', '三', '四']);
   });
 });

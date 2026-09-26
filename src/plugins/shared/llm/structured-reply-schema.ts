@@ -51,7 +51,7 @@ function messageItemSchema(
 
 const MESSAGE_SCHEMA = messageItemSchema(
   'message',
-  'A concise natural chat message, usually one or two sentences and one idea. To mention a group member, write @name followed by a space.',
+  'One line of natural chat. Each nonempty line is sent separately. Use structured_block for multiline content that must stay together. To mention a group member, write @name followed by a space.',
 );
 
 const STRUCTURED_BLOCK_SCHEMA = messageItemSchema(

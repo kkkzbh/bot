@@ -122,7 +122,7 @@ export type ResolvedAction =
 
 const STRUCTURED_REPLY_MESSAGE_ITEM_SCHEMA = z.object({
   type: z.literal('message'),
-  content: z.string().trim().min(1).describe('Brief conversational speech, usually one or two sentences. Newlines stay within this single message. Use structured_block for search findings, lists, code, and other information that needs block formatting.'),
+  content: z.string().trim().min(1).describe('One line of conversational speech. Each nonempty line is sent as a separate chat message. Use structured_block for multiline content that must stay together, such as search findings, lists, code, or quotations.'),
 }).strict();
 
 const STRUCTURED_REPLY_STRUCTURED_BLOCK_ITEM_SCHEMA = z.object({

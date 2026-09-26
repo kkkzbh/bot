@@ -148,6 +148,25 @@ describe('reply finalizer tool', () => {
     ).rejects.toThrow('requires user-visible content');
   });
 
+  it('validates the send count after splitting and accepts the same content as an explicit block', async () => {
+    const registry = new ReplyFinalizerRequestRegistry();
+    registry.begin('request-block', {
+      canVoice: false, canMeme: false, explicitVoiceRequested: false,
+      explicitMemeRequested: false, hasImageAssetRef: () => false,
+    });
+    const tool = new ReplyFinalizerTool(registry);
+    const content = '一\n二\n三\n四\n五';
+    await expect(tool.invoke(textEnvelope(content), runnableConfig('request-block')))
+      .rejects.toThrow('one to four deliverable messages');
+    const result = await tool.invoke({ result: {
+      decision: 'reply', messages: [{ type: 'structured_block', content }],
+      voice_message: null, meme_message: null,
+    } }, runnableConfig('request-block'));
+    expect(new ChatReplyV1Parser().parse(result)).toEqual({
+      decision: 'reply', outbound_messages: [{ type: 'structured_block', content }],
+    });
+  });
+
   it('is selected only for a marked current human turn and refuses subagents', async () => {
     const entry = createReplyFinalizerToolEntry(new ReplyFinalizerRequestRegistry());
     expect(entry.selector([

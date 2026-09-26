@@ -1,9 +1,54 @@
 import './qq-voice-fixture.js';
 import { describe, expect, it, vi } from 'vitest';
 import { ReplyRuntime } from '../src/plugins/reply/runtime/index.js';
+import { ReplyFinalizerRequestRegistry, ReplyFinalizerTool } from '../src/plugins/reply/finalizer/tool.js';
 import { createChatReplyV1Response, createExecutorInputMessage, createHarness, createPluginConversation, createRawChatReplyV1Response, createReplyV2Response, createSession, extractSentMessagePayloads, extractVisibleMessageText, flushMicrotasks, loggerMocks } from './qq-voice-fixture.js';
 
 describe('qq voice plugin / text', () => {
+  it.each(['text', 'tool'])('delivers private %s replies as chat lines and preserves explicit blocks', async (mode) => {
+    const { ready, getExecutor, bot, chatluna } = createHarness();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
+    vi.useFakeTimers();
+    await ready();
+    await flushMicrotasks();
+
+    const chat = '我查到了\n先看这里';
+    const block = '第一项：牛奶\n第二项：面包';
+    let content = chat;
+    if (mode === 'tool') {
+      const registry = new ReplyFinalizerRequestRegistry();
+      registry.begin('request-lines', {
+        canVoice: false, canMeme: false, explicitVoiceRequested: false,
+        explicitMemeRequested: false, hasImageAssetRef: () => false,
+      });
+      content = await new ReplyFinalizerTool(registry).invoke({ result: {
+        decision: 'reply',
+        messages: [{ type: 'message', content: chat }, { type: 'structured_block', content: block }],
+        voice_message: null, meme_message: null,
+      } }, { configurable: { agentContext: { kind: 'main', requestId: 'request-lines' } } } as never);
+    }
+    const session = createSession(bot, {
+      content: '帮我看看清单', isDirect: true, channelId: 'private:u1', guildId: undefined,
+      state: { qqReplyTransport: { capabilitySnapshot: {
+        canMultiline: true, canVoice: false, source: 'cached', refreshedAt: Date.now(),
+      } } },
+    });
+    const pending = getExecutor()?.(session, { options: {
+      conversation: createPluginConversation('conv-private-lines'),
+      inputMessage: createExecutorInputMessage('帮我看看清单', 'chat_reply_v1'),
+      finalResponseMessage: { content },
+    } });
+    await vi.runAllTimersAsync();
+    await pending;
+
+    const expected = mode === 'tool' ? ['我查到了', '先看这里', block] : ['我查到了', '先看这里'];
+    expect(extractSentMessagePayloads(bot)).toEqual(expected);
+    expect(bot.sendMessage.mock.calls.map((call: unknown[]) => call[0])).toEqual(expected.map(() => 'private:u1'));
+    expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'conv-private-lines' }), expected.join('\n'),
+    );
+  });
+
   it('executes a text structured reply through the executor and normalizes the tail to visible history', async () => {
     const { ready, getExecutor, bot, chatluna } = createHarness();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
@@ -668,7 +713,7 @@ describe('qq voice plugin / text', () => {
     );
   });
 
-  it('delivers an ordinary multiline response as one complete message', async () => {
+  it('delivers each line of a message separately even when its content looks like code', async () => {
     const { ready, getExecutor, bot, chatluna } = createHarness();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
     vi.useFakeTimers();
@@ -703,7 +748,7 @@ describe('qq voice plugin / text', () => {
     await vi.runAllTimersAsync();
     const result = await pending;
     expect(typeof result).toBe('number');
-    expect(extractSentMessagePayloads(bot)).toEqual(['echo hi\npwd']);
+    expect(extractSentMessagePayloads(bot)).toEqual(['echo hi', 'pwd']);
     expect(context.options.responseMessage).toBeNull();
     expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-1' }),

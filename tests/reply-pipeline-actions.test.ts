@@ -164,7 +164,7 @@ describe('reply pipeline / actions', () => {
     ]);
   });
 
-  it('sanitizes markdown-like message content into ordinary plain text', async () => {
+  it('sanitizes markdown-like message content and sends each plain text line separately', async () => {
     const orchestrator = new ReplyOrchestratorService();
     const ready = await orchestrator.handle(createTurnInput('回一句'), {} as never, {
       routeHint: 'agent',
@@ -193,7 +193,9 @@ describe('reply pipeline / actions', () => {
       ],
     });
     expect(ready.actions).toEqual([
-      { kind: 'message', parts: [{ kind: 'text', content: '标题\n第一项\n第二项' }] },
+      { kind: 'message', parts: [{ kind: 'text', content: '标题' }] },
+      { kind: 'message', parts: [{ kind: 'text', content: '第一项' }] },
+      { kind: 'message', parts: [{ kind: 'text', content: '第二项' }] },
     ]);
   });
 });
