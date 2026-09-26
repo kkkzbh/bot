@@ -5,7 +5,7 @@ import type { NativeFeatureChatServiceLike } from '../../types/native-feature-ch
 import '../../types/native-feature-chat.js';
 import { loadOrCreateKek, resolveKekPath } from '../shared/credential-crypto.js';
 import { GenshinDeviceProfileStore, genshinDeviceProfilePath } from './device-profile.js';
-import { normalizeGroupId, parseGroupSet } from '../shared/group-id.js';
+import { commandText, FeatureCommands } from '../shared/feature-commands.js';
 import { GenshinGachaService, renderGenshinGachaRecordsImage } from './gacha-records.js';
 import { GenshinGachaIconResolver } from './gacha-icon-resolver.js';
 import { GenshinMenuService, type GenshinMenuPuppeteerLike } from './menu.js';
@@ -53,9 +53,6 @@ export interface Config {
   gachaRequestIntervalMs?: number;
   gachaIconCachePath?: string;
   previewCodeCachePath?: string;
-  allowedGroups?: string[] | string;
-  naturalTriggerEnabled?: boolean;
-  naturalTriggerGroups?: string[] | string;
 }
 
 export const Config: Schema<Config> = Schema.object({
@@ -71,15 +68,6 @@ export const Config: Schema<Config> = Schema.object({
   gachaRequestIntervalMs: Schema.natural().role('time').default(DEFAULT_GACHA_REQUEST_INTERVAL_MS).description('抽卡记录分页请求间隔，用于控制米游社接口访问频率。'),
   gachaIconCachePath: Schema.string().default(DEFAULT_GACHA_ICON_CACHE_PATH).description('抽卡记录物品图标运行时缓存文件路径。'),
   previewCodeCachePath: Schema.string().default(DEFAULT_PREVIEW_CODE_CACHE_PATH).description('国服前瞻兑换码官方数据快照路径。'),
-  allowedGroups: Schema.union([
-    Schema.array(Schema.string()).role('table').description('允许使用原神功能的群号列表。只限制群聊，私聊仍允许使用。'),
-    Schema.string().description('允许使用原神功能的群号，多个群号用英文逗号分隔。只限制群聊，私聊仍允许使用。'),
-  ]),
-  naturalTriggerEnabled: Schema.boolean().default(false).description('是否允许自然触发白名单群聊裸触发原神命令。'),
-  naturalTriggerGroups: Schema.union([
-    Schema.array(Schema.string()).role('table').description('允许群聊裸触发原神命令的自然触发白名单群号列表。'),
-    Schema.string().description('允许群聊裸触发原神命令的自然触发白名单群号，多个群号用英文逗号分隔。'),
-  ]),
 });
 
 interface GenshinServicesLike {
@@ -111,9 +99,6 @@ interface RuntimeConfig {
   gachaRequestIntervalMs: number;
   gachaIconCachePath: string;
   previewCodeCachePath: string;
-  allowedGroups: Set<string>;
-  naturalTriggerEnabled: boolean;
-  naturalTriggerGroups: Set<string>;
 }
 
 export function apply(ctx: Context, config: Config): void {
@@ -149,16 +134,7 @@ export function apply(ctx: Context, config: Config): void {
     iconResolver,
   });
 
-  const unregisterCapability = genshinCtx.nativeFeatureChat.registerCapability({
-    id: 'genshin',
-    isRelevant: shouldExposeGenshinCapabilityReference,
-    buildReference: (session) => buildGenshinCapabilityReference(session, runtime),
-  });
-  ctx.on?.('dispose', unregisterCapability);
-
-  registerHostGuard(genshinCtx, runtime);
-  registerWebRoutes(genshinCtx, service, runtime);
-  registerKeywordMiddleware(
+  const commands = registerCommands(
     ctx,
     service,
     menuService,
@@ -168,6 +144,15 @@ export function apply(ctx: Context, config: Config): void {
     genshinCtx.nativeFeatureChat,
     runtime,
   );
+  const unregisterCapability = genshinCtx.nativeFeatureChat.registerCapability({
+    id: 'genshin',
+    isRelevant: (session) => commands.mentions(commandText(session)) || shouldExposeGenshinCapabilityReference(session),
+    buildReference: (session) => buildGenshinCapabilityReference(commands.availableIn(session)),
+  });
+  ctx.on?.('dispose', unregisterCapability);
+
+  registerHostGuard(genshinCtx, runtime);
+  registerWebRoutes(genshinCtx, service, runtime);
   registerAutoSign(ctx, service, runtime);
 
   ctx.on?.('ready', async () => {
@@ -205,9 +190,6 @@ function resolveRuntimeConfig(ctx: Context, config: Config): RuntimeConfig {
     takumiAppVersion: requireNonEmptyString(config.takumiAppVersion ?? DEFAULT_APP_VERSION, 'genshin.takumiAppVersion'),
     signActId: requireNonEmptyString(config.signActId ?? DEFAULT_ACT_ID, 'genshin.signActId'),
     gachaRequestIntervalMs: requirePositiveInteger(config.gachaRequestIntervalMs ?? DEFAULT_GACHA_REQUEST_INTERVAL_MS, 'genshin.gachaRequestIntervalMs'),
-    allowedGroups: requireAllowedGroups(config.allowedGroups, 'genshin.allowedGroups'),
-    naturalTriggerEnabled: config.naturalTriggerEnabled === true,
-    naturalTriggerGroups: parseGroupSet(config.naturalTriggerGroups ?? ''),
   };
 }
 
@@ -368,7 +350,7 @@ function bindStatusResponse(result: QrBindingStatusResult): Record<string, unkno
   return result;
 }
 
-function registerKeywordMiddleware(
+function registerCommands(
   ctx: Context,
   service: GenshinService,
   menuService: GenshinMenuService,
@@ -377,24 +359,9 @@ function registerKeywordMiddleware(
   puppeteer: GenshinMenuPuppeteerLike,
   nativeFeatureChat: NativeFeatureChatServiceLike,
   runtime: RuntimeConfig,
-): void {
-  ctx.middleware(async (session, next) => {
-    const text = normalizeCommandText(session);
-    const command = parseGenshinCommand(text);
-    if (!command) return next();
-
-    if (command.kind !== 'gacha_records' && command.kind !== 'preview_codes' && !canInvokeGenshinInSession(session, runtime.naturalTriggerEnabled, runtime.naturalTriggerGroups)) {
-      return next();
-    }
-
-    if (!canUseGenshinInSession(session, runtime.allowedGroups)) {
-      await sendGenshinReply(nativeFeatureChat, session, command, text, '当前群未开启原神功能。', {
-        summary: '机器人说明当前群未开启原神功能。',
-        success: false,
-      });
-      return;
-    }
-
+): FeatureCommands<GenshinCommand> {
+  const commands = new FeatureCommands<GenshinCommand>(ctx, async (session, command) => {
+    const text = commandText(session);
     if (command.kind === 'menu') {
       try {
         const identity = resolveOwnerIdentity(session);
@@ -518,6 +485,18 @@ function registerKeywordMiddleware(
       }
     }
   });
+  return commands
+    .add('原神', '原神功能菜单', () => ({ kind: 'menu' }))
+    .add('原神绑定', '绑定原神 UID', () => ({ kind: 'bind' }))
+    .add('原神确认 [确认码]', '确认原神绑定', (value) => {
+      if (value === undefined) return { kind: 'confirm_help' };
+      return /^\d{6}$/.test(value) ? { kind: 'confirm', confirmCode: value } : null;
+    }, ['原神确定'])
+    .add('原神状态', '查看原神实时状态', () => ({ kind: 'status' }))
+    .add('原神签到', '米游社原神签到', () => ({ kind: 'sign' }))
+    .add('原神兑换码', '查询最新前瞻兑换码', () => ({ kind: 'preview_codes' }))
+    .add('抽卡记录', '同步并统计原神抽卡记录', () => ({ kind: 'gacha_records' }), ['原神抽卡记录'])
+    .add('原神解绑', '解除原神绑定', () => ({ kind: 'unbind' }));
 }
 
 function registerAutoSign(ctx: Context, service: GenshinService, runtime: RuntimeConfig): void {
@@ -611,24 +590,12 @@ function requirePositiveInteger(value: unknown, key: string): number {
   return Math.floor(parsed);
 }
 
-function requireAllowedGroups(value: unknown, key: string): Set<string> {
-  if (value == null) {
-    throw new Error(`${key} 必须显式配置。`);
-  }
-  return parseGroupSet(value as string[] | string);
-}
-
 function requireNonEmptyString(value: unknown, key: string): string {
   const parsed = String(value ?? '').trim();
   if (!parsed) {
     throw new Error(`${key} 必须配置。`);
   }
   return parsed;
-}
-
-function normalizeCommandText(session: Session): string {
-  const carrier = session as Session & { stripped?: { content?: unknown }; content?: unknown };
-  return String(carrier.stripped?.content ?? carrier.content ?? '').trim();
 }
 
 type GenshinCommand =
@@ -694,25 +661,14 @@ async function sendGenshinError(
   });
 }
 
-export function buildGenshinCapabilityReference(session: Session, runtime: RuntimeConfig): string {
-  const enabled = canUseGenshinInSession(session, runtime.allowedGroups);
-  const direct = session.isDirect === true;
-  const groupId = normalizeGroupId(session.guildId) ?? normalizeGroupId(session.channelId);
-  const bareEnabled = direct || (
-    runtime.naturalTriggerEnabled
-    && Boolean(groupId && runtime.naturalTriggerGroups.has(groupId))
-  );
-  const invocation = direct || bareEnabled
-    ? '直接发送下面的命令。'
-    : '除“原神兑换码”和抽卡记录外，群聊中需要 @机器人 后发送下面的命令。';
-
+export function buildGenshinCapabilityReference(enabled: boolean): string {
   return [
-    `原神功能（当前会话${enabled ? '可用' : '未启用'}）：${invocation}`,
+    `原神功能（当前会话${enabled ? '可用' : '未启用'}）：私聊直接发送下面的命令，群聊中需要 @机器人 后发送。`,
     '- 总入口：“原神”，返回完整原神菜单。',
     '- 账号：“原神绑定”、“原神确认 <6位数字确认码>”、“原神解绑”。',
     '- 日常：“原神状态”、“原神签到”；状态会返回树脂、委托、派遣、洞天宝钱和参量质变仪卡片。',
     '- 前瞻：“原神兑换码”，直接查询米游社官方发布的最新国服前瞻版本信息和三个兑换码，无需绑定 UID。',
-    '- 记录：“抽卡记录”或“原神抽卡记录”，同步并返回当前绑定 UID 的抽卡统计；允许在已启用群聊中直接发送。',
+    '- 记录：“抽卡记录”或“原神抽卡记录”，同步并返回当前绑定 UID 的抽卡统计。',
     '- UID 状态、签到和抽卡记录需要先完成米游社国服原神 UID 绑定；前瞻兑换码查询无需绑定。',
     enabled
       ? '- 用户写成自然语言或格式错误时，纠正并给出最贴近意图的上述准确命令。'
@@ -724,46 +680,10 @@ const GENSHIN_USAGE_TOPIC_PATTERN = /(?:原神(?:功能|机器人|绑定|确认|
 const GENSHIN_USAGE_INTENT_PATTERN = /(?:(?:怎么|如何|怎样|咋).{0,4}(?:查|看|用|绑定|签到|兑换|同步)|命令|格式|入口|菜单|查询|查看|同步|使用|发送|输入|失败|报错)/;
 
 export function shouldExposeGenshinCapabilityReference(session: Session): boolean {
-  const text = normalizeCommandText(session);
+  const text = commandText(session);
   if (!text) return false;
-  if (parseGenshinCommand(text)) return true;
   if (/^原神(?:确认|确定)\d{6}$/.test(text)) return true;
   return GENSHIN_USAGE_TOPIC_PATTERN.test(text) && GENSHIN_USAGE_INTENT_PATTERN.test(text);
-}
-
-function parseGenshinCommand(text: string): GenshinCommand | null {
-  if (text === '原神') return { kind: 'menu' };
-  if (text === '原神绑定') return { kind: 'bind' };
-  if (/^原神(?:确认|确定)\s*$/.test(text)) return { kind: 'confirm_help' };
-  const confirm = text.match(/^原神(?:确认|确定)\s+(\d{6})$/);
-  if (confirm?.[1]) return { kind: 'confirm', confirmCode: confirm[1] };
-  if (text === '原神状态') return { kind: 'status' };
-  if (text === '原神签到') return { kind: 'sign' };
-  if (text === '原神兑换码') return { kind: 'preview_codes' };
-  if (text === '抽卡记录' || text === '原神抽卡记录') return { kind: 'gacha_records' };
-  if (text === '原神解绑') return { kind: 'unbind' };
-  return null;
-}
-
-function canUseGenshinInSession(session: Session, allowedGroups: Set<string>): boolean {
-  const carrier = session as Session & { isDirect?: boolean; guildId?: string | null; channelId?: string | null };
-  if (carrier.isDirect === true) return true;
-  const groupId = normalizeGroupId(carrier.guildId) ?? normalizeGroupId(carrier.channelId);
-  return Boolean(groupId && allowedGroups.has(groupId));
-}
-
-function canInvokeGenshinInSession(session: Session, naturalTriggerEnabled: boolean, naturalTriggerGroups: Set<string>): boolean {
-  const carrier = session as Session & {
-    isDirect?: boolean;
-    guildId?: string | null;
-    channelId?: string | null;
-    stripped?: { atSelf?: unknown };
-  };
-  if (carrier.isDirect === true) return true;
-  if (carrier.stripped?.atSelf === true) return true;
-  if (!naturalTriggerEnabled) return false;
-  const groupId = normalizeGroupId(carrier.guildId) ?? normalizeGroupId(carrier.channelId);
-  return Boolean(groupId && naturalTriggerGroups.has(groupId));
 }
 
 function resolveOwnerIdentity(session: Session): OwnerIdentity {

@@ -6,7 +6,7 @@ import '../../types/native-feature-chat.js';
 import '../../types/zyh.js';
 import { CAMPUS_AUTH_PROVIDER_ZYH, CampusAuthUserError } from '../campus-auth-core/index.js';
 import { CampusOwnerError, resolveCampusOwnerIdentity } from '../shared/campus-owner.js';
-import { normalizeGroupId, parseGroupSet } from '../shared/group-id.js';
+import { commandText, FeatureCommands } from '../shared/feature-commands.js';
 import { ZyhHttpClient } from './client.js';
 import { ensureZyhCacheTables, ZyhCache } from './cache.js';
 import { ZyhMenuService, type ZyhMenuPuppeteerLike } from './menu.js';
@@ -18,23 +18,9 @@ export const inject = ['campusAuth', 'database', 'nativeFeatureChat', 'puppeteer
 
 const logger = new Logger(name);
 
-export interface Config {
-  allowedGroups?: string[] | string;
-  naturalTriggerEnabled?: boolean;
-  naturalTriggerGroups?: string[] | string;
-}
+export interface Config {}
 
-export const Config: Schema<Config> = Schema.object({
-  allowedGroups: Schema.union([
-    Schema.array(Schema.string()).role('table').description('允许使用志愿汇功能的群号列表；私聊始终允许。'),
-    Schema.string().description('允许使用志愿汇功能的群号，多个群号用逗号分隔；私聊始终允许。'),
-  ]),
-  naturalTriggerEnabled: Schema.boolean().default(false).description('是否允许白名单群聊裸触发志愿汇命令。'),
-  naturalTriggerGroups: Schema.union([
-    Schema.array(Schema.string()).role('table'),
-    Schema.string(),
-  ]),
-});
+export const Config: Schema<Config> = Schema.object({});
 
 interface ZyhContext {
   campusAuth: CampusAuthServiceLike;
@@ -43,19 +29,8 @@ interface ZyhContext {
   puppeteer: ZyhMenuPuppeteerLike;
 }
 
-interface RuntimeConfig {
-  allowedGroups: Set<string>;
-  naturalTriggerEnabled: boolean;
-  naturalTriggerGroups: Set<string>;
-}
-
-export function apply(ctx: Context, config: Config): void {
+export function apply(ctx: Context, _config: Config = {}): void {
   const serviceCtx = ctx as unknown as ZyhContext;
-  const runtime: RuntimeConfig = {
-    allowedGroups: requireAllowedGroups(config.allowedGroups, 'zyh.allowedGroups'),
-    naturalTriggerEnabled: config.naturalTriggerEnabled === true,
-    naturalTriggerGroups: parseGroupSet(config.naturalTriggerGroups ?? ''),
-  };
   const client = new ZyhHttpClient();
   ensureZyhCacheTables(ctx);
   const cache = new ZyhCache(serviceCtx.database);
@@ -63,16 +38,16 @@ export function apply(ctx: Context, config: Config): void {
   const menuService = new ZyhMenuService(serviceCtx.puppeteer);
   const unregisterProvider = serviceCtx.campusAuth.registerProvider(new ZyhAuthProvider(client));
   const unregisterLocationActions = serviceCtx.campusAuth.registerLocationActionProvider(service);
+  const commands = registerCommands(ctx, serviceCtx, service, menuService);
   const unregisterCapability = serviceCtx.nativeFeatureChat.registerCapability({
     id: 'zyh',
-    isRelevant: shouldExposeZyhCapabilityReference,
-    buildReference: (session) => buildZyhCapabilityReference(session, runtime),
+    isRelevant: (session) => commands.mentions(commandText(session)) || shouldExposeZyhCapabilityReference(session),
+    buildReference: (session) => buildZyhCapabilityReference(commands.availableIn(session)),
   });
   const unregisterLifecycle = serviceCtx.campusAuth.registerLifecycleListener(async (event) => {
     if (event.providerId === CAMPUS_AUTH_PROVIDER_ZYH) await cache.clearOwner(event.ownerKey);
   });
   provideZyhService(ctx, service);
-  registerMiddleware(ctx, serviceCtx, service, menuService, runtime);
   ctx.on?.('dispose', () => {
     unregisterProvider();
     unregisterLocationActions();
@@ -91,16 +66,9 @@ function provideZyhService(ctx: Context, service: ZyhService): void {
   }
 }
 
-function registerMiddleware(ctx: Context, services: ZyhContext, service: ZyhService, menuService: ZyhMenuService, runtime: RuntimeConfig): void {
-  ctx.middleware(async (session, next) => {
-    const text = String((session as Session & { stripped?: { content?: unknown } }).stripped?.content ?? session.content ?? '').trim();
-    const command = parseZyhCommand(text);
-    if (!command) return next();
-    if (!canInvoke(session, runtime)) return next();
-    if (!canUse(session, runtime.allowedGroups)) {
-      await reply(services.nativeFeatureChat, session, command, text, '当前群未开启志愿汇功能。', '当前群未开启志愿汇功能。', false);
-      return;
-    }
+function registerCommands(ctx: Context, services: ZyhContext, service: ZyhService, menuService: ZyhMenuService): FeatureCommands<ZyhCommand> {
+  const commands = new FeatureCommands<ZyhCommand>(ctx, async (session, command) => {
+    const text = commandText(session);
     try {
       const identity = resolveCampusOwnerIdentity(session);
       if (command.kind === 'menu') {
@@ -159,6 +127,37 @@ function registerMiddleware(ctx: Context, services: ZyhContext, service: ZyhServ
       await reply(services.nativeFeatureChat, session, command, text, message, `志愿汇功能未完成：${message}`, false, !['confirm', 'sign_in', 'sign_out'].includes(command.kind));
     }
   });
+  const code = (pattern: RegExp) => (value?: string) => value && pattern.test(value) ? value : null;
+  const confirmCode = code(/^\d{6}$/);
+  const activityCode = code(/^[A-Za-z0-9]{6}$/);
+  const page = (value?: string) => value === undefined ? 1 : /^\d+$/.test(value) ? positivePage(value) : null;
+  const withPage = <K extends 'records' | 'my_activities'>(kind: K) => (value?: string) => {
+    const parsed = page(value);
+    return parsed === null ? null : { kind, page: parsed } as ZyhCommand;
+  };
+  return commands
+    .add('志愿汇', '志愿汇功能菜单', () => ({ kind: 'menu' }))
+    .add('志愿汇绑定', '绑定志愿汇账号', () => ({ kind: 'bind' }))
+    .add('志愿汇确认 [确认码]', '确认志愿汇绑定', (value) => {
+      if (value === undefined) return { kind: 'confirm_help' };
+      const confirmed = confirmCode(value);
+      return confirmed ? { kind: 'confirm', code: confirmed } : null;
+    })
+    .add('志愿汇状态', '查看志愿汇绑定状态', () => ({ kind: 'status' }))
+    .add('志愿汇解绑', '解除志愿汇绑定', () => ({ kind: 'unbind' }))
+    .add('志愿时长', '查询志愿时长', () => ({ kind: 'hours' }))
+    .add('志愿记录 [页码]', '查询已完成的志愿活动', withPage('records'))
+    .add('我的志愿活动 [页码]', '查询我报名的志愿活动', withPage('my_activities'))
+    .add('志愿活动 [关键词:text]', '搜索志愿活动', (keyword) => ({ kind: 'activities', keyword }))
+    .add('志愿汇签到 <活动码>', '志愿汇定位签到', (value) => {
+      const signed = activityCode(value);
+      return signed ? { kind: 'sign_in', code: signed } : null;
+    })
+    .add('志愿汇签退 [活动码]', '志愿汇定位签退', (value) => {
+      if (value === undefined) return { kind: 'sign_out_help' };
+      const signed = activityCode(value);
+      return signed ? { kind: 'sign_out', code: signed } : null;
+    });
 }
 
 function cacheNotice(result: { source: string; fetchedAt: number }, prefix = ''): string {
@@ -180,29 +179,6 @@ type ZyhCommand =
   | { kind: 'sign_in'; code: string }
   | { kind: 'sign_out_help' }
   | { kind: 'sign_out'; code: string };
-
-export function parseZyhCommand(text: string): ZyhCommand | null {
-  if (text === '志愿汇') return { kind: 'menu' };
-  if (text === '志愿汇绑定') return { kind: 'bind' };
-  if (/^志愿汇确认\s*$/.test(text)) return { kind: 'confirm_help' };
-  const confirm = text.match(/^志愿汇确认\s+(\d{6})$/);
-  if (confirm?.[1]) return { kind: 'confirm', code: confirm[1] };
-  if (text === '志愿汇状态') return { kind: 'status' };
-  if (text === '志愿汇解绑') return { kind: 'unbind' };
-  if (text === '志愿时长') return { kind: 'hours' };
-  const records = text.match(/^志愿记录(?:\s+(\d+))?$/);
-  if (records) return { kind: 'records', page: positivePage(records[1]) };
-  const myActivities = text.match(/^我的志愿活动(?:\s+(\d+))?$/);
-  if (myActivities) return { kind: 'my_activities', page: positivePage(myActivities[1]) };
-  const activities = text.match(/^志愿活动(?:\s+(.+))?$/);
-  if (activities) return { kind: 'activities', keyword: activities[1]?.trim() || undefined };
-  const signIn = text.match(/^志愿汇签到\s+([A-Za-z0-9]{6})$/);
-  if (signIn?.[1]) return { kind: 'sign_in', code: signIn[1] };
-  if (text === '志愿汇签退') return { kind: 'sign_out_help' };
-  const signOut = text.match(/^志愿汇签退\s+([A-Za-z0-9]{6})$/);
-  if (signOut?.[1]) return { kind: 'sign_out', code: signOut[1] };
-  return null;
-}
 
 function formatActivities(title: string, rows: ZyhActivity[]): string {
   if (!rows.length) return `${title}\n暂无记录。`;
@@ -230,22 +206,7 @@ function positivePage(value?: string): number {
   return Number.isInteger(parsed) && parsed > 0 && parsed <= 100 ? parsed : 1;
 }
 
-function canUse(session: Session, allowedGroups: Set<string>): boolean {
-  if (session.isDirect === true) return true;
-  const groupId = normalizeGroupId(session.guildId) ?? normalizeGroupId(session.channelId);
-  return Boolean(groupId && allowedGroups.has(groupId));
-}
-
-function canInvoke(session: Session, runtime: RuntimeConfig): boolean {
-  if (session.isDirect === true || (session as Session & { stripped?: { atSelf?: unknown } }).stripped?.atSelf === true) return true;
-  if (!runtime.naturalTriggerEnabled) return false;
-  const groupId = normalizeGroupId(session.guildId) ?? normalizeGroupId(session.channelId);
-  return Boolean(groupId && runtime.naturalTriggerGroups.has(groupId));
-}
-
-function buildZyhCapabilityReference(session: Session, runtime: RuntimeConfig): string {
-  if (!shouldExposeZyhCapabilityReference(session)) return '';
-  const enabled = canUse(session, runtime.allowedGroups);
+function buildZyhCapabilityReference(enabled: boolean): string {
   return [
     `志愿汇功能（当前会话${enabled ? '可用' : '未启用'}）：`,
     '- 总入口：“志愿汇”。',
@@ -259,9 +220,8 @@ const ZYH_USAGE_TOPIC_PATTERN = /(?:志愿汇|志愿时长|志愿记录|志愿�
 const ZYH_USAGE_INTENT_PATTERN = /(?:(?:怎么|如何|怎样|咋).{0,4}(?:查|看|用)|查询|查看|使用|发送|输入|命令|格式|入口|菜单|功能|失败|报错)/;
 
 export function shouldExposeZyhCapabilityReference(session: Session): boolean {
-  const text = String((session as Session & { stripped?: { content?: unknown } }).stripped?.content ?? session.content ?? '').trim();
+  const text = commandText(session);
   if (!text) return false;
-  if (parseZyhCommand(text)) return true;
   if (/^志愿汇确认\d{6}$/.test(text)) return true;
   return ZYH_USAGE_TOPIC_PATTERN.test(text) && ZYH_USAGE_INTENT_PATTERN.test(text);
 }
@@ -289,11 +249,6 @@ async function reply(
     success,
     includeReplyPayload,
   });
-}
-
-function requireAllowedGroups(value: string[] | string | undefined, key: string): Set<string> {
-  if (value == null) throw new Error(`${key} 必须显式配置。`);
-  return parseGroupSet(value);
 }
 
 export { ZyhService } from './service.js';

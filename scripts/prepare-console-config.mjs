@@ -4,6 +4,7 @@ import { parseEnv } from 'node:util';
 import { dirname, resolve } from 'node:path';
 import { migratePluginSettings } from './migrate-plugin-settings.mjs';
 import { migrateNaturalTriggerSettings } from './migrate-natural-trigger-settings.mjs';
+import { migrateFeatureCommands } from './migrate-feature-commands.mjs';
 import { migrateConsoleLayout } from './migrate-console-layout.mjs';
 import { adoptConsolePlugins } from './migrate-console-plugins.mjs';
 
@@ -42,7 +43,8 @@ export function prepareConsoleConfig(previous, template, env = {}, baseDir = pro
     || !keys.includes('@qqbot/management-console:management-console')) {
     throw new Error('Native management configuration is incomplete; restore the management-console plugin before deploying.');
   }
-  return migrateConsoleLayout(adoptConsolePlugins(migrateNaturalTriggerSettings(migratePluginSettings(migrated ? YAML.stringify(config) : previous, env), env, baseDir), template), template);
+  const settings = migrateNaturalTriggerSettings(migratePluginSettings(migrated ? YAML.stringify(config) : previous, env), env, baseDir);
+  return migrateConsoleLayout(adoptConsolePlugins(migrateFeatureCommands(settings), template), template);
 }
 if (process.argv[1]?.endsWith('/prepare-console-config.mjs')) {
   const [previousPath, nextPath, ...envPaths] = process.argv.slice(2);

@@ -19,34 +19,32 @@ import {
   loadOrCreateKek
 } from '../src/plugins/shared/credential-crypto.js';
 import { apply, createDatabase, createPuppeteerHarness, createTempDir, dailyNote, extractAtIds, gachaItem, previewCodeInfo, renderMessageContent, role, seedCredential } from './genshin-fixture.js';
+import { commandContext, commandHandler } from './koishi-command-fixture.js';
 
-describe('genshin plugin routes and middleware', () => {
-  it('registers tables, bind routes, and private bind middleware', async () => {
+describe('genshin plugin routes and commands', () => {
+  it('registers tables, bind routes, and the private bind command', async () => {
     const dir = createTempDir();
     const database = createDatabase();
-    const middleware = vi.fn();
     const { puppeteer } = createPuppeteerHarness();
     const server = {
       use: vi.fn(),
       get: vi.fn(),
       post: vi.fn(),
     };
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database,
       model: { extend: vi.fn() },
       server,
-      middleware,
       on: vi.fn(),
       puppeteer,
-    };
+    });
 
     apply(ctx as never, {
       bindPagePath: '/genshin/bind',
       publicBaseUrl: 'https://genshin.example',
       credentialKekPath: join(dir, 'kek.key'),
       autoSignEnabled: false,
-      allowedGroups: '',
     });
 
     expect(ctx.model.extend).toHaveBeenCalledWith('genshin_bind_challenge', expect.anything(), expect.anything());
@@ -71,7 +69,7 @@ describe('genshin plugin routes and middleware', () => {
     await guard({ host: 'genshin.example', path: '/genshin/bind/status-verification/submit' }, next);
     await guard({ host: 'other.example', path: '/' }, next);
     expect(next).toHaveBeenCalledTimes(5);
-    const handler = middleware.mock.calls[0]?.[0];
+    const handler = commandHandler(ctx);
     const send = vi.fn();
     await handler({
       platform: 'onebot',
@@ -90,37 +88,33 @@ describe('genshin plugin routes and middleware', () => {
     });
   });
 
-  it('returns the genshin menu in allowed natural-trigger groups without creating a binding challenge', async () => {
+  it('returns the genshin menu in enabled groups without creating a binding challenge', async () => {
     const dir = createTempDir();
     const database = createDatabase();
-    const middleware = vi.fn();
     const { puppeteer, getNavigatedHtml } = createPuppeteerHarness();
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database,
       model: { extend: vi.fn() },
       server: { get: vi.fn(), post: vi.fn() },
-      middleware,
       on: vi.fn(),
       puppeteer,
-    };
+    });
 
     apply(ctx as never, {
       publicBaseUrl: 'https://genshin.example',
       credentialKekPath: join(dir, 'kek.key'),
       autoSignEnabled: false,
-      allowedGroups: '100',
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: '100',
     });
 
-    const handler = middleware.mock.calls[0]?.[0];
+    const handler = commandHandler(ctx);
     const send = vi.fn();
     await handler({
       platform: 'onebot',
       userId: '1405359129',
       channelId: 'group:100',
       guildId: '100',
+      stripped: { atSelf: true },
       content: '原神',
       send,
     }, vi.fn());
@@ -137,32 +131,29 @@ describe('genshin plugin routes and middleware', () => {
   it('returns official preview information followed by three copyable code messages', async () => {
     const dir = createTempDir();
     const queryLatest = vi.spyOn(GenshinPreviewCodeClient.prototype, 'queryLatest').mockResolvedValue(previewCodeInfo());
-    const middleware = vi.fn();
     const { puppeteer } = createPuppeteerHarness();
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database: createDatabase(),
       model: { extend: vi.fn() },
       server: { get: vi.fn(), post: vi.fn() },
-      middleware,
       on: vi.fn(),
       puppeteer,
-    };
+    });
     apply(ctx as never, {
       publicBaseUrl: 'https://genshin.example',
       credentialKekPath: join(dir, 'kek.key'),
       autoSignEnabled: false,
-      allowedGroups: '100',
-      naturalTriggerEnabled: false,
     });
 
     const send = vi.fn();
     const next = vi.fn();
-    await middleware.mock.calls[0]?.[0]({
+    await commandHandler(ctx)({
       platform: 'onebot',
       userId: '1405359129',
       channelId: 'group:100',
       guildId: '100',
+      stripped: { atSelf: true },
       content: '原神兑换码',
       send,
     }, next);
@@ -185,33 +176,29 @@ describe('genshin plugin routes and middleware', () => {
 
   it('does not handle the removed manual redemption command', async () => {
     const dir = createTempDir();
-    const middleware = vi.fn();
     const { puppeteer } = createPuppeteerHarness();
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database: createDatabase(),
       model: { extend: vi.fn() },
       server: { get: vi.fn(), post: vi.fn() },
-      middleware,
       on: vi.fn(),
       puppeteer,
-    };
+    });
     apply(ctx as never, {
       publicBaseUrl: 'https://genshin.example',
       credentialKekPath: join(dir, 'kek.key'),
       autoSignEnabled: false,
-      allowedGroups: '100',
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: '100',
     });
 
     const send = vi.fn();
     const next = vi.fn();
-    await middleware.mock.calls[0]?.[0]({
+    await commandHandler(ctx)({
       platform: 'onebot',
       userId: '1405359129',
       channelId: 'group:100',
       guildId: '100',
+      stripped: { atSelf: true },
       content: '原神兑换 GENSHIN2026',
       send,
     }, next);
@@ -220,7 +207,7 @@ describe('genshin plugin routes and middleware', () => {
     expect(next).toHaveBeenCalledTimes(1);
   });
 
-  it('returns gacha record images for bare and prefixed keywords in allowed groups', async () => {
+  it('returns gacha record images for both gacha record keywords', async () => {
     const dir = createTempDir();
     const database = createDatabase();
     const kek = loadOrCreateKek(join(dir, 'kek.key'));
@@ -236,34 +223,31 @@ describe('genshin plugin routes and middleware', () => {
       }
       return { list: [] };
     });
-    const middleware = vi.fn();
     const { puppeteer, getNavigatedHtml } = createPuppeteerHarness();
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database,
       model: { extend: vi.fn() },
       server: { get: vi.fn(), post: vi.fn() },
-      middleware,
       on: vi.fn(),
       puppeteer,
-    };
+    });
 
     apply(ctx as never, {
       publicBaseUrl: 'https://genshin.example',
       credentialKekPath: join(dir, 'kek.key'),
       autoSignEnabled: false,
       gachaRequestIntervalMs: 1,
-      allowedGroups: '100',
-      naturalTriggerEnabled: false,
     });
 
-    const handler = middleware.mock.calls[0]?.[0];
+    const handler = commandHandler(ctx);
     const send = vi.fn();
     await handler({
       platform: 'onebot',
       userId: '1405359129',
       channelId: 'group:100',
       guildId: '100',
+      stripped: { atSelf: true },
       content: '抽卡记录',
       send,
     }, vi.fn());
@@ -272,6 +256,7 @@ describe('genshin plugin routes and middleware', () => {
       userId: '1405359129',
       channelId: 'group:100',
       guildId: '100',
+      stripped: { atSelf: true },
       content: '原神抽卡记录',
       send,
     }, vi.fn());
@@ -285,110 +270,96 @@ describe('genshin plugin routes and middleware', () => {
     expect(fetchGachaLogPage).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ uid: '100000001' }), expect.anything(), '301', '0');
   });
 
-  it('blocks bare gacha records outside allowed groups before rendering', async () => {
+  it.each(['原神', '抽卡记录'])('ignores %s in groups outside the plugin filter before rendering', async (content) => {
     const dir = createTempDir();
-    const database = createDatabase();
-    const middleware = vi.fn();
     const { puppeteer } = createPuppeteerHarness();
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
-      database,
+      database: createDatabase(),
       model: { extend: vi.fn() },
       server: { get: vi.fn(), post: vi.fn() },
-      middleware,
       on: vi.fn(),
       puppeteer,
-    };
+    }, (session) => session.isDirect === true || session.guildId === '100');
 
     apply(ctx as never, {
       publicBaseUrl: 'https://genshin.example',
       credentialKekPath: join(dir, 'kek.key'),
       autoSignEnabled: false,
-      allowedGroups: '100',
-      naturalTriggerEnabled: false,
     });
 
-    const handler = middleware.mock.calls[0]?.[0];
     const send = vi.fn();
-    await handler({
+    const next = vi.fn();
+    await commandHandler(ctx)({
       platform: 'onebot',
       userId: '1405359129',
       channelId: 'group:200',
       guildId: '200',
-      content: '抽卡记录',
+      content,
+      stripped: { content, atSelf: true },
       send,
-    }, vi.fn());
+    }, next);
 
-    expect(send).toHaveBeenCalledWith('当前群未开启原神功能。');
+    expect(send).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
     expect(puppeteer.page).not.toHaveBeenCalled();
   });
 
-  it('passes bare genshin keywords through outside natural trigger groups', async () => {
+  it('passes group keywords that do not mention the bot through to chat', async () => {
     const dir = createTempDir();
     const database = createDatabase();
-    const middleware = vi.fn();
     const { puppeteer } = createPuppeteerHarness();
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database,
       model: { extend: vi.fn() },
       server: { get: vi.fn(), post: vi.fn() },
-      middleware,
       on: vi.fn(),
       puppeteer,
-    };
+    });
 
     apply(ctx as never, {
       publicBaseUrl: 'https://genshin.example',
       credentialKekPath: join(dir, 'kek.key'),
       autoSignEnabled: false,
-      allowedGroups: '100',
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: '200',
     });
 
-    const handler = middleware.mock.calls[0]?.[0];
     const send = vi.fn();
     const next = vi.fn();
-    await handler({
+    await commandHandler(ctx)({
       platform: 'onebot',
       userId: '1405359129',
       channelId: 'group:100',
       guildId: '100',
-      content: '原神绑定',
+      content: '抽卡记录',
       send,
     }, next);
 
     expect(send).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledTimes(1);
-    expect(database.tables.get('genshin_bind_challenge') ?? []).toHaveLength(0);
+    expect(puppeteer.page).not.toHaveBeenCalled();
   });
 
-  it('accepts explicitly mentioned genshin keywords outside natural trigger groups', async () => {
+  it('runs a mentioned command in an enabled group', async () => {
     const dir = createTempDir();
     const database = createDatabase();
-    const middleware = vi.fn();
     const { puppeteer } = createPuppeteerHarness();
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database,
       model: { extend: vi.fn() },
       server: { get: vi.fn(), post: vi.fn() },
-      middleware,
       on: vi.fn(),
       puppeteer,
-    };
+    });
 
     apply(ctx as never, {
       publicBaseUrl: 'https://genshin.example',
       credentialKekPath: join(dir, 'kek.key'),
       autoSignEnabled: false,
-      allowedGroups: '100',
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: '200',
     });
 
-    const handler = middleware.mock.calls[0]?.[0];
+    const handler = commandHandler(ctx);
     const send = vi.fn();
     const next = vi.fn();
     await handler({
@@ -411,67 +382,25 @@ describe('genshin plugin routes and middleware', () => {
     });
   });
 
-  it('blocks genshin keywords outside allowed groups before rendering the menu', async () => {
+  it('allows genshin menu in private chats', async () => {
     const dir = createTempDir();
-    const database = createDatabase();
-    const middleware = vi.fn();
     const { puppeteer } = createPuppeteerHarness();
-    const ctx = {
-      baseDir: dir,
-      database,
-      model: { extend: vi.fn() },
-      server: { get: vi.fn(), post: vi.fn() },
-      middleware,
-      on: vi.fn(),
-      puppeteer,
-    };
-
-    apply(ctx as never, {
-      publicBaseUrl: 'https://genshin.example',
-      credentialKekPath: join(dir, 'kek.key'),
-      autoSignEnabled: false,
-      allowedGroups: '100',
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: '200',
-    });
-
-    const handler = middleware.mock.calls[0]?.[0];
-    const send = vi.fn();
-    await handler({
-      platform: 'onebot',
-      userId: '1405359129',
-      channelId: 'group:200',
-      guildId: '200',
-      content: '原神',
-      send,
-    }, vi.fn());
-
-    expect(send).toHaveBeenCalledWith('当前群未开启原神功能。');
-    expect(puppeteer.page).not.toHaveBeenCalled();
-  });
-
-  it('allows genshin menu in private chats regardless of the group allowlist', async () => {
-    const dir = createTempDir();
-    const middleware = vi.fn();
-    const { puppeteer } = createPuppeteerHarness();
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database: createDatabase(),
       model: { extend: vi.fn() },
       server: { get: vi.fn(), post: vi.fn() },
-      middleware,
       on: vi.fn(),
       puppeteer,
-    };
+    });
 
     apply(ctx as never, {
       publicBaseUrl: 'https://genshin.example',
       credentialKekPath: join(dir, 'kek.key'),
       autoSignEnabled: false,
-      allowedGroups: '',
     });
 
-    const handler = middleware.mock.calls[0]?.[0];
+    const handler = commandHandler(ctx);
     const send = vi.fn();
     await handler({
       platform: 'onebot',
@@ -498,26 +427,23 @@ describe('genshin plugin routes and middleware', () => {
       ltuid: '123456',
     }));
     const fetchDailyNote = vi.spyOn(GenshinTakumiClient.prototype, 'fetchDailyNote').mockResolvedValue(dailyNote());
-    const middleware = vi.fn();
     const { puppeteer, getNavigatedHtml } = createPuppeteerHarness();
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database,
       model: { extend: vi.fn() },
       server: { get: vi.fn(), post: vi.fn() },
-      middleware,
       on: vi.fn(),
       puppeteer,
-    };
+    });
 
     apply(ctx as never, {
       publicBaseUrl: 'https://genshin.example',
       credentialKekPath: join(dir, 'kek.key'),
       autoSignEnabled: false,
-      allowedGroups: '',
     });
 
-    const handler = middleware.mock.calls[0]?.[0];
+    const handler = commandHandler(ctx);
     const send = vi.fn();
     await handler({
       platform: 'onebot',
@@ -575,29 +501,26 @@ describe('genshin plugin routes and middleware', () => {
       await session.send(input.reply);
       return null;
     });
-    const middleware = vi.fn();
     const { puppeteer } = createPuppeteerHarness();
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database,
       model: { extend: vi.fn() },
       server: { get: vi.fn(), post: vi.fn() },
-      middleware,
       on: vi.fn(),
       puppeteer,
       nativeFeatureChat: {
         registerCapability: vi.fn(() => () => undefined),
         sendReply,
       },
-    };
+    });
     apply(ctx as never, {
       publicBaseUrl: 'https://genshin.example',
       credentialKekPath: join(dir, 'kek.key'),
       autoSignEnabled: false,
-      allowedGroups: '',
     });
     const send = vi.fn();
-    await middleware.mock.calls[0]?.[0]({
+    await commandHandler(ctx)({
       platform: 'onebot',
       userId: '1405359129',
       channelId: 'private:1405359129',
@@ -614,26 +537,6 @@ describe('genshin plugin routes and middleware', () => {
       summary: '原神状态查询需要完成米游社人机验证；一次性链接未写入历史。',
     });
     expect(String(sendReply.mock.calls[0]?.[1]?.summary)).not.toContain(token);
-  });
-
-  it('requires the genshin allowlist to be explicitly configured', () => {
-    const dir = createTempDir();
-    const { puppeteer } = createPuppeteerHarness();
-    const ctx = {
-      baseDir: dir,
-      database: createDatabase(),
-      model: { extend: vi.fn() },
-      server: { get: vi.fn(), post: vi.fn() },
-      middleware: vi.fn(),
-      on: vi.fn(),
-      puppeteer,
-    };
-
-    expect(() => apply(ctx as never, {
-      publicBaseUrl: 'https://genshin.example',
-      credentialKekPath: join(dir, 'kek.key'),
-      autoSignEnabled: false,
-    })).toThrow('genshin.allowedGroups 必须显式配置');
   });
 
   it('renders the qr bind page', () => {

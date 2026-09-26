@@ -7,8 +7,9 @@ import type { ModelRuntimeClient } from '../src/plugins/model-config/runtime-cli
 import type { GroupSummaryConfig, GroupSummaryScope } from '../src/types/group-summary.js';
 import { GroupSummaryService } from '../src/plugins/group-summary/service.js';
 import { ensureGroupSummaryTables, TABLES } from '../src/plugins/group-summary/schema.js';
-import { apply, Config, sendSummaryText, summaryCommand } from '../src/plugins/group-summary/index.js';
+import { apply, Config, sendSummaryText } from '../src/plugins/group-summary/index.js';
 import { splitTranscript } from '../src/plugins/group-summary/window.js';
+import { commandHandler } from './koishi-command-fixture.js';
 
 vi.mock('koishi', async () => (await import('node:module')).createRequire(import.meta.url)('koishi'));
 
@@ -72,9 +73,6 @@ describe('group summary persistent message pool', () => {
     expect(await service.capture(session('self', '机器人消息', { userId: '300' }))).toBe(false);
     expect((await service.status(scope)).messageCount).toBe(1);
     expect((await ctx.database.get(TABLES.message, {}))).toHaveLength(3);
-    const restricted = new GroupSummaryService(ctx.database, runtime, { ...config, allowedGroups: ['999'] });
-    expect(await restricted.capture(session('restricted'))).toBe(false);
-    await expect(restricted.summarize(scope, async () => {})).rejects.toThrow('未启用');
   });
 
   it('retains only the configured number of recent pending messages', async () => {
@@ -203,25 +201,42 @@ describe('QQ group summary command', () => {
     expect((await ctx.get('groupSummary')!.status(scope)).messageCount).toBe(1);
   });
 
-  it('captures chat and handles commands without invoking the chat model', async () => {
-    let middleware!: Parameters<Context['middleware']>[0];
-    const fake = {
-      database: ctx.database, model: ctx.model, modelRuntime: runtime,
-      logger: ctx.logger.bind(ctx), provide: vi.fn(), set: vi.fn(), on: vi.fn(),
-      middleware: vi.fn(handler => { middleware = handler; }),
-    } as unknown as Context;
-    apply(fake, config);
+  it('captures chat and handles mentioned commands without invoking the chat model', async () => {
+    let capture!: Parameters<Context['middleware']>[0];
+    Object.defineProperty(ctx, 'middleware', { value: vi.fn(middleware => { capture = middleware; }), configurable: true });
+    ctx.set('modelRuntime', runtime);
+    apply(ctx, config);
+    const handler = commandHandler(ctx);
+    const mentioned = (id: string, content: string) => session(id, content, { stripped: { content, atSelf: true } });
+
+    const chat = vi.fn();
+    await capture(session('chat'), chat as never);
+    await capture(session('topic', '今天讨论群聊总结'), chat as never);
+    expect(chat).toHaveBeenCalledTimes(2);
+    expect((await service.status(scope)).messageCount).toBe(2);
+
+    const status = mentioned('status', '群聊总结状态');
+    await capture(status, vi.fn() as never);
+    await handler(status);
+    expect(String(vi.mocked(status.send).mock.calls[0][0])).toContain('待总结 2 条');
+
+    const command = mentioned('command', '群聊总结');
     const next = vi.fn();
-    await middleware(session('chat'), next as never);
-    expect(next).toHaveBeenCalledOnce();
-    const command = session('command', '小祥 群聊总结');
-    await middleware(command, next as never);
-    expect(next).toHaveBeenCalledOnce();
+    await capture(command, vi.fn() as never);
+    await handler(command, next);
+    expect(next).not.toHaveBeenCalled();
     expect(command.send).toHaveBeenCalledOnce();
-    expect(String(vi.mocked(command.send).mock.calls[0][0])).toContain('群聊总结 · 1 条消息');
+    expect(String(vi.mocked(command.send).mock.calls[0][0])).toContain('群聊总结 · 2 条消息');
     expect(await ctx.database.get(TABLES.message, scope)).toHaveLength(0);
-    expect(summaryCommand(session('help', 'saki 群聊总结状态'))).toBe('状态');
-    expect(summaryCommand(session('other', '今天讨论群聊总结'))).toBeNull();
+
+    const help = mentioned('help', '群聊总结 帮助');
+    await handler(help);
+    expect(String(vi.mocked(help.send).mock.calls[0][0])).toContain('群聊总结状态：查看待总结条数');
+    const unknown = mentioned('unknown', '群聊总结 明天');
+    const fallback = vi.fn();
+    await handler(unknown, fallback);
+    expect(fallback).toHaveBeenCalledOnce();
+    expect(unknown.send).not.toHaveBeenCalled();
   });
 
   it('requires a QQ delivery receipt and escapes generated tags', async () => {

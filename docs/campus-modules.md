@@ -4,6 +4,8 @@ QQBot 通过 `campus-auth-core` 提供统一的一次性绑定页、确认码、
 
 ## 用户命令
 
+命令使用 Koishi 原生指令：私聊直接发送，群聊需 @机器人。参数不符合格式时，消息交给对话，由小祥给出正确命令。
+
 志愿汇：
 
 - `志愿汇`
@@ -62,7 +64,7 @@ QQBot 通过 `campus-auth-core` 提供统一的一次性绑定页、确认码、
 Console 的插件配置是运行设置的入口：
 
 - 校园账号底座：`bindPagePath`、`bindTokenTtlMs`、`actionPagePath`、`actionTokenTtlMs`、`maxBindingAttempts`。
-- 志愿汇、第二课堂：各自的 `allowedGroups`、`naturalTriggerEnabled`、`naturalTriggerGroups`。
+- 志愿汇、第二课堂：可用群聊由插件的过滤器决定，默认只允许私聊；在插件配置页的“过滤器”中添加“群组 ID 属于”条件即可开放群聊。
 - `CAMPUS_AUTH_PUBLIC_BASE_URL` 与 `CAMPUS_AUTH_CREDENTIAL_KEK_PATH` 保留为部署环境变量，分别提供公开地址和凭据密钥文件位置。
 
 字段默认值和校验以对应插件 Schema 为准，模板见 [`koishi.yml`](../koishi.yml)。

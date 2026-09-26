@@ -1,23 +1,18 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-vi.mock('koishi', () => {
-  const node: any = {};
-  for (const method of ['default','description','min','max','role']) node[method] = () => node;
-  const Schema = Object.fromEntries(['array','boolean','natural','number','object','string','union'].map(method => [method, () => node]));
-  return {Context:class {},Schema,Logger:class {info() {} warn() {}},h:{}};
-});
+vi.mock('koishi', async () => (await import('node:module')).createRequire(import.meta.url)('koishi'));
 import * as progressCard from '../src/plugins/chaoxing/progress-card.js';
 import { apply } from '../src/plugins/chaoxing/index.js';
 import { ChaoxingAuthService } from '../src/plugins/chaoxing/auth-service.js';
 import { ChaoxingMenuService } from '../src/plugins/chaoxing/menu.js';
 import { ChaoxingTaskStore } from '../src/plugins/chaoxing/store.js';
+import { commandContext, commandHandler } from './koishi-command-fixture.js';
 
 describe('chaoxing command availability', () => {
   it('replies to menu, progress and stop while the same account session is occupied', async () => {
     mkdirSync(resolve('.runtime/tmp'), { recursive: true });
     const dir = mkdtempSync(resolve('.runtime/tmp/chaoxing-command-'));
-    let middleware: (session: any, next: () => Promise<void>) => Promise<void>;
     let release!: () => void;
     let started!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
@@ -35,17 +30,16 @@ describe('chaoxing command availability', () => {
     const progress = vi.spyOn(progressCard, 'renderStudyProgressImage').mockResolvedValue('进度卡片');
     const deletion = vi.spyOn(ChaoxingTaskStore.prototype, 'deleteJob').mockImplementation(async (_owner, id) => id !== 5);
     const cancel = vi.spyOn(ChaoxingTaskStore.prototype, 'cancelJobs').mockResolvedValue(undefined);
-    const ctx = {
+    const ctx = commandContext({
       baseDir:dir, model:{extend:vi.fn()}, database:{}, bots:[], puppeteer:{},
       server:{get:vi.fn(),post:vi.fn()}, on:vi.fn(),
       nativeFeatureChat:{registerCapability:()=>()=>{},sendReply:async (_:unknown, reply:any)=>{replies.push(reply);}},
-      middleware:(fn:typeof middleware)=>{middleware=fn;},
-    };
-    const invoke = (text:string) => middleware({platform:'onebot',userId:'100',channelId:'200',guildId:'200',stripped:{content:text,atSelf:true}},async()=>{});
+    });
+    const invoke = (text:string) => commandHandler(ctx)({platform:'onebot',userId:'100',channelId:'200',guildId:'200',stripped:{content:text,atSelf:true}},async()=>{});
     let held: Promise<void> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      apply(ctx as any,{allowedGroups:'200',naturalTriggerGroups:'',publicBaseUrl:'https://example.test'});
+      apply(ctx as any,{publicBaseUrl:'https://example.test'});
       held=invoke('学习通绑定');
       await entered;
       await Promise.race([

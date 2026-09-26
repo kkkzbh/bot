@@ -27,7 +27,6 @@ export interface GroupSummaryResult extends GroupSummaryScope {
 }
 
 export interface GroupSummaryConfig {
-  allowedGroups: string[];
   maxMessages: number;
   modelWindowTokens: number;
   maxOutputTokens: number;

@@ -4,12 +4,12 @@ import { readFileSync } from 'node:fs';
 import { Context, Logger, Schema, type Fragment, type Session } from 'koishi';
 import type { NativeFeatureChatServiceLike } from '../../types/native-feature-chat.js';
 import '../../types/native-feature-chat.js';
-import { normalizeGroupId, parseGroupSet } from '../shared/group-id.js';
+import { commandText, FeatureCommands } from '../shared/feature-commands.js';
 import { ChaoxingAnswerService, formatAnswerDraft, formatWrongAnswers } from './answer-service.js';
 import { ChaoxingAuthService } from './auth-service.js';
 import { ChaoxingCatalogService, formatChapterList, formatCourseList } from './catalog-service.js';
 import { ChaoxingClient } from './client.js';
-import { requiresChaoxingSession, parseChaoxingCommand, type ChaoxingCommand } from './commands.js';
+import { defineChaoxingCommands, requiresChaoxingSession, type ChaoxingCommand } from './commands.js';
 import { loadOrCreateKek, resolveKekPath } from './crypto.js';
 import { createDeadlineSyncBackoff, type DeadlineSyncBackoff } from './deadline-backoff.js';
 import { ChaoxingDeadlineService, formatTaskList } from './deadline-service.js';
@@ -47,9 +47,6 @@ export interface Config {
   credentialKekPath?: string;
   autoReloginEnabled?: boolean;
   sessionValidationTtlMs?: number;
-  allowedGroups?: string[] | string;
-  naturalTriggerEnabled?: boolean;
-  naturalTriggerGroups?: string[] | string;
   requestIntervalMs?: number;
   workerPollIntervalMs?: number;
   signWatchIntervalMs?: number;
@@ -71,15 +68,6 @@ export const Config: Schema<Config> = Schema.object({
   credentialKekPath: Schema.string().description('学习通凭据 KEK 文件路径，文件权限必须为 0600。'),
   autoReloginEnabled: Schema.boolean().default(true).description('登录态失效后是否使用已授权保存的密码自动续期。'),
   sessionValidationTtlMs: Schema.natural().role('time').default(600_000).description('登录态验证缓存时间。'),
-  allowedGroups: Schema.union([
-    Schema.array(Schema.string()).role('table').description('允许使用学习通功能的群号。私聊始终允许。'),
-    Schema.string().description('允许使用学习通功能的群号，多个群号用英文逗号分隔。'),
-  ]),
-  naturalTriggerEnabled: Schema.boolean().default(false).description('是否允许白名单群聊直接发送学习通命令。'),
-  naturalTriggerGroups: Schema.union([
-    Schema.array(Schema.string()).role('table'),
-    Schema.string(),
-  ]).description('允许直接触发学习通命令的群号。'),
   requestIntervalMs: Schema.natural().role('time').default(1_200).description('学习通普通接口请求间隔。'),
   workerPollIntervalMs: Schema.natural().role('time').default(5_000).description('持久化任务队列轮询间隔。'),
   signWatchIntervalMs: Schema.natural().role('time').default(15_000).description('签到监听间隔。'),
@@ -117,9 +105,6 @@ interface RuntimeConfig {
   credentialKekPath: string;
   autoReloginEnabled: boolean;
   sessionValidationTtlMs: number;
-  allowedGroups: Set<string>;
-  naturalTriggerEnabled: boolean;
-  naturalTriggerGroups: Set<string>;
   requestIntervalMs: number;
   workerPollIntervalMs: number;
   signWatchIntervalMs: number;
@@ -190,11 +175,11 @@ export function apply(ctx: Context, config: Config): void {
   const services: Services = { auth, catalog, deadline, sign, signAction, answer, store, worker, coordinator, menu, puppeteer: serviceCtx.puppeteer };
 
   registerWebRoutes(serviceCtx, auth, signAction, runtime);
-  registerCommands(ctx, serviceCtx.nativeFeatureChat, services, runtime);
+  const commands = registerCommands(ctx, serviceCtx.nativeFeatureChat, services);
   const unregister = serviceCtx.nativeFeatureChat.registerCapability({
     id: 'chaoxing',
-    isRelevant: shouldExposeChaoxingCapabilityReference,
-    buildReference: (session) => buildChaoxingCapabilityReference(session, runtime),
+    isRelevant: (session) => commands.mentions(commandText(session)) || shouldExposeChaoxingCapabilityReference(session),
+    buildReference: (session) => buildChaoxingCapabilityReference(commands.availableIn(session)),
   });
   ctx.on('dispose', unregister);
 
@@ -219,16 +204,9 @@ export function apply(ctx: Context, config: Config): void {
   logger.info('Chaoxing bind page registered at %s.', runtime.bindPagePath);
 }
 
-function registerCommands(ctx: Context, nativeFeatureChat: NativeFeatureChatServiceLike, services: Services, runtime: RuntimeConfig): void {
-  ctx.middleware(async (session, next) => {
-    const text = normalizeCommandText(session);
-    const command = parseChaoxingCommand(text);
-    if (!command) return next();
-    if (!canInvoke(session, runtime)) return next();
-    if (!canUse(session, runtime.allowedGroups)) {
-      await sendReply(nativeFeatureChat, session, command, text, '当前群未开启学习通功能。', false);
-      return;
-    }
+function registerCommands(ctx: Context, nativeFeatureChat: NativeFeatureChatServiceLike, services: Services): FeatureCommands<ChaoxingCommand> {
+  return defineChaoxingCommands(new FeatureCommands<ChaoxingCommand>(ctx, async (session, command) => {
+    const text = commandText(session);
     try {
       const identity = resolveOwnerIdentity(session);
       const operation = () => executeCommand(command, identity, services);
@@ -240,7 +218,7 @@ function registerCommands(ctx: Context, nativeFeatureChat: NativeFeatureChatServ
       const message = toUserMessage(error);
       await sendReply(nativeFeatureChat, session, command, text, message, false);
     }
-  });
+  }));
 }
 
 async function executeCommand(command: ChaoxingCommand, identity: OwnerIdentity, services: Services): Promise<Fragment> {
@@ -514,9 +492,6 @@ function resolveRuntimeConfig(ctx: Context, config: Config): RuntimeConfig {
     credentialKekPath: resolveKekPath(baseDir, config.credentialKekPath ?? './.runtime/chaoxing/credential-kek.key'),
     autoReloginEnabled: config.autoReloginEnabled ?? true,
     sessionValidationTtlMs: positiveInteger(config.sessionValidationTtlMs ?? 600_000, 'chaoxing.sessionValidationTtlMs'),
-    allowedGroups: requiredGroups(config.allowedGroups, 'chaoxing.allowedGroups'),
-    naturalTriggerEnabled: config.naturalTriggerEnabled === true,
-    naturalTriggerGroups: parseGroupSet(config.naturalTriggerGroups ?? ''),
     requestIntervalMs: nonNegativeInteger(config.requestIntervalMs ?? 1_200, 'chaoxing.requestIntervalMs'),
     workerPollIntervalMs: positiveInteger(config.workerPollIntervalMs ?? 5_000, 'chaoxing.workerPollIntervalMs'),
     signWatchIntervalMs: positiveInteger(config.signWatchIntervalMs ?? 15_000, 'chaoxing.signWatchIntervalMs'),
@@ -530,8 +505,7 @@ function resolveRuntimeConfig(ctx: Context, config: Config): RuntimeConfig {
   };
 }
 
-export function buildChaoxingCapabilityReference(session: Session, runtime: Pick<RuntimeConfig, 'allowedGroups' | 'naturalTriggerEnabled' | 'naturalTriggerGroups'>): string {
-  const enabled = canUse(session, runtime.allowedGroups);
+export function buildChaoxingCapabilityReference(enabled: boolean): string {
   return [
     `学习通功能（当前会话${enabled ? '可用' : '未启用'}）：`,
     '- 账号：学习通绑定、学习通确认 <确认码>、学习通状态、学习通解绑。',
@@ -547,9 +521,8 @@ export function buildChaoxingCapabilityReference(session: Session, runtime: Pick
 const CHAOXING_USAGE_INTENT_PATTERN = /(?:(?:怎么|如何|怎样|咋).{0,4}(?:查|看|用|签到|刷课|答题)|查询|查看|使用|发送|输入|命令|格式|入口|菜单|功能|失败|报错)/;
 
 export function shouldExposeChaoxingCapabilityReference(session: Session): boolean {
-  const text = normalizeCommandText(session);
+  const text = commandText(session);
   if (!text) return false;
-  if (parseChaoxingCommand(text)) return true;
   if (/^学习通确认\d{6}$/.test(text)) return true;
   if (/^学习通(?:章节|签到监听|签到|刷课|答题(?:补充|保存|提交)?)\S+/.test(text)) return true;
   return text.includes('学习通') && CHAOXING_USAGE_INTENT_PATTERN.test(text);
@@ -632,30 +605,12 @@ async function sendReply(nativeFeatureChat: NativeFeatureChatServiceLike, sessio
   });
 }
 
-function canUse(session: Session, allowedGroups: Set<string>): boolean {
-  if (session.isDirect === true) return true;
-  const groupId = normalizeGroupId(session.guildId) ?? normalizeGroupId(session.channelId);
-  return Boolean(groupId && allowedGroups.has(groupId));
-}
-
-function canInvoke(session: Session, runtime: RuntimeConfig): boolean {
-  if (session.isDirect === true || (session as Session & { stripped?: { atSelf?: unknown } }).stripped?.atSelf === true) return true;
-  if (!runtime.naturalTriggerEnabled) return false;
-  const groupId = normalizeGroupId(session.guildId) ?? normalizeGroupId(session.channelId);
-  return Boolean(groupId && runtime.naturalTriggerGroups.has(groupId));
-}
-
 function resolveOwnerIdentity(session: Session): OwnerIdentity {
   const platform = String(session.platform ?? '').trim();
   const qqUserId = String(session.userId ?? '').trim();
   const channelId = String(session.channelId ?? '').trim();
   if (!platform || !qqUserId || !channelId) throw new ChaoxingUserError('当前会话缺少 QQ 身份信息。');
   return { ownerKey: `${platform}:${qqUserId}`, platform, qqUserId, channelId };
-}
-
-function normalizeCommandText(session: Session): string {
-  const carrier = session as Session & { stripped?: { content?: unknown }; content?: unknown };
-  return String(carrier.stripped?.content ?? carrier.content ?? '').trim();
 }
 
 function toUserMessage(error: unknown): string {
@@ -784,11 +739,6 @@ function optionalHttpUrl(value: string | undefined, key: string): string | undef
   const localHttp = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (url.protocol !== 'https:' && !localHttp) throw new Error(`${key} 必须使用 HTTPS；本机地址允许 HTTP。`);
   return url.href;
-}
-
-function requiredGroups(value: string[] | string | undefined, key: string): Set<string> {
-  if (value == null) throw new Error(`${key} 必须显式配置。`);
-  return parseGroupSet(value);
 }
 
 function positiveInteger(value: number, key: string): number {

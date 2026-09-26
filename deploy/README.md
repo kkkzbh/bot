@@ -170,6 +170,13 @@ Console edits to `koishi.yml` survive restarts and deployment. The installer ado
 the Console-enabled template once, then carries the operator-owned YAML from the
 active application into the replacement. Future structural plugin changes need
 an explicit configuration migration. Deployment snapshots include this YAML.
+
+Feature commands use Koishi's native commands. The installer converts each
+feature plugin's former `allowedGroups` into its plugin `$filter` (private chats
+plus the listed groups; an empty group-summary list keeps every group), removes
+the retired `naturalTriggerEnabled` and `naturalTriggerGroups` settings, and sets
+the root `prefix: []` so group commands must mention the bot. A plugin that has
+both `allowedGroups` and a `$filter` stops installation until they are reconciled.
 The application directory is writable by qqbot because the native loader saves
 configuration by atomic rename. Configuration files remain private (0600).
 

@@ -2,146 +2,36 @@ import './hbu-jw-fixture.js';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  HbuJwHttpClient
-} from '../src/plugins/hbu-jw/jw-client.js';
-import { apply, createDatabase, createPuppeteerHarness, createTempDir, extractAtIds, renderMessageContent } from './hbu-jw-fixture.js';
-
-
-function createAdmissionHarness(allowedGroups: string, naturalTriggerGroups: string) {
-  const dir = createTempDir();
-  const middleware = vi.fn();
-  const { puppeteer } = createPuppeteerHarness();
-  const queries = [
-    'getAllPassingScores', 'getThisTermScores', 'getThisSemesterSchedule',
-    'getCourseSelectionResult', 'getExamSchedule',
-  ] as const;
-  const querySpies = queries.map((name) => vi.spyOn(HbuJwHttpClient.prototype, name));
-  apply({
-    baseDir: dir, database: createDatabase(), model: { extend: vi.fn() },
-    server: { get: vi.fn(), post: vi.fn() }, middleware, on: vi.fn(), puppeteer,
-  }, {
-    bindPagePath: '/jw/bind', publicBaseUrl: 'https://bot.example',
-    credentialKekPath: join(dir, 'kek.key'), allowedGroups,
-    naturalTriggerEnabled: true, naturalTriggerGroups,
-  });
-  return { handler: middleware.mock.calls[0][0], queries: querySpies, puppeteer };
-}
+  apply,
+  createCommandHarness,
+  createDatabase,
+  createTempDir,
+  extractAtIds,
+  groupMessage,
+  privateMessage,
+  renderMessageContent,
+} from './hbu-jw-fixture.js';
+import { commandContext } from './koishi-command-fixture.js';
 
 describe('hbu-jw plugin integration / admission', () => {
-  it('passes bare hbu-jw keywords through outside natural trigger groups', async () => {
-    const dir = createTempDir();
-    const database = createDatabase();
-    const middleware = vi.fn();
-    const ctx = {
-      baseDir: dir,
-      database,
-      model: { extend: vi.fn() },
-      server: { get: vi.fn(), post: vi.fn() },
-      middleware,
-      on: vi.fn(),
-    };
-
-    apply(ctx as never, {
-      bindPagePath: '/jw/bind',
-      publicBaseUrl: 'https://bot.example',
-      credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '100',
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: '200',
-    });
-
-    const handler = middleware.mock.calls[0]?.[0];
-    const send = vi.fn();
+  it('passes group keywords that do not mention the bot through to chat', async () => {
+    const { handler, database } = createCommandHarness();
+    const session = groupMessage('教务绑定', '100', false);
     const next = vi.fn();
-    await handler({
-      platform: 'onebot',
-      userId: '1405359129',
-      channelId: 'group:100',
-      guildId: '100',
-      content: '教务绑定',
-      send,
-    }, next);
+    await handler(session, next);
 
-    expect(send).not.toHaveBeenCalled();
+    expect(session.send).not.toHaveBeenCalled();
     expect(next).toHaveBeenCalledTimes(1);
     expect(database.tables.get('hbu_jw_bind_challenge') ?? []).toHaveLength(0);
   });
 
-  it('passes bare hbu-jw keywords through when natural trigger is disabled', async () => {
-    const dir = createTempDir();
-    const database = createDatabase();
-    const middleware = vi.fn();
-    const ctx = {
-      baseDir: dir,
-      database,
-      model: { extend: vi.fn() },
-      server: { get: vi.fn(), post: vi.fn() },
-      middleware,
-      on: vi.fn(),
-    };
-
-    apply(ctx as never, {
-      bindPagePath: '/jw/bind',
-      publicBaseUrl: 'https://bot.example',
-      credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '100',
-      naturalTriggerGroups: '100',
-    });
-
-    const handler = middleware.mock.calls[0]?.[0];
-    const send = vi.fn();
+  it('runs a mentioned command in an enabled group', async () => {
+    const { handler, database } = createCommandHarness();
+    const session = groupMessage('教务绑定');
     const next = vi.fn();
-    await handler({
-      platform: 'onebot',
-      userId: '1405359129',
-      channelId: 'group:100',
-      guildId: '100',
-      content: '教务绑定',
-      send,
-    }, next);
+    await handler(session, next);
 
-    expect(send).not.toHaveBeenCalled();
-    expect(next).toHaveBeenCalledTimes(1);
-    expect(database.tables.get('hbu_jw_bind_challenge') ?? []).toHaveLength(0);
-  });
-
-  it('accepts explicitly mentioned hbu-jw keywords outside natural trigger groups', async () => {
-    const dir = createTempDir();
-    const database = createDatabase();
-    const middleware = vi.fn();
-    const ctx = {
-      baseDir: dir,
-      database,
-      model: { extend: vi.fn() },
-      server: { get: vi.fn(), post: vi.fn() },
-      middleware,
-      on: vi.fn(),
-    };
-
-    apply(ctx as never, {
-      bindPagePath: '/jw/bind',
-      publicBaseUrl: 'https://bot.example',
-      credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '100',
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: '200',
-    });
-
-    const handler = middleware.mock.calls[0]?.[0];
-    const send = vi.fn();
-    const next = vi.fn();
-    await handler({
-      platform: 'onebot',
-      userId: '1405359129',
-      channelId: 'group:100',
-      guildId: '100',
-      content: '<at id="100000001"/> 教务绑定',
-      stripped: { content: '教务绑定', atSelf: true },
-      send,
-    }, next);
-
-    const reply = send.mock.calls[0]?.[0];
-    expect(renderMessageContent(reply)).toContain('https://bot.example/jw/bind?token=');
+    expect(renderMessageContent(session.send.mock.calls[0]?.[0])).toContain('https://bot.example/jw/bind?token=');
     expect(next).not.toHaveBeenCalled();
     expect(database.tables.get('hbu_jw_bind_challenge')?.[0]).toMatchObject({
       ownerKey: 'onebot:1405359129',
@@ -151,51 +41,34 @@ describe('hbu-jw plugin integration / admission', () => {
   });
 
   it.each(['教务', 'GPA', '完整课表', '成绩', '匿名成绩', '考试安排'])(
-    'denies %s outside allowed groups before querying or rendering', async (content) => {
-      const { handler, queries, puppeteer } = createAdmissionHarness('100', '200');
-      const send = vi.fn();
-      await handler({
-        platform: 'onebot', userId: '1405359129',
-        channelId: 'group:200', guildId: '200', content, send,
-      }, vi.fn());
-      expect(send).toHaveBeenCalledWith('当前群未开启教务系统功能。');
+    'ignores %s in groups outside the plugin filter before querying or rendering', async (content) => {
+      const { handler, queries, puppeteer } = createCommandHarness();
+      const session = groupMessage(content, '200');
+      const next = vi.fn();
+      await handler(session, next);
+      expect(session.send).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalled();
       for (const query of queries) expect(query).not.toHaveBeenCalled();
       expect(puppeteer.page).not.toHaveBeenCalled();
     },
   );
 
-  it('allows hbu-jw binding in private chats regardless of the group allowlist', async () => {
-    const dir = createTempDir();
-    const database = createDatabase();
-    const middleware = vi.fn();
-    const ctx = {
-      baseDir: dir,
-      database,
-      model: { extend: vi.fn() },
-      server: { get: vi.fn(), post: vi.fn() },
-      middleware,
-      on: vi.fn(),
-    };
+  it.each(['成绩 -1', '教务确认 12345', '课表 下周'])('hands malformed %s to chat for correction', async (content) => {
+    const { handler, queries } = createCommandHarness();
+    const session = groupMessage(content);
+    const next = vi.fn();
+    await handler(session, next);
+    expect(session.send).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledTimes(1);
+    for (const query of queries) expect(query).not.toHaveBeenCalled();
+  });
 
-    apply(ctx as never, {
-      bindPagePath: '/jw/bind',
-      publicBaseUrl: 'https://bot.example',
-      credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '',
-    });
+  it('allows hbu-jw binding in private chats', async () => {
+    const { handler, database } = createCommandHarness();
+    const session = privateMessage('教务绑定');
+    await handler(session, vi.fn());
 
-    const handler = middleware.mock.calls[0]?.[0];
-    const send = vi.fn();
-    await handler({
-      platform: 'onebot',
-      userId: '1405359129',
-      channelId: 'private:1405359129',
-      isDirect: true,
-      content: '教务绑定',
-      send,
-    }, vi.fn());
-
-    expect(renderMessageContent(send.mock.calls[0]?.[0])).toContain('https://bot.example/jw/bind?token=');
+    expect(renderMessageContent(session.send.mock.calls[0]?.[0])).toContain('https://bot.example/jw/bind?token=');
     expect(database.tables.get('hbu_jw_bind_challenge')?.[0]).toMatchObject({
       ownerKey: 'onebot:1405359129',
       channelId: 'private:1405359129',
@@ -203,40 +76,12 @@ describe('hbu-jw plugin integration / admission', () => {
     });
   });
 
-  it('allows the menu keyword in private chats regardless of the group allowlist', async () => {
-    const dir = createTempDir();
-    const database = createDatabase();
-    const middleware = vi.fn();
-    const { puppeteer, getNavigatedHtml } = createPuppeteerHarness();
-    const ctx = {
-      baseDir: dir,
-      database,
-      model: { extend: vi.fn() },
-      server: { get: vi.fn(), post: vi.fn() },
-      middleware,
-      on: vi.fn(),
-      puppeteer,
-    };
+  it('returns the menu in private chats', async () => {
+    const { handler, getNavigatedHtml } = createCommandHarness();
+    const session = privateMessage('教务');
+    await handler(session, vi.fn());
 
-    apply(ctx as never, {
-      bindPagePath: '/jw/bind',
-      publicBaseUrl: 'https://bot.example',
-      credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '',
-    });
-
-    const handler = middleware.mock.calls[0]?.[0];
-    const send = vi.fn();
-    await handler({
-      platform: 'onebot',
-      userId: '1405359129',
-      channelId: 'private:1405359129',
-      isDirect: true,
-      content: '教务',
-      send,
-    }, vi.fn());
-
-    const reply = send.mock.calls[0]?.[0];
+    const reply = session.send.mock.calls[0]?.[0];
     expect(extractAtIds(reply)).toEqual(['1405359129']);
     expect(reply).toContainEqual(expect.objectContaining({
       type: 'img', attrs: expect.objectContaining({ src: expect.stringMatching(/^data:image\/png;base64,/) }),
@@ -246,27 +91,22 @@ describe('hbu-jw plugin integration / admission', () => {
 
   it.each([
     ['课表', true], ['选课结果', true], ['成绩', true],
-    ['匿名成绩', true], ['考试安排', true], ['匿名成绩', false],
+    ['匿名成绩', true], ['考试安排', true], ['匿名成绩', false], ['gpa', false],
   ] as const)('asks unbound users to bind before %s, private=%s', async (content, isDirect) => {
-    const { handler, queries } = createAdmissionHarness(isDirect ? '' : '100', '100');
-    const send = vi.fn();
-    await handler({
-      platform: 'onebot', userId: '1405359129', isDirect,
-      channelId: isDirect ? 'private:1405359129' : 'group:100',
-      guildId: isDirect ? undefined : '100', content, send,
-    }, vi.fn());
-    expect(send).toHaveBeenCalledWith('请先发送“教务绑定”。');
+    const { handler, queries } = createCommandHarness();
+    const session = isDirect ? privateMessage(content) : groupMessage(content);
+    await handler(session, vi.fn());
+    expect(session.send).toHaveBeenCalledWith('请先发送“教务绑定”。');
     for (const query of queries) expect(query).not.toHaveBeenCalled();
   });
 
   it('rejects public http bind URLs and allows localhost http for development', () => {
     const dir = createTempDir();
-    const createCtx = () => ({
+    const createCtx = () => commandContext({
       baseDir: dir,
       database: createDatabase(),
       model: { extend: vi.fn() },
       server: { get: vi.fn(), post: vi.fn() },
-      middleware: vi.fn(),
       on: vi.fn(),
     });
 
@@ -274,32 +114,12 @@ describe('hbu-jw plugin integration / admission', () => {
       bindPagePath: '/jw/bind',
       publicBaseUrl: 'http://example.com',
       credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '',
     })).toThrow('必须是 https URL');
 
     expect(() => apply(createCtx() as never, {
       bindPagePath: '/jw/bind',
       publicBaseUrl: 'http://127.0.0.1:5140',
       credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '',
     })).not.toThrow();
-  });
-
-  it('requires the hbu-jw allowlist to be explicitly configured', () => {
-    const dir = createTempDir();
-    const ctx = {
-      baseDir: dir,
-      database: createDatabase(),
-      model: { extend: vi.fn() },
-      server: { get: vi.fn(), post: vi.fn() },
-      middleware: vi.fn(),
-      on: vi.fn(),
-    };
-
-    expect(() => apply(ctx as never, {
-      bindPagePath: '/jw/bind',
-      publicBaseUrl: 'https://bot.example',
-      credentialKekPath: join(dir, 'kek.key'),
-    })).toThrow('hbu-jw.allowedGroups 必须显式配置');
   });
 });

@@ -1,5 +1,6 @@
 import './genshin-fixture.js';
-import { describe, expect, it } from 'vitest';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildGenshinCapabilityReference,
   shouldExposeGenshinCapabilityReference
@@ -9,7 +10,8 @@ import {
   GenshinMenuService,
   renderGenshinMenuImage,
 } from '../src/plugins/genshin/menu.js';
-import { createPuppeteerHarness, extractAtIds } from './genshin-fixture.js';
+import { apply, createDatabase, createPuppeteerHarness, createTempDir, extractAtIds } from './genshin-fixture.js';
+import { commandContext } from './koishi-command-fixture.js';
 
 describe('genshin menu module', () => {
   it('only exposes command guidance for likely feature usage', () => {
@@ -21,20 +23,29 @@ describe('genshin menu module', () => {
     expect(shouldExposeGenshinCapabilityReference(session('原神兑换ABCDEF12'))).toBe(false);
     expect(shouldExposeGenshinCapabilityReference(session('原神确认123456'))).toBe(true);
     expect(shouldExposeGenshinCapabilityReference(session('抽卡记录怎么查'))).toBe(true);
-    expect(shouldExposeGenshinCapabilityReference(session('原神状态'))).toBe(true);
-    expect(shouldExposeGenshinCapabilityReference(session('原神兑换码'))).toBe(true);
     expect(shouldExposeGenshinCapabilityReference(session('原神签到失败了'))).toBe(true);
   });
 
+  it('treats any registered command name as relevant, including malformed uses', () => {
+    const dir = createTempDir();
+    const registerCapability = vi.fn((_capability: { isRelevant: (session: unknown) => boolean }) => () => undefined);
+    const ctx = commandContext({
+      baseDir: dir, database: createDatabase(), model: { extend: vi.fn() },
+      server: { get: vi.fn(), post: vi.fn() }, on: vi.fn(), puppeteer: createPuppeteerHarness().puppeteer,
+      nativeFeatureChat: { registerCapability, sendReply: vi.fn() },
+    });
+    apply(ctx as never, { publicBaseUrl: 'https://genshin.example', credentialKekPath: join(dir, 'kek.key'), autoSignEnabled: false });
+    const { isRelevant } = registerCapability.mock.calls[0]![0];
+    const relevant = (content: string) => isRelevant({ content, stripped: { content } });
+
+    expect(relevant('原神状态')).toBe(true);
+    expect(relevant('原神兑换码')).toBe(true);
+    expect(relevant('原神确认 12')).toBe(true);
+    expect(relevant('原神最近的剧情怎么样？')).toBe(false);
+  });
+
   it('describes the exact keyword contract for Agent corrections', () => {
-    const reference = buildGenshinCapabilityReference({
-      isDirect: true,
-      channelId: 'private:10001',
-    } as never, {
-      allowedGroups: new Set<string>(),
-      naturalTriggerEnabled: false,
-      naturalTriggerGroups: new Set<string>(),
-    } as never);
+    const reference = buildGenshinCapabilityReference(true);
 
     expect(reference).toContain('总入口：“原神”');
     expect(reference).toContain('原神确认 <6位数字确认码>');

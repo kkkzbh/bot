@@ -32,13 +32,9 @@ export class GroupSummaryService {
 
   dispose(): void { this.shutdown.abort(new Error('群聊总结服务已停止。')); }
 
-  allows(scope: GroupSummaryScope): boolean {
-    return this.config.allowedGroups.length === 0 || this.config.allowedGroups.includes(scope.groupId);
-  }
-
   async capture(session: Session): Promise<boolean> {
     const scope = summaryScope(session);
-    if (!scope || !this.allows(scope) || session.userId === scope.botSelfId) return false;
+    if (!scope || session.userId === scope.botSelfId) return false;
     const platformMessageId = session.messageId;
     const senderId = session.userId;
     if (!platformMessageId || !senderId) return false;
@@ -72,7 +68,6 @@ export class GroupSummaryService {
 
   async summarize(scope: GroupSummaryScope, deliver: (result: GroupSummaryResult) => Promise<void>): Promise<GroupSummaryResult> {
     const key = scopeKey(scope);
-    if (!this.allows(scope)) throw new GroupSummaryError('access', '当前群未启用群聊总结。');
     if (this.active.has(key)) throw new GroupSummaryError('busy', '本群正在总结，请等这轮完成。');
     this.active.set(key, 0);
     let stage = 'loading';
@@ -112,7 +107,7 @@ export class GroupSummaryService {
       }));
       return result;
     } catch (error) {
-      if (error instanceof GroupSummaryError && ['empty', 'busy', 'access'].includes(error.stage)) throw error;
+      if (error instanceof GroupSummaryError && ['empty', 'busy'].includes(error.stage)) throw error;
       const diagnostic = summaryDiagnostic(error, stage);
       this.logger.warn('group=%s operation=summarize diagnostic=%s', key, JSON.stringify(diagnostic));
       await this.database.upsert(TABLES.result, [{ ...scope, scopeId: key, lastError: diagnostic }]);

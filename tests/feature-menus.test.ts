@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('koishi', () => ({
-  h: {
+vi.mock('koishi', async () => {
+  const koishi = (await import('node:module')).createRequire(import.meta.url)('koishi');
+  const h = Object.assign((...args: unknown[]) => koishi.h(...args), koishi.h, {
     text: (content: string) => ({
       type: 'text',
       attrs: { content },
@@ -23,18 +24,18 @@ vi.mock('koishi', () => ({
       children: [],
       toString: () => `[image:${mime ?? 'unknown'}]`,
     }),
-  },
-}));
+  });
+  return { ...koishi, h };
+});
+
 
 import {
   buildChaoxingMenuView,
   ChaoxingMenuService,
   renderChaoxingMenuImage,
 } from '../src/plugins/chaoxing/menu.js';
-import {
-  apply as applyFeatureMenu,
-  isFeatureMenuCommandText,
-} from '../src/plugins/feature-menu/index.js';
+import { apply as applyFeatureMenu } from '../src/plugins/feature-menu/index.js';
+import { commandContext, commandHandler } from './koishi-command-fixture.js';
 import {
   buildFeatureIndexMenuView,
   FeatureIndexMenuService,
@@ -137,36 +138,28 @@ describe('campus feature HTML menus', () => {
   });
 });
 
-describe('top-level feature menu keyword', () => {
-  it('matches only the exact 功能 keyword after trimming', () => {
-    expect(isFeatureMenuCommandText(' 功能 ')).toBe(true);
-    expect(isFeatureMenuCommandText('功能介绍')).toBe(false);
-    expect(isFeatureMenuCommandText('有什么功能')).toBe(false);
-  });
-
-  it('returns the menu for an exact bare group keyword', async () => {
+describe('top-level feature menu command', () => {
+  function createMenuHarness() {
     const renderHarness = createPuppeteerHarness();
     const sendReply = vi.fn(async (_session: unknown, _input: { reply: unknown }) => null);
-    let middleware: ((session: any, next: () => Promise<unknown>) => Promise<unknown>) | undefined;
-    const ctx = {
-      puppeteer: renderHarness.puppeteer,
-      nativeFeatureChat: { sendReply },
-      middleware: vi.fn((handler) => {
-        middleware = handler;
-      }),
-    };
+    const ctx = commandContext({ puppeteer: renderHarness.puppeteer, nativeFeatureChat: { sendReply } });
     applyFeatureMenu(ctx as never);
+    return { renderHarness, sendReply, handler: commandHandler(ctx) };
+  }
+
+  it('returns the menu for a group message that mentions the bot', async () => {
+    const { sendReply, handler } = createMenuHarness();
     const next = vi.fn(async () => undefined);
     const session = {
       userId: '1405359129',
       isDirect: false,
       guildId: '829573670',
       channelId: '829573670',
-      content: '功能',
-      stripped: { content: '功能', atSelf: false },
+      content: '<at id="100000001"/> 功能',
+      stripped: { content: '功能', atSelf: true },
     };
 
-    await middleware!(session, next);
+    await handler(session, next);
 
     expect(next).not.toHaveBeenCalled();
     expect(sendReply).toHaveBeenCalledWith(session, expect.objectContaining({
@@ -182,25 +175,15 @@ describe('top-level feature menu keyword', () => {
     expect(renderMessageContent(input?.reply)).toContain('image/png');
   });
 
-  it('passes non-matching messages to later middleware', async () => {
-    const renderHarness = createPuppeteerHarness();
-    const sendReply = vi.fn(async (_session: unknown, _input: { reply: unknown }) => null);
-    let middleware: ((session: any, next: () => Promise<unknown>) => Promise<unknown>) | undefined;
-    const ctx = {
-      puppeteer: renderHarness.puppeteer,
-      nativeFeatureChat: { sendReply },
-      middleware: vi.fn((handler) => {
-        middleware = handler;
-      }),
-    };
-    applyFeatureMenu(ctx as never);
+  it.each([
+    ['a group keyword that does not mention the bot', { guildId: '829573670', content: '功能' }],
+    ['a longer private message', { isDirect: true, content: '功能介绍' }],
+    ['a private keyword with extra arguments', { isDirect: true, content: '功能 介绍' }],
+  ])('passes %s through to chat', async (_label, message) => {
+    const { renderHarness, sendReply, handler } = createMenuHarness();
     const next = vi.fn(async () => 'next-result');
 
-    await expect(middleware!({
-      userId: '1405359129',
-      content: '功能介绍',
-      stripped: { content: '功能介绍' },
-    }, next)).resolves.toBe('next-result');
+    await handler({ userId: '1405359129', ...message }, next);
 
     expect(next).toHaveBeenCalledOnce();
     expect(sendReply).not.toHaveBeenCalled();

@@ -7,6 +7,7 @@ import {
   apply as applyHbuJwPlugin
 } from '../src/plugins/hbu-jw/index.js';
 import {
+  HbuJwHttpClient,
   type HbuJwCasChallenge,
   type HbuJwLoginResult,
   type HbuJwLoginStartResult
@@ -22,6 +23,7 @@ import type {
   OwnerIdentity,
   SerializedCookieJar,
 } from '../src/plugins/hbu-jw/types.js';
+import { commandContext, commandHandler } from './koishi-command-fixture.js';
 import { createTemporaryDirectory } from './temporary-directory.js';
 
 vi.mock('koishi', async () => (await import('node:module')).createRequire(import.meta.url)('koishi'));
@@ -47,6 +49,40 @@ function apply(ctx: Record<string, any>, config: Parameters<typeof applyHbuJwPlu
 
 afterEach(async () => {
   vi.restoreAllMocks();
+});
+
+// The deployed plugin filter admits private chats and the enabled group 100.
+const enabledInGroup100 = (session: { isDirect?: boolean; guildId?: string }) => session.isDirect === true || session.guildId === '100';
+
+/** Loads the plugin into a real command registry with upstream queries observed. */
+function createCommandHarness(filter = enabledInGroup100) {
+  const dir = createTempDir();
+  const database = createDatabase();
+  const { puppeteer, getNavigatedHtml } = createPuppeteerHarness();
+  const queries = [
+    'getAllPassingScores', 'getThisTermScores', 'getThisSemesterSchedule',
+    'getCourseSelectionResult', 'getExamSchedule',
+  ] as const;
+  const querySpies = queries.map((name) => vi.spyOn(HbuJwHttpClient.prototype, name));
+  const ctx = commandContext({
+    baseDir: dir, database, model: { extend: vi.fn() },
+    server: { get: vi.fn(), post: vi.fn() }, on: vi.fn(), puppeteer,
+  }, filter);
+  apply(ctx, {
+    bindPagePath: '/jw/bind', publicBaseUrl: 'https://bot.example',
+    credentialKekPath: join(dir, 'kek.key'),
+  });
+  return { handler: commandHandler(ctx), database, queries: querySpies, puppeteer, getNavigatedHtml };
+}
+
+const groupMessage = (content: string, guildId = '100', atSelf = true) => ({
+  platform: 'onebot', userId: '1405359129', channelId: `group:${guildId}`, guildId,
+  content, stripped: { content, atSelf }, send: vi.fn(),
+});
+
+const privateMessage = (content: string) => ({
+  platform: 'onebot', userId: '1405359129', channelId: 'private:1405359129', isDirect: true,
+  content, send: vi.fn(),
 });
 
 function createTempDir(): string {
@@ -589,4 +625,4 @@ function createHarnessPng(): Buffer {
   return canvas.toBuffer('image/png');
 }
 
-export { allPassingScoresPayload, apply, cookieJar, createDatabase, createPuppeteerHarness, createService, createTempDir, crowdedSemesterSchedule, examPlanEvent, extractAtIds, extractToken, identity, mixedCrowdedSemesterSchedule, renderMessageContent, scoreRow, thisSemesterSchedule, thisSemesterSchedulePayload, thisTermScoreRow, thisTermScoresPayload };
+export { allPassingScoresPayload, apply, cookieJar, createCommandHarness, createDatabase, createPuppeteerHarness, createService, createTempDir, crowdedSemesterSchedule, examPlanEvent, extractAtIds, extractToken, groupMessage, identity, mixedCrowdedSemesterSchedule, privateMessage, renderMessageContent, scoreRow, thisSemesterSchedule, thisSemesterSchedulePayload, thisTermScoreRow, thisTermScoresPayload };

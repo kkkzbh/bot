@@ -1,4 +1,5 @@
 import type { Context, Session } from 'koishi';
+import { commandText, FeatureCommands } from '../shared/feature-commands.js';
 import type { NativeFeatureChatServiceLike } from '../../types/native-feature-chat.js';
 import '../../types/native-feature-chat.js';
 import {
@@ -20,31 +21,18 @@ export function apply(ctx: Context, _config: Config = {}): void {
   const services = ctx as unknown as FeatureMenuContext;
   const menuService = new FeatureIndexMenuService(services.puppeteer);
 
-  ctx.middleware(async (session, next) => {
-    const text = normalizeCommandText(session);
-    if (!isFeatureMenuCommandText(text)) return next();
-
-    const qqUserId = requireQqUserId(session);
-    const reply = await menuService.queryMenu(qqUserId);
+  new FeatureCommands<'menu'>(ctx, async (session) => {
+    const reply = await menuService.queryMenu(requireQqUserId(session));
     await services.nativeFeatureChat.sendReply(session, {
       featureId: 'feature-menu',
       commandId: 'menu',
-      userText: text,
+      userText: commandText(session),
       reply,
       summary: '机器人返回了顶级功能菜单图片。',
       success: true,
       includeReplyPayload: true,
     });
-  });
-}
-
-export function isFeatureMenuCommandText(value: unknown): boolean {
-  return String(value ?? '').trim() === '功能';
-}
-
-function normalizeCommandText(session: Session): string {
-  const carrier = session as Session & { stripped?: { content?: unknown }; content?: unknown };
-  return String(carrier.stripped?.content ?? carrier.content ?? '').trim();
+  }).add('功能', '小祥功能菜单', () => 'menu');
 }
 
 function requireQqUserId(session: Session): string {

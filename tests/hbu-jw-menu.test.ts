@@ -1,17 +1,18 @@
 import './hbu-jw-fixture.js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { HbuJwCourseQueryService } from '../src/plugins/hbu-jw/course-query.js';
 import {
   buildHbuJwCapabilityReference,
   parseCourseQueryCommand,
-  parseHbuJwCommand,
   shouldExposeHbuJwCapabilityReference
 } from '../src/plugins/hbu-jw/index.js';
+import { HbuJwTermScoresService } from '../src/plugins/hbu-jw/term-scores.js';
 import {
   HbuJwMenuService,
   buildHbuJwMenuView,
   renderHbuJwMenuImage,
 } from '../src/plugins/hbu-jw/menu.js';
-import { createPuppeteerHarness, extractAtIds } from './hbu-jw-fixture.js';
+import { createCommandHarness, createPuppeteerHarness, extractAtIds, privateMessage } from './hbu-jw-fixture.js';
 
 describe('hbu-jw menu module', () => {
   it('only exposes command guidance for likely feature usage', () => {
@@ -32,11 +33,7 @@ describe('hbu-jw menu module', () => {
       isDirect: false,
       guildId: '100',
       channelId: '100',
-    } as never, {
-      allowedGroups: new Set(['100']),
-      naturalTriggerEnabled: false,
-      naturalTriggerGroups: new Set<string>(),
-    } as never);
+    } as never, true);
 
     expect(reference).toContain('总入口：“教务”或“教务系统”');
     expect(reference).toContain('“教务自动化”');
@@ -57,79 +54,56 @@ describe('hbu-jw menu module', () => {
       isDirect: true,
       content: '选课指导',
       stripped: { content: '选课指导' },
-    } as never, {
-      allowedGroups: new Set<string>(),
-      naturalTriggerEnabled: false,
-      naturalTriggerGroups: new Set<string>(),
-    } as never);
+    } as never, true);
     expect(guidanceReference).toContain('hbu_jw_course_guidance_context');
 
     const routedGuidanceReference = buildHbuJwCapabilityReference({
       isDirect: false,
       content: 'saki 选课指导',
       stripped: { content: 'saki 选课指导' },
-    } as never, {
-      allowedGroups: new Set(['100']),
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: new Set(['100']),
-    } as never, true);
+    } as never, true, true);
     expect(routedGuidanceReference).toContain('hbu_jw_course_guidance_context');
   });
 
-  it('parses the trailing course query argument as a sequence offset', () => {
-    expect(parseHbuJwCommand('教务自动化')).toEqual({ kind: 'automation' });
-    expect(parseHbuJwCommand('教务验证码')).toBeNull();
-    expect(parseHbuJwCommand('教务验证码 123456')).toBeNull();
-    expect(parseCourseQueryCommand('课程查询 软件工程')).toEqual({
+  it('parses the trailing course query argument as a sequence offset', async () => {
+    const query = vi.spyOn(HbuJwCourseQueryService.prototype, 'queryCourse').mockResolvedValue('课程成绩');
+    const { handler } = createCommandHarness();
+    for (const content of ['课程查询 软件工程', '课程查询 软件工程 0', '课程查询 软件 工程 1']) {
+      await handler(privateMessage(content), vi.fn());
+    }
+    expect(query.mock.calls.map(([, input]) => input)).toEqual([
+      { courseQuery: '软件工程', sequenceOffsetInput: undefined },
+      { courseQuery: '软件工程', sequenceOffsetInput: '0' },
+      { courseQuery: '软件 工程', sequenceOffsetInput: '1' },
+    ]);
+    expect(parseCourseQueryCommand('课程查询 软件工程 2026-2027-1-2')).toEqual({
       kind: 'course_query',
       courseQuery: '软件工程',
-      sequenceOffsetInput: undefined,
-    });
-    expect(parseCourseQueryCommand('课程查询 软件工程 0')).toEqual({
-      kind: 'course_query',
-      courseQuery: '软件工程',
-      sequenceOffsetInput: '0',
-    });
-    expect(parseCourseQueryCommand('课程查询 软件工程 1')).toEqual({
-      kind: 'course_query',
-      courseQuery: '软件工程',
-      sequenceOffsetInput: '1',
+      sequenceOffsetInput: '2026-2027-1-2',
     });
   });
 
-  it('parses an optional zero-based semester index for score queries', () => {
-    expect(parseHbuJwCommand('成绩')).toEqual({
-      kind: 'term_scores',
-      mode: 'full',
-      semesterIndex: undefined,
-    });
-    expect(parseHbuJwCommand('成绩 0')).toEqual({
-      kind: 'term_scores',
-      mode: 'full',
-      semesterIndex: 0,
-    });
-    expect(parseHbuJwCommand('成绩 5')).toEqual({
-      kind: 'term_scores',
-      mode: 'full',
-      semesterIndex: 5,
-    });
-    expect(parseHbuJwCommand('成绩 -1')).toBeNull();
-    expect(parseHbuJwCommand('成绩 999999999999999999999999')).toBeNull();
+  it('parses an optional zero-based semester index for score queries', async () => {
+    const scores = vi.spyOn(HbuJwTermScoresService.prototype, 'queryTermScores').mockResolvedValue('成绩');
+    const { handler } = createCommandHarness();
+    for (const content of ['成绩', '成绩 0', '成绩 5']) await handler(privateMessage(content), vi.fn());
+    expect(scores.mock.calls.map(([, mode, index]) => [mode, index])).toEqual([['full', undefined], ['full', 0], ['full', 5]]);
+
+    for (const content of ['成绩 -1', '成绩 999999999999999999999999']) {
+      const next = vi.fn();
+      await handler(privateMessage(content), next);
+      expect(next).toHaveBeenCalledOnce();
+    }
+    expect(scores).toHaveBeenCalledTimes(3);
   });
 
-  it('parses a course name or course number as an own score detail query', () => {
-    expect(parseHbuJwCommand('成绩 软件工程')).toEqual({
-      kind: 'course_score_detail',
-      courseQuery: '软件工程',
-    });
-    expect(parseHbuJwCommand('成绩 模式识别 与 机器学习')).toEqual({
-      kind: 'course_score_detail',
-      courseQuery: '模式识别 与 机器学习',
-    });
-    expect(parseHbuJwCommand('成绩 2023S01003')).toEqual({
-      kind: 'course_score_detail',
-      courseQuery: '2023S01003',
-    });
+  it('parses a course name or course number as an own score detail query', async () => {
+    const detail = vi.spyOn(HbuJwCourseQueryService.prototype, 'queryOwnCourseScore').mockResolvedValue('课程详情');
+    const { handler } = createCommandHarness();
+    for (const content of ['成绩 软件工程', '成绩 模式识别 与 机器学习', '成绩 2023S01003']) {
+      await handler(privateMessage(content), vi.fn());
+    }
+    expect(detail.mock.calls.map(([, courseQuery]) => courseQuery)).toEqual(['软件工程', '模式识别 与 机器学习', '2023S01003']);
   });
 
   it('builds the academic affairs menu with all exposed keywords', () => {

@@ -9,23 +9,22 @@ import type {
   SerializedCookieJar
 } from '../src/plugins/hbu-jw/types.js';
 import { apply, cookieJar, createDatabase, createPuppeteerHarness, createTempDir, extractAtIds, renderMessageContent } from './hbu-jw-fixture.js';
+import { commandContext, commandHandler } from './koishi-command-fixture.js';
 
 describe('hbu-jw plugin integration / routes', () => {
   it('registers platform setup pages and the device webhook endpoint', async () => {
     const dir = createTempDir();
     const server = { get: vi.fn(), post: vi.fn() };
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database: createDatabase(),
       model: { extend: vi.fn() },
       server,
-      middleware: vi.fn(),
       on: vi.fn(),
-    };
+    });
     apply(ctx as never, {
       publicBaseUrl: 'https://jw.example',
       credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '100',
     });
 
     const iosHandler = server.get.mock.calls.find(([path]) => path === '/jw/automation/ios')?.[1];
@@ -41,7 +40,6 @@ describe('hbu-jw plugin integration / routes', () => {
     vi.spyOn(HbuJwCourseGuidanceService.prototype, 'assertBound').mockResolvedValue(undefined);
     const dir = createTempDir();
     const database = createDatabase();
-    const middleware = vi.fn();
     const { puppeteer } = createPuppeteerHarness();
     const registeredTools: Array<{ authorization: (session: Record<string, unknown>) => boolean }> = [];
     const registerTool = vi.fn((_name: string, tool: { authorization: (session: Record<string, unknown>) => boolean }) => {
@@ -54,78 +52,78 @@ describe('hbu-jw plugin integration / routes', () => {
       handlers.push(handler);
       eventHandlers.set(event, handlers);
     });
-    const ctx = {
-      baseDir: dir,
-      database,
-      model: { extend: vi.fn() },
-      server: { get: vi.fn(), post: vi.fn() },
-      middleware,
-      on,
-      puppeteer,
-      chatluna: {
-        platform: { registerTool },
-        registerAllowReplyResolver: vi.fn(() => () => undefined),
-      },
-      chatluna_storage: { createTempFile: vi.fn() },
-    };
-
-    apply(ctx as never, {
-      bindPagePath: '/jw/bind',
-      publicBaseUrl: 'https://bot.example',
-      credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '100',
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: '100',
-    });
-
-
-    const session = {
-      platform: 'onebot',
-      userId: '1405359129',
-      channelId: 'group:100',
-      guildId: '100',
-      messageId: 'message-1',
-      content: '选课指导',
-    };
-    const next = vi.fn(async () => {
+    let session!: Record<string, unknown>;
+    const receiveMessage = vi.fn(async (received: unknown) => {
+      expect(received).toBe(session);
       expect(registeredTools.map((tool) => tool.authorization(session))).toEqual([true, true, true]);
       expect(registeredTools.map((tool) => tool.authorization({ ...session, messageId: 'message-2' })))
         .toEqual([false, false, false]);
       const validate = eventHandlers.get('qqbot/validate-final-reply')![0];
       expect(() => validate(session)).toThrow();
-      return 'agent-result';
+      return true;
+    });
+    const ctx = commandContext({
+      baseDir: dir,
+      database,
+      model: { extend: vi.fn() },
+      server: { get: vi.fn(), post: vi.fn() },
+      on,
+      puppeteer,
+      chatluna: {
+        platform: { registerTool },
+        registerAllowReplyResolver: vi.fn(() => () => undefined),
+        chatChain: { receiveMessage },
+      },
+      chatluna_storage: { createTempFile: vi.fn() },
     });
 
-    await expect(middleware.mock.calls[0]?.[0](session, next)).resolves.toBe('agent-result');
+    apply(ctx as never, {
+      bindPagePath: '/jw/bind',
+      publicBaseUrl: 'https://bot.example',
+      credentialKekPath: join(dir, 'kek.key'),
+    });
+
+
+    session = {
+      platform: 'onebot',
+      userId: '1405359129',
+      channelId: 'group:100',
+      guildId: '100',
+      stripped: { atSelf: true },
+      messageId: 'message-1',
+      content: '选课指导',
+      send: vi.fn(),
+    };
+    const next = vi.fn();
+
+    await commandHandler(ctx)(session, next);
+    expect(receiveMessage).toHaveBeenCalledOnce();
+    expect(next).not.toHaveBeenCalled();
+    expect(session.send).not.toHaveBeenCalled();
 
   });
 
   it('registers the three guidance tools and blocks an unbound guidance keyword before Agent handoff', async () => {
     const dir = createTempDir();
     const database = createDatabase();
-    const middleware = vi.fn();
     const { puppeteer } = createPuppeteerHarness();
     const registerTool = vi.fn((_name: string, _tool: unknown) => () => undefined);
     const registerAllowReplyResolver = vi.fn(() => () => undefined);
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database,
       model: { extend: vi.fn() },
       server: { get: vi.fn(), post: vi.fn() },
-      middleware,
       on: vi.fn(),
       puppeteer,
       chatluna: { platform: { registerTool }, registerAllowReplyResolver },
       chatluna_storage: { createTempFile: vi.fn() },
-    };
+    });
 
     apply(ctx as never, {
       bindPagePath: '/jw/bind',
       publicBaseUrl: 'https://bot.example',
       credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '100',
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: '100',
     });
 
     expect(registerTool.mock.calls.map((call) => call[0])).toEqual([
@@ -136,7 +134,7 @@ describe('hbu-jw plugin integration / routes', () => {
 
     const next = vi.fn();
     const send = vi.fn();
-    await middleware.mock.calls[0]?.[0]({
+    await commandHandler(ctx)({
       platform: 'onebot',
       userId: '1405359129',
       channelId: 'private:1405359129',
@@ -152,34 +150,30 @@ describe('hbu-jw plugin integration / routes', () => {
   it.each(['教务', '教务系统'])('returns the academic affairs menu for the %s keyword in allowed groups', async (keyword) => {
     const dir = createTempDir();
     const database = createDatabase();
-    const middleware = vi.fn();
     const { puppeteer, getNavigatedHtml } = createPuppeteerHarness();
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database,
       model: { extend: vi.fn() },
       server: { get: vi.fn(), post: vi.fn() },
-      middleware,
       on: vi.fn(),
       puppeteer,
-    };
+    });
 
     apply(ctx as never, {
       bindPagePath: '/jw/bind',
       publicBaseUrl: 'https://bot.example',
       credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '100',
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: '100',
     });
 
-    const handler = middleware.mock.calls[0]?.[0];
+    const handler = commandHandler(ctx);
     const send = vi.fn();
     await handler({
       platform: 'onebot',
       userId: '1405359129',
       channelId: 'group:100',
       guildId: '100',
+      stripped: { atSelf: true },
       content: keyword,
       send,
     }, vi.fn());
@@ -195,42 +189,38 @@ describe('hbu-jw plugin integration / routes', () => {
     expect(database.tables.get('hbu_jw_bind_challenge') ?? []).toHaveLength(0);
   });
 
-  it('registers tables, routes, and the exact binding keyword middleware', async () => {
+  it('registers tables, routes, and the exact binding command', async () => {
     const dir = createTempDir();
     const database = createDatabase();
-    const middleware = vi.fn();
     const server = {
       get: vi.fn(),
       post: vi.fn(),
     };
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database,
       model: { extend: vi.fn() },
       server,
-      middleware,
       on: vi.fn(),
-    };
+    });
 
     apply(ctx as never, {
       bindPagePath: '/jw/bind',
       publicBaseUrl: 'https://bot.example',
       credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '100',
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: '100',
     });
 
     expect(ctx.model.extend).toHaveBeenCalledWith('hbu_jw_bind_challenge', expect.anything(), expect.anything());
     expect(server.get).toHaveBeenCalledWith('/jw/bind', expect.any(Function));
     expect(server.post).toHaveBeenCalledWith('/jw/bind/submit', expect.any(Function));
-    const handler = middleware.mock.calls[0]?.[0];
+    const handler = commandHandler(ctx);
     const send = vi.fn();
     await handler({
       platform: 'onebot',
       userId: '1405359129',
       channelId: 'group:100',
       guildId: '100',
+      stripped: { atSelf: true },
       content: '教务绑定',
       send,
     }, vi.fn());
@@ -256,36 +246,32 @@ describe('hbu-jw plugin integration / routes', () => {
     });
     const dir = createTempDir();
     const database = createDatabase();
-    const middleware = vi.fn();
     const server = {
       get: vi.fn(),
       post: vi.fn(),
     };
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database,
       model: { extend: vi.fn() },
       server,
-      middleware,
       on: vi.fn(),
-    };
+    });
 
     apply(ctx as never, {
       bindPagePath: '/jw/bind',
       publicBaseUrl: 'https://bot.example',
       credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '100',
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: '100',
     });
 
-    const keywordHandler = middleware.mock.calls[0]?.[0];
+    const keywordHandler = commandHandler(ctx);
     const send = vi.fn();
     await keywordHandler({
       platform: 'onebot',
       userId: '1405359129',
       channelId: 'group:100',
       guildId: '100',
+      stripped: { atSelf: true },
       content: '教务绑定',
       send,
     }, vi.fn());
@@ -361,36 +347,32 @@ describe('hbu-jw plugin integration / routes', () => {
     });
     const dir = createTempDir();
     const database = createDatabase();
-    const middleware = vi.fn();
     const server = {
       get: vi.fn(),
       post: vi.fn(),
     };
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database,
       model: { extend: vi.fn() },
       server,
-      middleware,
       on: vi.fn(),
-    };
+    });
 
     apply(ctx as never, {
       bindPagePath: '/jw/bind',
       publicBaseUrl: 'https://bot.example',
       credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '100',
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: '100',
     });
 
-    const keywordHandler = middleware.mock.calls[0]?.[0];
+    const keywordHandler = commandHandler(ctx);
     const send = vi.fn();
     await keywordHandler({
       platform: 'onebot',
       userId: '1405359129',
       channelId: 'group:100',
       guildId: '100',
+      stripped: { atSelf: true },
       content: '教务绑定',
       send,
     }, vi.fn());
@@ -444,26 +426,21 @@ describe('hbu-jw plugin integration / routes', () => {
 
   it('explains the confirm command when the confirmation code is missing', async () => {
     const dir = createTempDir();
-    const middleware = vi.fn();
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database: createDatabase(),
       model: { extend: vi.fn() },
       server: { get: vi.fn(), post: vi.fn() },
-      middleware,
       on: vi.fn(),
-    };
+    });
 
     apply(ctx as never, {
       bindPagePath: '/jw/bind',
       publicBaseUrl: 'https://bot.example',
       credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '100',
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: '100',
     });
 
-    const handler = middleware.mock.calls[0]?.[0];
+    const handler = commandHandler(ctx);
     const send = vi.fn();
     const next = vi.fn();
     await handler({
@@ -471,6 +448,7 @@ describe('hbu-jw plugin integration / routes', () => {
       userId: '1405359129',
       channelId: 'group:100',
       guildId: '100',
+      stripped: { atSelf: true },
       content: '教务确认',
       send,
     }, next);
@@ -481,26 +459,21 @@ describe('hbu-jw plugin integration / routes', () => {
 
   it('does not expose a chat command for CAS SMS codes', async () => {
     const dir = createTempDir();
-    const middleware = vi.fn();
-    const ctx = {
+    const ctx = commandContext({
       baseDir: dir,
       database: createDatabase(),
       model: { extend: vi.fn() },
       server: { get: vi.fn(), post: vi.fn() },
-      middleware,
       on: vi.fn(),
-    };
+    });
 
     apply(ctx as never, {
       bindPagePath: '/jw/bind',
       publicBaseUrl: 'https://bot.example',
       credentialKekPath: join(dir, 'kek.key'),
-      allowedGroups: '100',
-      naturalTriggerEnabled: true,
-      naturalTriggerGroups: '100',
     });
 
-    const handler = middleware.mock.calls[0]?.[0];
+    const handler = commandHandler(ctx);
     const send = vi.fn();
     const next = vi.fn();
     await handler({
@@ -508,6 +481,7 @@ describe('hbu-jw plugin integration / routes', () => {
       userId: '1405359129',
       channelId: 'group:100',
       guildId: '100',
+      stripped: { atSelf: true },
       content: '教务验证码',
       send,
     }, next);

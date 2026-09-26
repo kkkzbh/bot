@@ -9,6 +9,8 @@
 # - 服务器配置由 Console 持久维护；模板修改不会覆盖已有配置，升级需显式迁移并保留运维设置。
 # - 修改配置契约时同步 Schema、读取方、管理入口、环境模板和迁移测试，并执行 pnpm build。
 #   部署与迁移规则见 deploy/README.md。
+# - 功能命令使用 Koishi 原生指令：群聊需 @机器人，私聊直接发送；可用群聊由插件过滤器决定。
+prefix: []
 plugins:
   group:qqbot:
     $label: 小祥
@@ -118,7 +120,6 @@ plugins:
         $label: 功能对话
       "@qqbot/group-summary:group-summary":
         $label: 群聊总结
-        allowedGroups: []
         maxMessages: 10000
         modelWindowTokens: 32768
         maxOutputTokens: 2048
@@ -129,16 +130,22 @@ plugins:
       $label: 校园服务
       "@qqbot/zyh:zyh":
         $label: 志愿汇
-        allowedGroups: ""
-        naturalTriggerEnabled: false
-        naturalTriggerGroups: ""
+        $filter:
+          $eq:
+            - $: isDirect
+            - true
       "@qqbot/hbu-second-class:hbu-second-class":
         $label: 第二课堂
-        allowedGroups: ""
-        naturalTriggerEnabled: false
-        naturalTriggerGroups: ""
+        $filter:
+          $eq:
+            - $: isDirect
+            - true
       "@qqbot/hbu-jw:hbu-jw":
         $label: 教务系统
+        $filter:
+          $eq:
+            - $: isDirect
+            - true
         bindPagePath: "/jw/bind"
         publicBaseUrl: ${{ env.HBU_JW_PUBLIC_BASE_URL || ('http://127.0.0.1:' + (+env.KOISHI_PORT || 5140)) }}
         bindTokenTtlMs: 600000
@@ -150,11 +157,12 @@ plugins:
         keepAliveRecentUseWindowMs: 86400000
         webVpnBrokerUrl: ${{ env.HBU_JW_WEBVPN_BROKER_URL || '' }}
         webVpnBrokerTokenFile: ${{ env.HBU_JW_WEBVPN_BROKER_TOKEN_FILE || '' }}
-        allowedGroups: ""
-        naturalTriggerEnabled: false
-        naturalTriggerGroups: ""
       "@qqbot/chaoxing:chaoxing":
         $label: 学习通
+        $filter:
+          $eq:
+            - $: isDirect
+            - true
         bindPagePath: "/chaoxing/bind"
         publicBaseUrl: ${{ env.CHAOXING_PUBLIC_BASE_URL || ('http://127.0.0.1:' + (+env.KOISHI_PORT || 5140)) }}
         bindTokenTtlMs: 600000
@@ -163,9 +171,6 @@ plugins:
         credentialKekPath: ${{ env.CHAOXING_CREDENTIAL_KEK_PATH || './.runtime/chaoxing/credential-kek.key' }}
         autoReloginEnabled: true
         sessionValidationTtlMs: 600000
-        allowedGroups: ""
-        naturalTriggerEnabled: false
-        naturalTriggerGroups: ""
         requestIntervalMs: 1200
         workerPollIntervalMs: 5000
         signWatchIntervalMs: 15000
@@ -181,6 +186,10 @@ plugins:
       $label: 娱乐与工具
       "@qqbot/genshin:genshin":
         $label: 原神
+        $filter:
+          $eq:
+            - $: isDirect
+            - true
         bindPagePath: "/genshin/bind"
         publicBaseUrl: ${{ env.GENSHIN_PUBLIC_BASE_URL || ('http://127.0.0.1:' + (+env.KOISHI_PORT || 5140)) }}
         bindTokenTtlMs: 600000
@@ -191,9 +200,6 @@ plugins:
         takumiAppVersion: "2.70.1"
         signActId: "e202311201442471"
         gachaIconCachePath: ${{ env.GENSHIN_GACHA_ICON_CACHE_PATH || './.runtime/genshin/gacha-icon-cache.json' }}
-        allowedGroups: ""
-        naturalTriggerEnabled: false
-        naturalTriggerGroups: ""
       "@qqbot/oj-tools:oj-tools":
         $label: 编程竞赛
         cacheTtlMs: 300000

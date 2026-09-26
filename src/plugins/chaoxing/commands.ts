@@ -1,3 +1,5 @@
+import type { FeatureCommands } from '../shared/feature-commands.js';
+
 export type ChaoxingCommand =
   | { kind: 'menu' | 'bind' | 'confirm_help' | 'status' | 'unbind' | 'courses' | 'todo' | 'works' | 'exams' | 'sign_quick' | 'sign_list' | 'sign_stop' | 'job_status' | 'study_status' | 'study_stop' | 'answer_stop' | 'wrong_answers' }
   | { kind: 'job_delete'; jobIds: number[] }
@@ -8,51 +10,56 @@ export type ChaoxingCommand =
   | { kind: 'answer_supplement'; jobId: number; questionPosition: number; answer: string }
   | { kind: 'answer_save' | 'answer_submit'; jobId: number };
 
-export function parseChaoxingCommand(text: string): ChaoxingCommand | null {
-  if (text === '学习通') return { kind: 'menu' };
-  if (text === '学习通绑定') return { kind: 'bind' };
-  if (/^学习通确认\s*$/u.test(text)) return { kind: 'confirm_help' };
-  const confirm = text.match(/^学习通确认\s+(\d{6})$/u);
-  if (confirm?.[1]) return { kind: 'confirm', code: confirm[1] };
-  if (text === '学习通状态') return { kind: 'status' };
-  if (text === '学习通解绑') return { kind: 'unbind' };
-  if (text === '学习通课程') return { kind: 'courses' };
-  const chapters = text.match(/^学习通章节\s+(.+)$/u);
-  if (chapters?.[1]) return { kind: 'chapters', courseQuery: chapters[1].trim() };
-  if (text === '学习通待办') return { kind: 'todo' };
-  if (text === '学习通作业') return { kind: 'works' };
-  if (text === '学习通考试') return { kind: 'exams' };
-  if (text === '学习通签到') return { kind: 'sign_quick' };
-  if (text === '学习通签到状态') return { kind: 'sign_list' };
-  if (text === '学习通签到监听') return { kind: 'sign_watch', courseQuery: '' };
-  const watch = text.match(/^学习通签到监听\s+(.+)$/u);
-  if (watch?.[1]) return { kind: 'sign_watch', courseQuery: watch[1].trim() };
-  if (text === '学习通停止签到') return { kind: 'sign_stop' };
-  const sign = text.match(/^学习通签到\s+(\S+)(?:\s+(.+))?$/u);
-  if (sign?.[1]) return { kind: 'sign_execute', activityId: sign[1], code: sign[2]?.trim() };
-  const resume = text.match(/^学习通恢复刷课(?:\s+(\d+))?$/u);
-  if (resume) return { kind: 'study_resume', ...(resume[1] ? { jobId: Number(resume[1]) } : {}) };
-  const study = text.match(/^学习通刷课\s+(.+)$/u);
-  if (study?.[1] && study[1] !== '状态') return { kind: 'study_start', courseQuery: study[1].trim() };
-  if (text === '学习通刷课状态' || text === '学习通刷课进度') return { kind: 'study_status' };
-  const deletion = text.match(/^学习通删除任务\s+(#?[1-9]\d*(?:\s+#?[1-9]\d*)*)\s*$/u);
-  if (deletion?.[1]) {
-    const jobIds = [...new Set(deletion[1].trim().split(/\s+/u).map(value => Number(value.replace(/^#/u, ''))))];
-    if (jobIds.every(Number.isSafeInteger)) return { kind: 'job_delete', jobIds };
-  }
-  if (text === '学习通任务状态') return { kind: 'job_status' };
-  if (text === '学习通停止刷课') return { kind: 'study_stop' };
-  const supplement = text.match(/^学习通答题补充\s+(\d+)\s+(\d+)\s+(.+)$/u);
-  if (supplement?.[1] && supplement[2] && supplement[3]) return { kind: 'answer_supplement', jobId: Number(supplement[1]), questionPosition: Number(supplement[2]), answer: supplement[3].trim() };
-  const save = text.match(/^学习通答题保存\s+(\d+)$/u);
-  if (save?.[1]) return { kind: 'answer_save', jobId: Number(save[1]) };
-  const submit = text.match(/^学习通答题提交\s+(\d+)$/u);
-  if (submit?.[1]) return { kind: 'answer_submit', jobId: Number(submit[1]) };
-  if (text === '学习通停止答题') return { kind: 'answer_stop' };
-  if (text === '学习通错题') return { kind: 'wrong_answers' };
-  const answer = text.match(/^学习通答题\s+(.+)$/u);
-  if (answer?.[1]) return { kind: 'answer_start', courseQuery: answer[1].trim() };
-  return null;
+const positiveId = (value?: string) => value && /^[1-9]\d*$/.test(value) ? Number(value) : null;
+const course = <K extends 'chapters' | 'sign_watch' | 'study_start' | 'answer_start'>(kind: K) =>
+  (courseQuery?: string) => courseQuery ? { kind, courseQuery } as ChaoxingCommand : null;
+
+export function defineChaoxingCommands(commands: FeatureCommands<ChaoxingCommand>): FeatureCommands<ChaoxingCommand> {
+  return commands
+    .add('学习通', '学习通功能菜单', () => ({ kind: 'menu' }))
+    .add('学习通绑定', '绑定学习通账号', () => ({ kind: 'bind' }))
+    .add('学习通确认 [确认码]', '确认学习通绑定', (code) => {
+      if (code === undefined) return { kind: 'confirm_help' };
+      return /^\d{6}$/.test(code) ? { kind: 'confirm', code } : null;
+    })
+    .add('学习通状态', '查看学习通绑定状态', () => ({ kind: 'status' }))
+    .add('学习通解绑', '解除学习通绑定并清除记录', () => ({ kind: 'unbind' }))
+    .add('学习通课程', '列出学习通课程', () => ({ kind: 'courses' }))
+    .add('学习通章节 <课程:text>', '列出课程章节', course('chapters'))
+    .add('学习通待办', '查看作业、考试和活动待办', () => ({ kind: 'todo' }))
+    .add('学习通作业', '查看作业', () => ({ kind: 'works' }))
+    .add('学习通考试', '查看考试', () => ({ kind: 'exams' }))
+    .add('学习通签到 [活动ID] [签到码:text]', '生成签到链接或提交签到', (activityId, code) =>
+      activityId === undefined ? { kind: 'sign_quick' } : { kind: 'sign_execute', activityId, code })
+    .add('学习通签到状态', '查看进行中的签到', () => ({ kind: 'sign_list' }))
+    .add('学习通签到监听 [课程:text]', '启动签到监听', (courseQuery = '') => ({ kind: 'sign_watch', courseQuery }))
+    .add('学习通停止签到', '停止签到监听', () => ({ kind: 'sign_stop' }))
+    .add('学习通刷课 <课程:text>', '启动刷课任务', (courseQuery) =>
+      courseQuery && courseQuery !== '状态' ? { kind: 'study_start', courseQuery } : null)
+    .add('学习通刷课状态', '查看刷课进度', () => ({ kind: 'study_status' }), ['学习通刷课进度'])
+    .add('学习通恢复刷课 [任务号]', '从断点恢复刷课', (jobId) => {
+      if (jobId === undefined) return { kind: 'study_resume' };
+      return /^\d+$/.test(jobId) ? { kind: 'study_resume', jobId: Number(jobId) } : null;
+    })
+    .add('学习通停止刷课', '停止刷课', () => ({ kind: 'study_stop' }))
+    .add('学习通删除任务 <任务号:text>', '删除学习通任务', (value) => {
+      const jobIds = value?.split(/\s+/u).map(item => positiveId(item.replace(/^#/u, '')));
+      return jobIds?.every((id): id is number => id !== null && Number.isSafeInteger(id))
+        ? { kind: 'job_delete', jobIds: [...new Set(jobIds)] }
+        : null;
+    })
+    .add('学习通任务状态', '查看学习通任务', () => ({ kind: 'job_status' }))
+    .add('学习通答题 <课程:text>', '启动答题任务', course('answer_start'))
+    .add('学习通答题补充 <任务号> <题号> <答案:text>', '补充答题答案', (jobId, position, answer) =>
+      jobId && position && answer && /^\d+$/.test(jobId) && /^\d+$/.test(position)
+        ? { kind: 'answer_supplement', jobId: Number(jobId), questionPosition: Number(position), answer }
+        : null)
+    .add('学习通答题保存 <任务号>', '保存答题结果', (jobId) =>
+      jobId && /^\d+$/.test(jobId) ? { kind: 'answer_save', jobId: Number(jobId) } : null)
+    .add('学习通答题提交 <任务号>', '提交答题结果', (jobId) =>
+      jobId && /^\d+$/.test(jobId) ? { kind: 'answer_submit', jobId: Number(jobId) } : null)
+    .add('学习通停止答题', '停止答题任务', () => ({ kind: 'answer_stop' }))
+    .add('学习通错题', '查看错题记录', () => ({ kind: 'wrong_answers' }));
 }
 
 // Local controls operate on persisted task state and must remain available while

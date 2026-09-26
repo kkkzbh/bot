@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('koishi', () => ({ h: { image: vi.fn() } }));
 import { load } from 'cheerio';
-import { parseChaoxingCommand, requiresChaoxingSession } from '../src/plugins/chaoxing/commands.js';
 import { renderStudyProgressHtml, summarizeStudyJob } from '../src/plugins/chaoxing/progress-card.js';
 import { ChaoxingStudyRunner } from '../src/plugins/chaoxing/study-runner.js';
 import type { ChaoxingJob } from '../src/plugins/chaoxing/types.js';
@@ -36,12 +35,6 @@ describe('study progress card', () => {
   it('shows an interrupted inventory as incomplete when paused', () => {
     const $ = load(renderStudyProgressHtml([job({ ...base, phase: 'inventory' }, 'waiting_input')]));
     expect($('.current strong').text()).toBe('课程任务点读取未完成');
-  });
-
-  it('routes the progress alias without taking the upstream session lock', () => {
-    const command = parseChaoxingCommand('学习通刷课进度')!;
-    expect(command).toEqual({ kind: 'study_status' });
-    expect(requiresChaoxingSession(command)).toBe(false);
   });
 
   it('persists the full inventory and only counts a document complete after platform verification', async () => {

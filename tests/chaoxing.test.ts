@@ -1,4 +1,6 @@
+import './koishi-command-fixture.js';
 import { describe, expect, it, vi } from 'vitest';
+import { resolveFeatureCommand } from './koishi-command-fixture.js';
 import { normalizeAnswer, parseQuestionResultStatuses, parseWorkPage } from '../src/plugins/chaoxing/answer-service.js';
 import { ChaoxingCookieJar, parseSetCookie } from '../src/plugins/chaoxing/cookie-jar.js';
 import {
@@ -12,7 +14,7 @@ import {
   parseTaskCardCount,
   videoProgressEnc,
 } from '../src/plugins/chaoxing/client.js';
-import { requiresChaoxingSession, parseChaoxingCommand } from '../src/plugins/chaoxing/commands.js';
+import { defineChaoxingCommands, requiresChaoxingSession, type ChaoxingCommand } from '../src/plugins/chaoxing/commands.js';
 import { createDeadlineSyncBackoff } from '../src/plugins/chaoxing/deadline-backoff.js';
 import { ChaoxingDeadlineService, filterPendingTasks } from '../src/plugins/chaoxing/deadline-service.js';
 import { ChaoxingOwnerCoordinator } from '../src/plugins/chaoxing/owner-coordinator.js';
@@ -118,10 +120,10 @@ describe('chaoxing protocol parsers', () => {
   });
 
   it('keeps task controls available independently of the occupied upstream session', () => {
-    for (const text of ['学习通','学习通刷课状态','学习通任务状态','学习通停止刷课','学习通停止答题']) {
-      expect(requiresChaoxingSession(parseChaoxingCommand(text)!)).toBe(false);
+    for (const kind of ['menu', 'study_status', 'job_status', 'study_stop', 'answer_stop'] as const) {
+      expect(requiresChaoxingSession({ kind })).toBe(false);
     }
-    expect(requiresChaoxingSession(parseChaoxingCommand('学习通课程')!)).toBe(true);
+    expect(requiresChaoxingSession({ kind: 'courses' })).toBe(true);
   });
 
   it('uses the LearningPass video progress signature contract', () => {
@@ -689,15 +691,21 @@ describe('chaoxing local contracts', () => {
     expect(normalizeAnswer({ ...base, type: 'completion', options: [], answerFields: ['answer11', 'answer12'] } satisfies ChaoxingQuestion, '甲||乙')).toBe('["甲","乙"]');
   });
 
-  it('routes specific sign and answer commands before generic commands', () => {
-    expect(parseChaoxingCommand('学习通恢复刷课')).toEqual({ kind: 'study_resume' });
-    expect(parseChaoxingCommand('学习通恢复刷课 2')).toEqual({ kind: 'study_resume', jobId: 2 });
-    expect(parseChaoxingCommand('学习通签到')).toEqual({ kind: 'sign_quick' });
-    expect(parseChaoxingCommand('学习通签到状态')).toEqual({ kind: 'sign_list' });
-    expect(parseChaoxingCommand('学习通签到监听 软件工程')).toEqual({ kind: 'sign_watch', courseQuery: '软件工程' });
-    expect(parseChaoxingCommand('学习通签到 900 1234')).toEqual({ kind: 'sign_execute', activityId: '900', code: '1234' });
-    expect(parseChaoxingCommand('学习通答题补充 8 2 B')).toEqual({ kind: 'answer_supplement', jobId: 8, questionPosition: 2, answer: 'B' });
-    expect(parseChaoxingCommand('学习通答题 软件工程')).toEqual({ kind: 'answer_start', courseQuery: '软件工程' });
+  it.each<[string, ChaoxingCommand | null]>([
+    ['学习通恢复刷课', { kind: 'study_resume' }],
+    ['学习通恢复刷课 2', { kind: 'study_resume', jobId: 2 }],
+    ['学习通签到', { kind: 'sign_quick' }],
+    ['学习通签到状态', { kind: 'sign_list' }],
+    ['学习通签到监听 软件工程', { kind: 'sign_watch', courseQuery: '软件工程' }],
+    ['学习通签到 900 1234', { kind: 'sign_execute', activityId: '900', code: '1234' }],
+    ['学习通答题补充 8 2 B', { kind: 'answer_supplement', jobId: 8, questionPosition: 2, answer: 'B' }],
+    ['学习通答题补充 8 2 选 B', { kind: 'answer_supplement', jobId: 8, questionPosition: 2, answer: '选 B' }],
+    ['学习通答题 软件工程', { kind: 'answer_start', courseQuery: '软件工程' }],
+    ['学习通刷课进度', { kind: 'study_status' }],
+    ['学习通刷课 状态', null],
+    ['学习通确认 12345', null],
+  ])('resolves %s', async (text, expected) => {
+    expect(await resolveFeatureCommand(defineChaoxingCommands, text)).toEqual(expected);
   });
 
   it('serializes cookie-bearing work per owner while allowing different owners to proceed', async () => {
