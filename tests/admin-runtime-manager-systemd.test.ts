@@ -94,19 +94,23 @@ describe('admin systemd helpers', () => {
 });
 
 describe('admin manager / systemd', () => {
-  it('manages the provisioned server TTS gateway through system services', async () => {
+  it.each([
+    ['qqbot-voice-tts.service', '.env.voice-tts'],
+    ['qqbot-voice-asr.service', '.env.voice-asr'],
+  ] as const)('manages the provisioned server voice unit %s through system services', async (unit, unitEnvFile) => {
     const dir = createTempDir();
     const envFilePath = join(dir, '.env.server');
     const ttsEnvFilePath = join(dir, '.env.voice-tts');
     writeFileSync(envFilePath, '', 'utf8');
-    writeFileSync(ttsEnvFilePath, 'VOICE_TTS_DEVICE=cpu\n', 'utf8');
+    writeFileSync(join(dir, unitEnvFile), 'PROVISIONED=1\n', 'utf8');
     const execFile = vi.fn().mockResolvedValue({ stdout: 'LoadState=loaded\nActiveState=active\nSubState=running\n', stderr: '' });
     const manager = new AdminRuntimeManager({ rootDir: dir, envFilePath, ttsEnvFilePath, execFile });
 
-    await manager.runServiceAction('qqbot-voice-tts.service', 'start');
+    await manager.runServiceAction(unit, 'start');
+    const statuses = await manager.getServiceStatuses();
 
-    expect(execFile).toHaveBeenCalledWith('sudo', ['-n', '/usr/bin/systemctl', 'start', 'qqbot-voice-tts.service'], expect.any(Object));
-    expect(manager.managedServiceUnits).toContain('qqbot-voice-tts.service');
+    expect(execFile).toHaveBeenCalledWith('sudo', ['-n', '/usr/bin/systemctl', 'start', unit], expect.any(Object));
+    expect(statuses.map((status) => status.unit)).toContain(unit);
     expect(manager.managedServiceUnits).not.toContain('qqbot-voice-tts-tailnet.service');
   });
 
