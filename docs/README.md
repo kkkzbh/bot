@@ -10,6 +10,7 @@
 | OAuth 模型传输 | [桥接契约](codex-bridge-contract.md) |
 | 原生功能和自动任务的 ChatLuna 历史写入 | [历史一致性](reply-history-reconciliation.md) |
 | 志愿汇与二课 | [校园模块](campus-modules.md) |
+| 群聊总结命令、消息池和模型窗口 | [群聊总结](group-summary.md) |
 | Codeforces 查询与排行榜 | [Codeforces](codeforces.md) |
 | 添加或修改测试 | [测试政策](testing-policy.md) |
 

@@ -1,142 +1,241 @@
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('koishi', () => {
-  class MockLogger { info(): void {} warn(): void {} }
-  const schemaChain = new Proxy(() => schemaChain, { get: () => schemaChain, apply: () => schemaChain }) as any;
-  return { Context: class {}, Logger: MockLogger, Schema: new Proxy({}, { get: () => schemaChain }) };
-});
-
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import { createRequire } from 'node:module';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Context, Session } from 'koishi';
+import type { ModelRuntimeClient } from '../src/plugins/model-config/runtime-client.js';
+import type { GroupSummaryConfig, GroupSummaryScope } from '../src/types/group-summary.js';
 import { GroupSummaryService } from '../src/plugins/group-summary/service.js';
-import { TABLES } from '../src/plugins/group-summary/schema.js';
+import { ensureGroupSummaryTables, TABLES } from '../src/plugins/group-summary/schema.js';
+import { apply, Config, sendSummaryText, summaryCommand } from '../src/plugins/group-summary/index.js';
+import { splitTranscript } from '../src/plugins/group-summary/window.js';
 
-interface DatabaseStub {
-  get(table: string, query: Record<string, unknown>): Promise<Record<string, any>[]>;
-  create(table: string, input: Record<string, unknown>): Promise<Record<string, any>>;
-  set(table: string, query: Record<string, unknown>, data: Record<string, unknown>): Promise<void>;
-  remove(table: string, query: Record<string, unknown>): Promise<void>;
-  withTransaction<T>(operation: (database: DatabaseStub) => Promise<T>): Promise<T>;
+vi.mock('koishi', async () => (await import('node:module')).createRequire(import.meta.url)('koishi'));
+
+const require = createRequire(import.meta.url);
+const { Context: KoishiContext, h } = require('koishi') as typeof import('koishi');
+const sqlite = require('@koishijs/plugin-database-sqlite').default;
+const scope: GroupSummaryScope = { platform: 'onebot', botSelfId: '300', groupId: '100' };
+const config: GroupSummaryConfig = Config({} as GroupSummaryConfig);
+let directory: string;
+let ctx: Context;
+let service: GroupSummaryService;
+let executeChat: Mock<ModelRuntimeClient['executeChat']>;
+let runtime: Pick<ModelRuntimeClient, 'resolve' | 'executeChat'>;
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
 }
 
-function createDatabase() {
-  const tables = new Map<string, Record<string, any>[]>();
-  const counters = new Map<string, number>();
-  const database: DatabaseStub = {
-    async get(table: string, query: Record<string, unknown>) {
-      return (tables.get(table) ?? []).filter((row) => Object.entries(query).every(([key, value]) => row[key] === value)).map((row) => structuredClone(row));
-    },
-    async create(table: string, input: Record<string, unknown>) {
-      const row = structuredClone(input) as Record<string, any>;
-      if ([TABLES.message, TABLES.task, TABLES.batch].includes(table as any) && row.id == null) {
-        row.id = (counters.get(table) ?? 0) + 1;
-        counters.set(table, row.id);
-      }
-      const rows = tables.get(table) ?? [];
-      rows.push(row);
-      tables.set(table, rows);
-      return structuredClone(row);
-    },
-    async set(table: string, query: Record<string, unknown>, data: Record<string, unknown>) {
-      for (const row of tables.get(table) ?? []) {
-        if (Object.entries(query).every(([key, value]) => row[key] === value)) Object.assign(row, structuredClone(data));
-      }
-    },
-    async remove(table: string, query: Record<string, unknown>) {
-      tables.set(table, (tables.get(table) ?? []).filter((row) => !Object.entries(query).every(([key, value]) => row[key] === value)));
-    },
-    async withTransaction<T>(operation: (db: DatabaseStub) => Promise<T>) { return operation(database); },
-  };
-  return database;
-}
-
-function emptyDocument(ids: number[]) {
+function session(messageId: string, content = '明天下午三点在图书馆讨论项目', changes: Record<string, unknown> = {}): Session {
   return {
-    headline: '本批保研信息',
-    institutions: ids.length ? [{ name: '测试大学', program: '计算机夏令营', details: ['开放报名'], deadlines: [], requirements: [], evidenceMessageIds: ids }] : [],
-    materials: [], experiences: [], actionItems: [], openQuestions: [], conflicts: [], otherTopicsBrief: '讨论了日常安排。',
-  };
+    platform: 'onebot', bot: { selfId: '300' }, guildId: '100', channelId: '100', isDirect: false,
+    messageId, userId: '200', username: '小明', content, stripped: { content },
+    elements: h.parse(content), send: vi.fn(async () => ['receipt']), ...changes,
+  } as unknown as Session;
 }
 
-function createRuntime(overrides: { fail?: boolean } = {}) {
-  const executeChat = vi.fn(async (input: any) => {
-    if (overrides.fail) throw new Error('provider unavailable');
-    const content = String(input.request.messages[1].content);
-    const ids = [...content.matchAll(/\[消息ID=(\d+)/gu)].map((match) => Number(match[1]));
-    const document = emptyDocument(ids);
-    return { text: JSON.stringify({ batchSummary: document, currentOverview: document }) };
-  });
-  return {
-    runtime: {
-      resolve: vi.fn(() => ({ model: 'provider/chat' })),
-      executeChat,
-    } as any,
+async function openDatabase(): Promise<void> {
+  ctx = new KoishiContext();
+  ctx.plugin(sqlite, { path: join(directory, 'summary.db') });
+  ensureGroupSummaryTables(ctx);
+  await ctx.start();
+  await ctx.model.prepared();
+}
+
+beforeEach(async () => {
+  await mkdir('.runtime/tmp', { recursive: true });
+  directory = await mkdtemp(join(process.cwd(), '.runtime/tmp/group-summary-'));
+  await openDatabase();
+  executeChat = vi.fn<ModelRuntimeClient['executeChat']>(async () => ({ text: JSON.stringify({ summary: '明天下午三点在图书馆讨论项目。' }) }));
+  runtime = {
+    resolve: () => ({ model: 'provider/chat', target: { model: { contextSize: 8192 } } }) as ReturnType<ModelRuntimeClient['resolve']>,
     executeChat,
   };
-}
+  service = new GroupSummaryService(ctx.database, runtime, config);
+});
+afterEach(async () => {
+  service.dispose();
+  vi.restoreAllMocks();
+  await ctx.stop();
+  await rm(directory, { recursive: true, force: true });
+});
 
-function session(messageId: string, content = '某大学计算机夏令营开始报名') {
-  return {
-    platform: 'onebot', bot: { selfId: 'bot-1' }, channelId: 'group:100', guildId: '100',
-    isDirect: false, messageId, userId: '200', username: '小明', content,
-    stripped: { content }, elements: [{ type: 'text', attrs: { content } }],
-    event: { timestamp: Date.now() }, state: {}, author: undefined,
-  } as any;
-}
-
-async function waitForTask(service: GroupSummaryService, taskId: number, status: 'succeeded' | 'failed') {
-  await vi.waitFor(async () => {
-    await expect(service.getTask(taskId)).resolves.toMatchObject({ status });
-  });
-}
-
-describe('group summary service', () => {
-  it('captures only enabled group member messages and deduplicates OneBot IDs', async () => {
-    const database = createDatabase();
-    const { runtime } = createRuntime();
-    const service = new GroupSummaryService(database, runtime);
-    await service.initialize();
-    expect(await service.capture(session('m1'))).toBe(false);
-    await service.updateGroup('100', { enabled: true, roomName: '保研群', promptOverride: null });
-    expect(await service.capture(session('m1'))).toBe(true);
-    expect(await service.capture(session('m1'))).toBe(false);
-    expect(await service.capture({ ...session('m2'), isDirect: true })).toBe(false);
-    expect(await service.capture({ ...session('m3'), userId: 'bot-1' })).toBe(false);
-    await expect(service.listMessages('100', 1, 20)).resolves.toMatchObject({ total: 1 });
+describe('group summary persistent message pool', () => {
+  it('deduplicates concurrent captures and keeps bot/group scopes separate', async () => {
+    await Promise.all([service.capture(session('same')), service.capture(session('same'))]);
+    await service.capture(session('same', '另一个群', { guildId: '101' }));
+    await service.capture(session('same', '另一个机器人', { bot: { selfId: '301' } }));
+    expect(await service.capture(session('private', '私聊', { isDirect: true }))).toBe(false);
+    expect(await service.capture(session('self', '机器人消息', { userId: '300' }))).toBe(false);
+    expect((await service.status(scope)).messageCount).toBe(1);
+    expect((await ctx.database.get(TABLES.message, {}))).toHaveLength(3);
+    const restricted = new GroupSummaryService(ctx.database, runtime, { ...config, allowedGroups: ['999'] });
+    expect(await restricted.capture(session('restricted'))).toBe(false);
+    await expect(restricted.summarize(scope, async () => {})).rejects.toThrow('未启用');
   });
 
-  it('excludes successful coverage from automatic runs and keeps overlapping manual batches', async () => {
-    const database = createDatabase();
-    const { runtime, executeChat } = createRuntime();
-    const service = new GroupSummaryService(database, runtime);
-    await service.initialize();
-    await service.updateGlobalPrompt('全局保研提示');
-    await service.updateGroup('100', { enabled: true, roomName: '保研群', promptOverride: '只关注计算机推免' });
-    await service.capture(session('m1'));
-    await service.capture(session('m2', '第二条报名信息'));
-    const task = await service.createTask('100', { mode: 'automatic' }) as any;
-    await waitForTask(service, task.id, 'succeeded');
-    await expect(service.preview('100', { mode: 'automatic' })).resolves.toMatchObject({ messageCount: 0 });
-
-    const messages = await service.listMessages('100', 1, 20) as any;
-    const times = messages.items.map((row: any) => row.capturedAt);
-    const manual = await service.createTask('100', { mode: 'manual', startAt: Math.min(...times) - 1, endAt: Math.max(...times) + 1 }) as any;
-    await waitForTask(service, manual.id, 'succeeded');
-    const detail = await service.getGroupDetail('100') as any;
-    expect(detail.batches).toHaveLength(2);
-    expect(detail.batches[0].overlapsPrevious).toBe(true);
-    expect(executeChat.mock.calls[0][0].request.messages[0].content).toContain('只关注计算机推免');
+  it('retains only the configured number of recent pending messages', async () => {
+    service = new GroupSummaryService(ctx.database, runtime, { ...config, maxMessages: 3 });
+    for (let i = 0; i < 7; i++) await service.capture(session(String(i)));
+    expect((await ctx.database.get(TABLES.message, scope)).map(row => row.platformMessageId)).toEqual(['4', '5', '6']);
   });
 
-  it('does not advance coverage when model execution fails and clears dependent data', async () => {
-    const database = createDatabase();
-    const { runtime } = createRuntime({ fail: true });
-    const service = new GroupSummaryService(database, runtime);
-    await service.initialize();
-    await service.updateGroup('100', { enabled: true, roomName: null, promptOverride: null });
-    await service.capture(session('m1'));
-    const task = await service.createTask('100', { mode: 'automatic' }) as any;
-    await waitForTask(service, task.id, 'failed');
-    await expect(service.preview('100', { mode: 'automatic' })).resolves.toMatchObject({ messageCount: 1 });
-    await expect(service.clearGroup('100')).resolves.toEqual({ ok: true, groupId: '100' });
-    await expect(service.listMessages('100', 1, 20)).resolves.toMatchObject({ total: 0 });
+  it('splits all input into bounded requests, merges each result, then consumes the snapshot', async () => {
+    const content = '甲乙丙丁😀"\\\n'.repeat(1800);
+    await service.capture(session('long', h.escape(content)));
+    const delivered = vi.fn(async () => { expect((await service.status(scope)).messageCount).toBe(1); });
+    const result = await service.summarize(scope, delivered);
+    expect(executeChat.mock.calls.length).toBeGreaterThan(2);
+    const chunks = executeChat.mock.calls.map(([input]) => {
+      expect(Buffer.byteLength(JSON.stringify(input.request)) + input.request.maxOutputTokens! + 1024).toBeLessThanOrEqual(8192);
+      return String(input.request.messages[1].content).split('新的聊天片段：\n')[1];
+    });
+    expect(chunks.join('')).toContain(content.trim());
+    expect(executeChat.mock.calls[1][0].request.messages[1].content).toContain('此前分段摘要：\n明天下午');
+    expect(delivered).toHaveBeenCalledOnce();
+    expect(result.messageCount).toBe(1);
+    expect((await service.status(scope)).messageCount).toBe(0);
+    expect((await service.status(scope)).latest?.summary).toBe(result.summary);
+    await expect(service.summarize(scope, delivered)).rejects.toThrow('暂时为空');
+  });
+
+  it('rejects duplicate runs and leaves arrivals during generation for the next command', async () => {
+    await service.capture(session('before'));
+    const gate = deferred<{ text: string }>();
+    executeChat.mockImplementationOnce(() => gate.promise);
+    const run = service.summarize(scope, async () => {});
+    await vi.waitFor(() => expect(executeChat).toHaveBeenCalledOnce());
+    await expect(service.summarize(scope, async () => {})).rejects.toThrow('正在总结');
+    await service.capture(session('during', '新的话题'));
+    gate.resolve({ text: JSON.stringify({ summary: '旧话题的结论。' }) });
+    await run;
+    expect((await ctx.database.get(TABLES.message, scope)).map(row => row.platformMessageId)).toEqual(['during']);
+    await service.summarize(scope, async () => {});
+    expect(executeChat.mock.calls[1][0].request.messages[1].content).toContain('此前分段摘要：\n暂无');
+  });
+
+  it.each(['provider', 'invalid_output', 'delivery'])('keeps messages when %s fails and permits retry', async failure => {
+    await service.capture(session('retry'));
+    if (failure === 'provider') executeChat.mockRejectedValueOnce(new Error('upstream HTTP 503 token=secret-value'));
+    if (failure === 'invalid_output') executeChat.mockResolvedValueOnce({ text: '{}' });
+    await expect(service.summarize(scope, async () => {
+      if (failure === 'delivery') throw new Error('OneBot unavailable');
+    })).rejects.toThrow();
+    const status = await service.status(scope);
+    expect(status.messageCount).toBe(1);
+    expect(status.running).toBe(false);
+    expect(status.latest?.lastError).toBeTruthy();
+    expect(JSON.stringify(status.latest?.lastError)).not.toContain('secret-value');
+    await service.summarize(scope, async () => {});
+    expect((await service.status(scope)).messageCount).toBe(0);
+  });
+
+  it('rolls back the saved result when consuming messages fails', async () => {
+    await service.capture(session('transaction'));
+    const transact = ctx.database.withTransaction.bind(ctx.database);
+    const spy = vi.spyOn(ctx.database, 'withTransaction').mockImplementationOnce(operation => transact(database => operation(new Proxy(database, {
+      get(target, property, receiver) {
+        if (property === 'remove') return async () => { throw new Error('storage failure'); };
+        return Reflect.get(target, property, receiver);
+      },
+    }))));
+    await expect(service.summarize(scope, async () => {})).rejects.toThrow('storage failure');
+    spy.mockRestore();
+    const status = await service.status(scope);
+    expect(status.messageCount).toBe(1);
+    expect(status.latest?.summary).toBe('');
+  });
+
+  it('pins the active snapshot and bounds new arrivals independently', async () => {
+    service = new GroupSummaryService(ctx.database, runtime, { ...config, maxMessages: 3 });
+    for (let i = 0; i < 3; i++) await service.capture(session(String(i)));
+    const gate = deferred<{ text: string }>();
+    executeChat.mockImplementationOnce(() => gate.promise);
+    const run = service.summarize(scope, async () => {});
+    await vi.waitFor(() => expect(executeChat).toHaveBeenCalledOnce());
+    for (let i = 3; i < 10; i++) await service.capture(session(String(i)));
+    expect((await service.status(scope)).messageCount).toBe(6);
+    gate.resolve({ text: '{"summary":"前三条消息的总结。"}' });
+    await run;
+    expect((await ctx.database.get(TABLES.message, scope)).map(row => row.platformMessageId)).toEqual(['7', '8', '9']);
+  });
+
+  it('retains the buffer and last result across database restart', async () => {
+    await service.capture(session('summarized'));
+    await service.summarize(scope, async () => {});
+    await service.capture(session('pending'));
+    service.dispose();
+    await ctx.stop();
+    await openDatabase();
+    service = new GroupSummaryService(ctx.database, runtime, config);
+    expect((await service.status(scope))).toMatchObject({ messageCount: 1, latest: { messageCount: 1 } });
+  });
+
+  it('aborts generation on plugin disposal without consuming messages', async () => {
+    await service.capture(session('abort'));
+    executeChat.mockImplementationOnce(({ signal }) => new Promise((_resolve, reject) => {
+      signal!.addEventListener('abort', () => reject(signal!.reason), { once: true });
+    }));
+    const run = service.summarize(scope, async () => {});
+    await vi.waitFor(() => expect(executeChat).toHaveBeenCalledOnce());
+    service.dispose();
+    await expect(run).rejects.toThrow('停止');
+    expect((await service.status(scope)).messageCount).toBe(1);
+  });
+});
+
+describe('QQ group summary command', () => {
+  it('releases the service on plugin reload and preserves pending messages', async () => {
+    ctx.set('modelRuntime', runtime);
+    const plugin = { name: 'summary-test', inject: ['database', 'modelRuntime'], apply };
+    const first = ctx.plugin(plugin, config)!;
+    await vi.waitFor(() => expect(ctx.get('groupSummary')).toBeTruthy());
+    const previous = ctx.get('groupSummary')!;
+    await previous.capture(session('reload'));
+    await first.dispose();
+    expect(ctx.get('groupSummary')).toBeUndefined();
+    ctx.plugin(plugin, config);
+    await vi.waitFor(() => expect(ctx.get('groupSummary')).toBeTruthy());
+    expect(ctx.get('groupSummary')).not.toBe(previous);
+    expect((await ctx.get('groupSummary')!.status(scope)).messageCount).toBe(1);
+  });
+
+  it('captures chat and handles commands without invoking the chat model', async () => {
+    let middleware!: Parameters<Context['middleware']>[0];
+    const fake = {
+      database: ctx.database, model: ctx.model, modelRuntime: runtime,
+      logger: ctx.logger.bind(ctx), provide: vi.fn(), set: vi.fn(), on: vi.fn(),
+      middleware: vi.fn(handler => { middleware = handler; }),
+    } as unknown as Context;
+    apply(fake, config);
+    const next = vi.fn();
+    await middleware(session('chat'), next as never);
+    expect(next).toHaveBeenCalledOnce();
+    const command = session('command', '小祥 群聊总结');
+    await middleware(command, next as never);
+    expect(next).toHaveBeenCalledOnce();
+    expect(command.send).toHaveBeenCalledOnce();
+    expect(String(vi.mocked(command.send).mock.calls[0][0])).toContain('群聊总结 · 1 条消息');
+    expect(await ctx.database.get(TABLES.message, scope)).toHaveLength(0);
+    expect(summaryCommand(session('help', 'saki 群聊总结状态'))).toBe('状态');
+    expect(summaryCommand(session('other', '今天讨论群聊总结'))).toBeNull();
+  });
+
+  it('requires a QQ delivery receipt and escapes generated tags', async () => {
+    const value = session('send');
+    await sendSummaryText(value, '<at id="all"/>');
+    expect(String(vi.mocked(value.send).mock.calls[0][0])).toBe('&lt;at id="all"/&gt;');
+    vi.mocked(value.send).mockResolvedValueOnce([]);
+    await expect(sendSummaryText(value, '总结')).rejects.toThrow('未确认');
+  });
+
+  it('splits escaped Unicode losslessly', () => {
+    const text = '中文😀"\\\n'.repeat(20);
+    const chunks = [...splitTranscript(text, 30)];
+    expect(chunks.join('')).toBe(text);
+    for (const chunk of chunks) expect(Buffer.byteLength(JSON.stringify(chunk)) - 2).toBeLessThanOrEqual(30);
   });
 });

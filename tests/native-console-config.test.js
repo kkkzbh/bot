@@ -129,3 +129,24 @@ describe('native Console plugin adoption', () => {
     expect(Object.keys(management).filter(key => key.includes('sandbox'))).toEqual(['~sandbox:sandbox']);
   });
 });
+
+
+describe('group summary deployment', () => {
+  it('adopts the command plugin without overwriting configured groups', () => {
+    const template = `plugins:
+  group:qqbot:
+    config:native-config: {}
+    "@qqbot/management-console:management-console": {}
+    group:conversation:
+      "@qqbot/group-summary:group-summary":
+        allowedGroups: []
+        maxMessages: 10000
+`;
+    const previous = template.replace(/    group:conversation:[\s\S]*/, '');
+    const adopted = prepareConsoleConfig(previous, template);
+    const root = YAML.parse(adopted).plugins['group:qqbot'];
+    expect(root['group:conversation']['@qqbot/group-summary:group-summary']).toMatchObject({ maxMessages: 10000 });
+    const configured = adopted.replace('allowedGroups: []', 'allowedGroups: ["100"]');
+    expect(prepareConsoleConfig(configured, template)).toBe(configured);
+  });
+});

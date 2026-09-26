@@ -49,6 +49,7 @@
     "@qqbot/koishi-plugin-feature-menu": "link:dist/plugins/feature-menu",
     "@qqbot/koishi-plugin-feature-policy": "link:dist/plugins/feature-policy",
     "@qqbot/koishi-plugin-genshin": "link:dist/plugins/genshin",
+    "@qqbot/koishi-plugin-group-summary": "link:dist/plugins/group-summary",
     "@qqbot/koishi-plugin-hbu-jw": "link:dist/plugins/hbu-jw",
     "@qqbot/koishi-plugin-hbu-second-class": "link:dist/plugins/hbu-second-class",
     "@qqbot/koishi-plugin-management-console": "link:dist/plugins/management-console",

@@ -2,7 +2,7 @@ import YAML from 'yaml';
 
 // Deployment-only adoption of plugins added to the template after the operator YAML was adopted.
 // A plugin already present in any form, including disabled (~), keeps the operator's configuration.
-export const ADOPTED_PLUGINS = ['sandbox'];
+export const ADOPTED_PLUGINS = ['sandbox', '@qqbot/group-summary'];
 
 const bare = key => String(key).replace(/^~/, '');
 const pluginName = key => bare(key).split(':', 1)[0];

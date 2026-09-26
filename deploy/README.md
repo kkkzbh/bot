@@ -54,7 +54,7 @@ Install the Cloudflare Tunnel token on the server before deploying the HBU JW pu
 cloudflared tunnel token qqbot-hbu-jw | ssh km6 'install -d -m 700 /etc/cloudflared && umask 177 && cat > /etc/cloudflared/qqbot-hbu-jw.token'
 ```
 
-Each bound QQ identity owns an encrypted CAS session. Set `HBU_JW_CAS_SESSION_TTL_MS=259200000` to reuse that session for up to three days; the provider may expire it earlier.
+Each bound QQ identity owns an encrypted CAS session. Set the HBU JW plugin’s `casSessionTtlMs` to `259200000` in Console to reuse that session for up to three days; the provider may expire it earlier.
 
 Install the Cloudflare Tunnel token for the Genshin bind page:
 
@@ -91,8 +91,7 @@ The management origin redirects to `/koishi-console/`. Koishi Config, Status and
 Logger provide native plugin configuration and monitoring. ChatLuna Agent owns
 its tools, MCP, skills, computer, subagents and scheduled tasks. QQBot Console
 extensions provide a home dashboard that replaces Koishi's welcome page, model
-authentication, context presets, group summaries (listed only while the plugin is
-loaded) and one operations page containing services and operational events. Logs use
+authentication, context presets and one operations page containing services and operational events. Logs use
 Koishi's native Logs page, and voice synthesis diagnostics appear on the voice plugin's
 own Config page.
 
@@ -141,7 +140,7 @@ the former relative plugin paths and group ID while preserving operator values.
 The template groups plugins by purpose and labels every group and plugin with
 `$label`. Infrastructure (connections, console, runtime policies and the campus
 account foundation) sits in the collapsed “系统底座” group, ahead of the feature
-groups it serves. On deployment, a flat operator tree under `group:qqbot` is
+groups it serves. Group summaries use the QQ command and their native plugin settings. On deployment, a flat operator tree under `group:qqbot` is
 regrouped once to match the template, keeping aliases, disabled state and values;
 missing labels are filled from the template on every deployment. After adoption,
 operator regrouping and renamed labels are preserved.

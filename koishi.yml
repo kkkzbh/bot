@@ -116,6 +116,12 @@ plugins:
         allowedGroups: ""
       "@qqbot/native-feature-chat:native-feature-chat":
         $label: 功能对话
+      "@qqbot/group-summary:group-summary":
+        $label: 群聊总结
+        allowedGroups: []
+        maxMessages: 10000
+        modelWindowTokens: 32768
+        maxOutputTokens: 2048
       "@qqbot/feature-menu:feature-menu":
         $label: 功能菜单
 

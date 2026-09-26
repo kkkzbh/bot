@@ -77,6 +77,9 @@ importers:
       '@qqbot/koishi-plugin-genshin':
         specifier: link:dist/plugins/genshin
         version: link:dist/plugins/genshin
+      '@qqbot/koishi-plugin-group-summary':
+        specifier: link:dist/plugins/group-summary
+        version: link:dist/plugins/group-summary
       '@qqbot/koishi-plugin-hbu-jw':
         specifier: link:dist/plugins/hbu-jw
         version: link:dist/plugins/hbu-jw

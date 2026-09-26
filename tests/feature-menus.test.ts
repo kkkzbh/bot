@@ -59,6 +59,7 @@ describe('campus feature HTML menus', () => {
       '学习通',
       '志愿汇',
       '二课',
+      '群聊总结',
       '原神',
     ]);
   });

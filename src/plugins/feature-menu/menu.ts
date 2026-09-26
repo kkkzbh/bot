@@ -21,7 +21,7 @@ export function buildFeatureIndexMenuView(): FeatureMenuView {
   return {
     id: 'feature-index',
     badge: '功',
-    title: 'QQBot 功能菜单',
+    title: '小祥功能菜单',
     subtitle: '发送 功能 查看本菜单',
     triggerKeyword: '功能',
     footer: '发送对应关键字进入详细功能 · 部分功能受当前群设置限制',
@@ -55,6 +55,7 @@ export function buildFeatureIndexMenuView(): FeatureMenuView {
         title: '游戏与互动',
         icon: 'play',
         items: [
+          { keyword: '群聊总结', description: '分批整理群消息，总结后消费消息池', icon: 'list', accent: true },
           { keyword: '原神', description: '账号绑定、每日签到、兑换与抽卡记录', icon: 'radar', accent: true },
         ],
       },
