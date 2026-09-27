@@ -70,7 +70,7 @@ export interface MemoryEpisodeParticipant {
 }
 
 export type MemoryFactCategory = 'identity' | 'preference' | 'fact' | 'plan' | 'relation' | 'event';
-export type MemoryFactOrigin = 'self_statement' | 'explicit_request';
+export type MemoryFactOrigin = 'self_statement' | 'explicit_request' | 'agent_tool';
 
 /** L3: one atomic fact about a user; superseded facts stay with their invalidation. */
 export interface MemoryFact {
@@ -101,6 +101,14 @@ export interface MemoryProfile {
   displayName: string;
   profile: string;
   dirty: boolean;
+  updatedAt: number;
+}
+
+/** Per-user choices about how their memory surfaces. */
+export interface MemoryUserSetting {
+  userKey: string;
+  /** Whether content from their private chat may appear in group replies they ask for. */
+  privateOpen: boolean;
   updatedAt: number;
 }
 
@@ -144,8 +152,10 @@ declare module 'koishi' {
     memory_episode_participant: MemoryEpisodeParticipant;
     memory_fact: MemoryFact;
     memory_profile: MemoryProfile;
+    memory_user_setting: MemoryUserSetting;
   }
   interface Events {
     'qqbot/reply-delivered'(event: ReplyDeliveredEvent): void;
   }
 }
+

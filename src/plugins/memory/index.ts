@@ -1,14 +1,34 @@
-import { Schema, type Context } from 'koishi';
+import '../shared/chatluna-init.js';
+import { Schema, type Context, type Session } from 'koishi';
+import type { ChatLunaService } from 'koishi-plugin-chatluna/services/chat';
 import type { ModelRuntimeClient } from '../model-config/index.js';
+import { resolveChatLunaRoomLike, type QqbotChatLunaContextOptionsLike } from '../shared/chatluna-conversation.js';
+import { commandText } from '../shared/feature-commands.js';
+import { registerPromptFragment } from '../shared/prompt-context/index.js';
 import type { MemoryConfig } from '../../types/memory.js';
+import { registerMemoryCommands } from './commands.js';
+import { recallForTurn } from './context.js';
 import { EmbeddingClient } from './embedding-client.js';
 import { MemoryMessageLog } from './message-log.js';
+import { dropRetiredMemoryTables } from './retired-tables.js';
 import { ensureMemoryTables } from './schema.js';
 import { MemorySegmenter } from './segmenter.js';
+import { MemoryStore } from './store.js';
+import { createMemoryTools } from './tools.js';
 import { MemoryExtractionWorker } from './worker.js';
 
+const ChatLunaChains = require('koishi-plugin-chatluna/chains') as { ChainMiddlewareRunStatus: { CONTINUE: number } };
+
+interface ChainBuilder {
+  after(name: string): ChainBuilder;
+  before(name: string): ChainBuilder;
+}
+interface ChatChainLike {
+  middleware(name: string, run: (session: unknown, context: unknown) => Promise<number>, ctx: Context): ChainBuilder;
+}
+
 export const name = 'memory';
-export const inject = { required: ['database'], optional: ['modelRuntime'] } as const;
+export const inject = { required: ['database'], optional: ['modelRuntime', 'chatluna'] } as const;
 export type Config = MemoryConfig;
 export const Config: Schema<Config> = Schema.intersect([
   Schema.object({
@@ -33,6 +53,8 @@ export const Config: Schema<Config> = Schema.intersect([
 ]);
 
 const MAINTENANCE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+/** Recall runs before every reply, so its embedding call must stay short. */
+const RECALL_EMBEDDING_TIMEOUT_MS = 1500;
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -46,9 +68,14 @@ export function apply(ctx: Context, config: Config): void {
   const worker = modelRuntime ? new MemoryExtractionWorker(ctx.database, config, modelRuntime, embeddings, logger) : null;
   const segmenter = new MemorySegmenter(ctx.database, config, Date.now, () => worker?.wake());
   const log = new MemoryMessageLog(ctx.database, config, Date.now, (message) => segmenter.attach(message));
+  const store = new MemoryStore(ctx.database, new EmbeddingClient({
+    baseUrl: config.embeddingBaseUrl, apiKey: config.embeddingApiKey, model: config.embeddingModel, timeoutMs: RECALL_EMBEDDING_TIMEOUT_MS,
+  }), embeddings);
+  const commands = registerMemoryCommands(ctx, store);
 
   ctx.middleware(async (session, next) => {
-    try { await log.captureIncoming(session); }
+    // Memory commands carry nothing worth remembering.
+    try { if (!commands.mentions(commandText(session))) await log.captureIncoming(session); }
     catch (error) {
       logger.warn('raw message capture failed: conversation=%s message=%s error=%s', session.channelId, session.messageId, describe(error));
     }
@@ -73,9 +100,55 @@ export function apply(ctx: Context, config: Config): void {
     }
   };
   ctx.on('ready', async () => {
+    try {
+      const dropped = dropRetiredMemoryTables(ctx.database);
+      if (dropped.length) logger.info('dropped %d retired memory tables: %s', dropped.length, dropped.join(', '));
+    } catch (error) {
+      logger.warn('retired memory table cleanup failed: %s', describe(error));
+    }
     await maintain();
     await worker?.start().catch((error) => logger.warn('memory worker start failed: %s', describe(error)));
   });
   ctx.setInterval(maintain, MAINTENANCE_INTERVAL_MS);
   ctx.on('dispose', () => worker?.stop());
+
+  let chatRegistered = false;
+  const registerChat = () => {
+    const chatluna = (ctx as Context & { chatluna?: ChatLunaService }).chatluna;
+    const chain = chatluna?.chatChain as unknown as ChatChainLike | undefined;
+    if (chatRegistered || !chatluna || !chain) return;
+    chatRegistered = true;
+    chain.middleware('qqbot_user_memory', async (rawSession: unknown, rawContext: unknown) => {
+      const session = rawSession as Session;
+      const context = rawContext as { options?: QqbotChatLunaContextOptionsLike & { inputMessage?: { content?: unknown } } };
+      const conversationId = resolveChatLunaRoomLike(context.options)?.conversationId;
+      if (!conversationId) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
+      try {
+        const { context: memory, factIds } = await recallForTurn(store, session, context.options?.inputMessage?.content, logger);
+        if (memory) {
+          registerPromptFragment(conversationId, {
+            source: 'qqbot_user_memory', title: 'Long-term Memory', authority: 'reference', trust: 'trusted',
+            ttl: 'turn', channel: 'required', payload: { kind: 'json', value: memory },
+          });
+          store.markRecalled(factIds).catch((error) => logger.warn('memory recall bookkeeping failed: %s', describe(error)));
+        }
+      } catch (error) {
+        logger.warn('memory recall failed: conversation=%s error=%s', conversationId, describe(error));
+      }
+      return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
+    }, ctx)
+      .after('qqbot_turn_context')
+      .before('qqbot_reply_prompt_compiler')
+      .before('lifecycle-handle_command');
+    for (const [toolName, tool] of Object.entries(createMemoryTools(store))) {
+      ctx.effect(() => chatluna.platform.registerTool(toolName, {
+        name: toolName, description: tool.description, selector: () => true,
+        authorization: (session) => session?.platform === 'onebot', createTool: tool.create,
+        meta: { source: 'extension', group: 'memory', tags: ['memory'] },
+      }));
+    }
+    logger.info('memory recall and tools registered.');
+  };
+  ctx.on('ready', registerChat);
+  ctx.on('chatluna/chat-chain-added', registerChat);
 }

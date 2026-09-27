@@ -97,3 +97,17 @@ it('purges only messages older than the retention window', async () => {
   expect(await log.purgeExpired()).toBe(1);
   expect((await ctx.database.get(TABLES.message, {})).map(row => row.platformMessageId)).toEqual(['recent']);
 });
+
+it('drops only the retired Memory Ledger V3 tables', async () => {
+  const { dropRetiredMemoryTables } = await import('../src/plugins/memory/retired-tables.js');
+  const driver = (ctx.database as unknown as { getDriver(table: string): { _run(sql: string): void; _all(sql: string): Array<{ name: string }> } }).getDriver(TABLES.message);
+  driver._run('CREATE TABLE memory_v3_event (id INTEGER)');
+  driver._run('CREATE TABLE memory_v3_lexical_term (id INTEGER)');
+  driver._run('CREATE TABLE memory_v3x (id INTEGER)');
+
+  expect(dropRetiredMemoryTables(ctx.database).sort()).toEqual(['memory_v3_event', 'memory_v3_lexical_term']);
+  const remaining = driver._all("SELECT name FROM sqlite_master WHERE type = 'table'").map(row => row.name);
+  expect(remaining.filter(name => name.startsWith('memory_v3'))).toEqual(['memory_v3x']);
+  expect(remaining).toContain('memory_message');
+  expect(dropRetiredMemoryTables(ctx.database)).toEqual([]);
+});

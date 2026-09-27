@@ -8,6 +8,7 @@ export const TABLES = {
   episodeParticipant: 'memory_episode_participant',
   fact: 'memory_fact',
   profile: 'memory_profile',
+  userSetting: 'memory_user_setting',
 } as const;
 
 export function ensureMemoryTables(ctx: Context): void {
@@ -45,5 +46,8 @@ export function ensureMemoryTables(ctx: Context): void {
   }, { autoInc: true, indexes: [['userKey', 'invalidAt']] });
   ctx.model.extend(TABLES.profile, {
     userKey: 'string', displayName: 'string', profile: 'text', dirty: 'boolean', updatedAt: 'double',
+  }, { primary: 'userKey' });
+  ctx.model.extend(TABLES.userSetting, {
+    userKey: 'string', privateOpen: 'boolean', updatedAt: 'double',
   }, { primary: 'userKey' });
 }
