@@ -1,13 +1,14 @@
 import './genshin-fixture.js';
 import { describe, expect, it, vi } from 'vitest';
-import { credentialAad } from '../src/plugins/genshin/credential.js';
+import { credentialAad, decryptGenshinCredential } from '../src/plugins/genshin/credential.js';
 import {
   GenshinDailyNoteVerificationRequiredError,
   GenshinTakumiError
 } from '../src/plugins/genshin/takumi-client.js';
 import type {
   GenshinCookieFields,
-  GenshinCredentialPayload
+  GenshinCredentialPayload,
+  GenshinCredential
 } from '../src/plugins/genshin/types.js';
 import {
   encryptEnvelopeJson
@@ -80,19 +81,70 @@ describe('genshin binding service', () => {
     });
   });
 
-  it('stops daily auto sign-in after the Mihoyo login expires until the user signs in again', async () => {
-    const signIn = vi.fn(async (): Promise<unknown> => { throw new GenshinTakumiError('请登录后重试（-100）', { retcode: -100, diagnostic: 'test' }); });
-    const { service } = createService({ signIn });
-    const started = await service.startBinding(identity());
-    await completeQrBinding(service, extractToken(started.link));
+  it.each(['manual', 'auto'] as const)('renews expired cookies before %s sign-in and saves them encrypted', async (trigger) => {
+    const { service, database, client, kek } = createService();
+    const row = await seedCredential({ database, kek, payload: { cookies: {
+      stoken: 'v2_secret', mid: 'mid_secret', stuid: '123456',
+      cookie_token: 'expired_cookie_token', account_id: '123456',
+      ltoken: 'valid_ltoken', ltuid: '123456',
+    } } });
+    await database.set('genshin_credential', { id: row.id }, { lastFailureReason: 'login_expired: 请登录后重试（-100）' });
+    client.signIn.mockImplementation(async (cookies: GenshinCookieFields) => {
+      expect(cookies.cookie_token).toBe('renewed_cookie_token_secret');
+      const stored = database.tables.get('genshin_credential')?.[0] as GenshinCredential;
+      expect(decryptGenshinCredential(stored, kek).payload.cookies).toEqual(cookies);
+      return { status: 'ok', retcode: 0, message: 'OK', totalSignDay: 14 };
+    });
+
+    if (trigger === 'auto') await service.runAutoSignIn();
+    else await expect(service.manualSignIn(identity())).resolves.toMatchObject({ status: 'ok', totalSignDay: 14 });
+
+    expect(client.signIn).toHaveBeenCalledTimes(1);
+    expect(database.tables.get('genshin_signin_record')).toEqual([expect.objectContaining({ trigger, status: 'ok', retcode: 0 })]);
+    const stored = database.tables.get('genshin_credential')?.[0] as GenshinCredential;
+    expect(stored.lastFailureReason).toBeNull();
+    expect(JSON.stringify(stored)).not.toContain('renewed_cookie_token_secret');
+    expect(decryptGenshinCredential(stored, kek).payload.cookies).toMatchObject({ ltoken: 'valid_ltoken', stoken: 'v2_secret' });
+    await service.runAutoSignIn();
+    expect(client.signIn).toHaveBeenCalledTimes(1);
+    expect(client.exchangeCookieToken).toHaveBeenCalledTimes(1);
+  });
+
+  it('records renewal failures and attempts renewal again on the next scheduled run', async () => {
+    let now = 1_000;
+    const { service, database, client, kek } = createService({ now: () => now });
+    await seedCredential({ database, kek });
+    client.exchangeCookieToken.mockRejectedValueOnce(new GenshinTakumiError('登录状态失效，请重新登录', {
+      retcode: -100,
+      diagnostic: 'GET /account/auth/api/getCookieAccountInfoBySToken status=200 retcode=-100 stoken=v2_secret',
+    }));
 
     await service.runAutoSignIn();
-    await service.runAutoSignIn();
-    expect(signIn).toHaveBeenCalledTimes(1);
 
-    signIn.mockImplementation(async () => ({ status: 'ok', retcode: 0, message: 'OK', totalSignDay: 1 }));
-    await expect(service.manualSignIn(identity())).resolves.toMatchObject({ status: 'ok' });
-    expect(signIn).toHaveBeenCalledTimes(2);
+    expect(client.signIn).not.toHaveBeenCalled();
+    expect(database.tables.get('genshin_signin_record')?.[0]).toMatchObject({
+      status: 'failed', retcode: -100,
+      message: expect.stringContaining('/account/auth/api/getCookieAccountInfoBySToken'),
+    });
+    expect(database.tables.get('genshin_auth_audit')?.[0]?.reason).toContain('status=200 retcode=-100');
+    expect(JSON.stringify([...database.tables.values()])).not.toContain('v2_secret');
+    now += 86_400_000;
+    await service.runAutoSignIn();
+    expect(database.tables.get('genshin_signin_record')?.[1]).toMatchObject({ status: 'ok', signDate: '1970-01-02' });
+  });
+
+  it('does not save refreshed credentials or sign after the binding is revoked during renewal', async () => {
+    const { service, database, client, kek } = createService();
+    await seedCredential({ database, kek });
+    client.exchangeCookieToken.mockImplementation(async (cookies: GenshinCookieFields) => {
+      await service.unbind(identity());
+      return { ...cookies, cookie_token: 'renewed_cookie_token_secret', account_id: '123456' };
+    });
+
+    await expect(service.manualSignIn(identity())).rejects.toThrow('原神绑定状态已变化');
+
+    expect(client.signIn).not.toHaveBeenCalled();
+    expect(database.tables.get('genshin_credential')?.[0]).toMatchObject({ revokedAt: 1_000, credentialCipher: '', credentialMeta: '' });
   });
 
   it('queries the live status for the bound UID and records credential use', async () => {

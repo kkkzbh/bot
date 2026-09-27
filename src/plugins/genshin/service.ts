@@ -8,7 +8,8 @@ import {
   sha256Hex,
   type CredentialKek,
 } from '../shared/credential-crypto.js';
-import { credentialAad, decryptGenshinCredential } from './credential.js';
+import { credentialAad, credentialRole, decryptGenshinCredential } from './credential.js';
+import { redactAdminLogContent } from '../shared/log-redaction.js';
 import { GenshinStore, signInRecordRow } from './store.js';
 import {
   GenshinDailyNoteVerificationRequiredError,
@@ -23,6 +24,7 @@ import {
   type GenshinBindChallenge,
   type GenshinCredential,
   type GenshinCredentialPayload,
+  type GenshinCookieFields,
   type GenshinGameRole,
   type GenshinQrLoginResult,
   type GenshinOperationStatus,
@@ -417,8 +419,6 @@ export class GenshinService {
     const signDate = formatDateInTimeZone(now, this.config.timezone);
     const credentials = await this.store.listActiveCredentials();
     for (const credential of credentials) {
-      // An expired Mihoyo login fails every day until the user signs manually or binds again.
-      if (credential.lastFailureReason?.startsWith(LOGIN_EXPIRED_REASON_PREFIX)) continue;
       try {
         const existing = await this.store.findSuccessfulSignIn(credential.ownerKey, credential.uid, signDate);
         if (existing) continue;
@@ -462,11 +462,17 @@ export class GenshinService {
   }
 
   private async signInCredential(credential: GenshinCredential, trigger: GenshinSignInTrigger, fixedSignDate?: string): Promise<SignInReply> {
-    const { payload, role } = this.decryptCredential(credential);
+    const role = credentialRole(credential);
     const now = this.now();
     const signDate = fixedSignDate ?? formatDateInTimeZone(now, this.config.timezone);
+    const secretValues: string[] = [];
     try {
-      const result = await this.client.signIn(payload.cookies, role);
+      const { payload } = this.decryptCredential(credential);
+      secretValues.push(...Object.values(payload.cookies));
+      const cookies = await this.client.exchangeCookieToken(payload.cookies);
+      secretValues.push(...Object.values(cookies));
+      await this.saveCredentialCookies(credential, cookies);
+      const result = await this.client.signIn(cookies, role);
       await this.store.markCredentialUsed(credential.id, now);
       await this.store.recordSignIn(signInRecordRow({
         ownerKey: credential.ownerKey,
@@ -482,7 +488,7 @@ export class GenshinService {
       return signInReply(role, result);
     } catch (error) {
       const result = signFailure(error);
-      const reason = result.retcode === LOGIN_EXPIRED_RETCODE ? `${LOGIN_EXPIRED_REASON_PREFIX}${result.message}` : result.message;
+      const reason = formatFailureReason(error, secretValues.filter(Boolean));
       await this.store.markCredentialFailure(credential.id, reason, now);
       await this.store.recordSignIn(signInRecordRow({
         ownerKey: credential.ownerKey,
@@ -491,11 +497,12 @@ export class GenshinService {
         trigger,
         status: 'failed',
         retcode: result.retcode,
-        message: result.message,
+        message: reason,
         createdAt: now,
       }));
-      await this.audit(credential.ownerKey, trigger === 'auto' ? 'auto_sign_failed' : 'manual_sign_failed', 'failed', result.message);
-      throw new GenshinUserError(result.message);
+      await this.audit(credential.ownerKey, trigger === 'auto' ? 'auto_sign_failed' : 'manual_sign_failed', 'failed', reason);
+      logger.warn('genshin sign failed: uid=%s trigger=%s reason=%s', role.uid, trigger, reason);
+      throw new GenshinUserError(redactAdminLogContent(result.message, secretValues.filter(Boolean)));
     }
   }
 
@@ -570,25 +577,29 @@ export class GenshinService {
     const decrypted = this.decryptCredential(credential);
     const cookies = await this.client.completeAccountTokens(decrypted.payload.cookies);
     if (cookies !== decrypted.payload.cookies) {
-      const encrypted = encryptEnvelopeJson(
-        { cookies } satisfies GenshinCredentialPayload,
-        credentialAad(credential.ownerKey, credential.id),
-        this.kek,
-      );
-      const updated = await this.store.refreshActiveCredentialEnvelope(
-        credential,
-        encrypted.cipherText,
-        encrypted.meta,
-        this.now(),
-      );
-      if (!updated) {
-        throw new GenshinUserError('原神绑定状态已变化，请重新发送“原神状态”。');
-      }
+      await this.saveCredentialCookies(credential, cookies);
     }
     return {
       payload: { cookies },
       role: decrypted.role,
     };
+  }
+
+  private async saveCredentialCookies(credential: GenshinCredential, cookies: GenshinCookieFields): Promise<void> {
+    const encrypted = encryptEnvelopeJson(
+      { cookies } satisfies GenshinCredentialPayload,
+      credentialAad(credential.ownerKey, credential.id),
+      this.kek,
+    );
+    const updated = await this.store.refreshActiveCredentialEnvelope(
+      credential,
+      encrypted.cipherText,
+      encrypted.meta,
+      this.now(),
+    );
+    if (!updated) {
+      throw new GenshinUserError('原神绑定状态已变化，请重新发送命令。');
+    }
   }
 
   private decryptCredential(credential: GenshinCredential): { payload: GenshinCredentialPayload; role: GenshinGameRole } {
@@ -651,10 +662,6 @@ function signInReply(role: GenshinGameRole, result: GenshinSignResult): SignInRe
   };
 }
 
-/** Takumi retcode for an expired or revoked Mihoyo login. */
-const LOGIN_EXPIRED_RETCODE = -100;
-const LOGIN_EXPIRED_REASON_PREFIX = 'login_expired: ';
-
 function signFailure(error: unknown): { retcode: number; message: string } {
   if (error instanceof GenshinTakumiError) {
     return {
@@ -692,11 +699,12 @@ function statusVerificationContext(
   };
 }
 
-function formatFailureReason(error: unknown): string {
-  if (error instanceof GenshinTakumiError) return clipDiagnostic(`${error.retcode ?? 'request_failed'}: ${error.message}; ${error.diagnostic}`);
-  if (error instanceof GenshinUserError) return clipDiagnostic(error.message);
-  if (error instanceof Error) return clipDiagnostic(`${error.name}: ${error.message}`);
-  return clipDiagnostic(String(error));
+function formatFailureReason(error: unknown, secretValues: string[] = []): string {
+  const reason = error instanceof GenshinTakumiError
+    ? `${error.retcode ?? 'request_failed'}: ${error.message}; ${error.diagnostic}`
+    : error instanceof GenshinUserError ? error.message
+    : error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  return clipDiagnostic(redactAdminLogContent(reason, secretValues));
 }
 
 function clipDiagnostic(value: string): string {

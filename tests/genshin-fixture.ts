@@ -118,6 +118,7 @@ function createService(options: {
   signIn?: ReturnType<typeof vi.fn>;
   fetchDailyNote?: ReturnType<typeof vi.fn>;
   completeAccountTokens?: ReturnType<typeof vi.fn>;
+  exchangeCookieToken?: ReturnType<typeof vi.fn>;
   verifyDailyNoteChallenge?: ReturnType<typeof vi.fn>;
   createGachaAuthKey?: ReturnType<typeof vi.fn>;
   fetchGachaLogPage?: ReturnType<typeof vi.fn>;
@@ -137,6 +138,11 @@ function createService(options: {
       account_id: '123456',
       ltoken: 'ltoken_secret',
       ltuid: '123456',
+    })),
+    exchangeCookieToken: options.exchangeCookieToken ?? vi.fn(async (cookies: GenshinCookieFields) => ({
+      ...cookies,
+      cookie_token: 'renewed_cookie_token_secret',
+      account_id: '123456',
     })),
     listRoles: vi.fn(async () => options.roles ?? [role()]),
     signIn: options.signIn ?? vi.fn(async () => ({ status: 'ok', retcode: 0, message: 'OK', totalSignDay: 8 })),
