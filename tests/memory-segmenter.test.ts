@@ -18,7 +18,7 @@ const START = new Date(2026, 8, 27, 10, 0, 0).getTime();
 const config: MemoryConfig = {
   retentionDays: 30, groupAllowlist: ['100'], privateEnabled: true, dailyBudget: 2,
   windowMinTokens: 1000, windowMaxTokens: 4000, globalDailyLimit: 60, nightlyHour: 4, expiryDays: 28,
-  requestTimeoutMs: 1000, embeddingBaseUrl: '', embeddingApiKey: '', embeddingModel: 'test',
+  requestTimeoutMs: 1000, consolidationIntervalDays: 7, maxActiveFacts: 300, embeddingBaseUrl: '', embeddingApiKey: '', embeddingModel: 'test',
 };
 let directory: string;
 let ctx: Context;

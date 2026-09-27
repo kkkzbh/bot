@@ -8,6 +8,7 @@ import type { PromptFragmentPolicyServiceLike } from '../prompt-fragment-policy/
 import type { FeaturePolicyServiceLike } from '../../types/feature-policy.js';
 import type { ToolPolicyServiceLike } from '../../types/tool-policy.js';
 import type { StickerMaintenanceService } from '../../types/model-config.js';
+import type { MemoryAdminServiceLike } from '../../admin/contracts/memory.js';
 import { AdminRuntimeManager } from './server.js';
 import { AdminAccessPolicy } from '../shared/internal-access-policy.js';
 import { AdminLogService } from './logs.js';
@@ -36,6 +37,7 @@ export const inject = {
     'featurePolicy',
     'toolPolicy',
     'stickerMaintenance',
+    'qqbotMemory',
   ],
 } as const;
 
@@ -60,6 +62,7 @@ type RuntimeContext = Context & {
   featurePolicy?: FeaturePolicyServiceLike;
   toolPolicy?: ToolPolicyServiceLike;
   stickerMaintenance?: StickerMaintenanceService;
+  qqbotMemory?: MemoryAdminServiceLike;
 };
 
 export function apply(ctx: Context, config: Config): void {
@@ -87,6 +90,7 @@ export function apply(ctx: Context, config: Config): void {
     get featurePolicy() { return runtimeCtx.featurePolicy; },
     get toolPolicy() { return runtimeCtx.toolPolicy; },
     get stickerMaintenance() { return runtimeCtx.stickerMaintenance; },
+    get memory() { return runtimeCtx.qqbotMemory; },
   };
   const events = new OperationalEventService(
     services.database,

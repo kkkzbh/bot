@@ -18,6 +18,7 @@ import {
 } from '../../plugins/model-config/types.js';
 
 export * from './tool-policy.js';
+export * from './memory.js';
 
 export type AdminJsonValue =
   | null

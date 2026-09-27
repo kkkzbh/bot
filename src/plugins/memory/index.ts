@@ -6,13 +6,16 @@ import { resolveChatLunaRoomLike, type QqbotChatLunaContextOptionsLike } from '.
 import { commandText } from '../shared/feature-commands.js';
 import { registerPromptFragment } from '../shared/prompt-context/index.js';
 import type { MemoryConfig } from '../../types/memory.js';
+import type { MemoryAdminServiceLike } from '../../admin/contracts/memory.js';
+import { MemoryAdminService } from './admin.js';
 import { registerMemoryCommands } from './commands.js';
+import { MemoryConsolidator } from './consolidation.js';
 import { recallForTurn } from './context.js';
 import { EmbeddingClient } from './embedding-client.js';
 import { MemoryMessageLog } from './message-log.js';
 import { dropRetiredMemoryTables } from './retired-tables.js';
 import { ensureMemoryTables } from './schema.js';
-import { MemorySegmenter } from './segmenter.js';
+import { MemorySegmenter, nextNightlyAt } from './segmenter.js';
 import { MemoryStore } from './store.js';
 import { createMemoryTools } from './tools.js';
 import { MemoryExtractionWorker } from './worker.js';
@@ -46,6 +49,10 @@ export const Config: Schema<Config> = Schema.intersect([
     requestTimeoutMs: Schema.natural().min(10000).max(600000).default(180000).description('单次整理请求的超时（毫秒）。'),
   }).description('长期记忆整理'),
   Schema.object({
+    consolidationIntervalDays: Schema.natural().min(1).max(90).default(7).description('定期整理的间隔天数：合并重复事实、清理长期不用的事实、重建画像。在夜间处理的小时执行。'),
+    maxActiveFacts: Schema.natural().min(20).max(5000).default(300).description('每人有效事实的上限；超出时淘汰不重要且长期未用到的事实。'),
+  }).description('定期整理'),
+  Schema.object({
     embeddingBaseUrl: Schema.string().default('').description('Embedding 服务地址。'),
     embeddingApiKey: Schema.string().role('secret').default('').description('Embedding 服务密钥。'),
     embeddingModel: Schema.string().default('Qwen3-Embedding-0.6B-Q8_0').description('向量模型标识，随向量一起保存。'),
@@ -72,6 +79,9 @@ export function apply(ctx: Context, config: Config): void {
     baseUrl: config.embeddingBaseUrl, apiKey: config.embeddingApiKey, model: config.embeddingModel, timeoutMs: RECALL_EMBEDDING_TIMEOUT_MS,
   }), embeddings);
   const commands = registerMemoryCommands(ctx, store);
+  const consolidator = new MemoryConsolidator(ctx.database, config, modelRuntime ?? null, embeddings, logger);
+  ctx.provide('qqbotMemory');
+  ctx.set('qqbotMemory', new MemoryAdminService(ctx.database, config, store, segmenter, consolidator, () => worker?.wake()));
 
   ctx.middleware(async (session, next) => {
     // Memory commands carry nothing worth remembering.
@@ -112,6 +122,19 @@ export function apply(ctx: Context, config: Config): void {
   ctx.setInterval(maintain, MAINTENANCE_INTERVAL_MS);
   ctx.on('dispose', () => worker?.stop());
 
+  // Consolidation checks each night whether its interval has passed.
+  const scheduleConsolidation = () => {
+    ctx.setTimeout(async () => {
+      try {
+        if (!consolidator.isRunning && await consolidator.due()) await consolidator.run('schedule');
+      } catch (error) {
+        logger.warn('scheduled memory consolidation failed: %s', describe(error));
+      }
+      scheduleConsolidation();
+    }, nextNightlyAt(Date.now(), config.nightlyHour) - Date.now());
+  };
+  ctx.on('ready', scheduleConsolidation);
+
   let chatRegistered = false;
   const registerChat = () => {
     const chatluna = (ctx as Context & { chatluna?: ChatLunaService }).chatluna;
@@ -151,4 +174,8 @@ export function apply(ctx: Context, config: Config): void {
   };
   ctx.on('ready', registerChat);
   ctx.on('chatluna/chat-chain-added', registerChat);
+}
+
+declare module 'koishi' {
+  interface Context { qqbotMemory: MemoryAdminServiceLike }
 }

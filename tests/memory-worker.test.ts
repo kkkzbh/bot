@@ -20,7 +20,7 @@ const GROUP = 'onebot:300:group:100';
 const config: MemoryConfig = {
   retentionDays: 30, groupAllowlist: ['100'], privateEnabled: true, dailyBudget: 4,
   windowMinTokens: 1000, windowMaxTokens: 4000, globalDailyLimit: 60, nightlyHour: 4, expiryDays: 28,
-  requestTimeoutMs: 1000, embeddingBaseUrl: 'http://embedding.test', embeddingApiKey: 'key', embeddingModel: 'test-embedding',
+  requestTimeoutMs: 1000, consolidationIntervalDays: 7, maxActiveFacts: 300, embeddingBaseUrl: 'http://embedding.test', embeddingApiKey: 'key', embeddingModel: 'test-embedding',
 };
 let directory: string;
 let ctx: Context;

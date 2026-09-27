@@ -14,6 +14,7 @@ import Operations from './pages/StatusPage.vue';
 import VoiceServicePanel from './components/VoiceServicePanel.vue';
 import Models from './pages/ModelsPage.vue';
 import Persona from './pages/PersonaPage.vue';
+import Memory from './pages/MemoryPage.vue';
 
 export default (ctx: ConsoleExtensionContext) => {
   ctx.app.use(createPinia());
@@ -41,7 +42,7 @@ export default (ctx: ConsoleExtensionContext) => {
   router.beforeEach(to => toHome(to) ? homePath : undefined);
 
   const components: Record<NavigationId, Component> = {
-    overview: Home, operations: Operations, models: Models, presets: Persona,
+    overview: Home, operations: Operations, models: Models, presets: Persona, memory: Memory,
   };
   for (const [index, entry] of navigation.entries()) {
     const icon = `qqbot:${entry.id}`;

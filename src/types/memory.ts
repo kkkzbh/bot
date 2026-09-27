@@ -112,6 +112,14 @@ export interface MemoryUserSetting {
   updatedAt: number;
 }
 
+/** State of a periodic maintenance job. */
+export interface MemoryMaintenance {
+  key: string;
+  lastRunAt: number | null;
+  lastResult: Record<string, unknown> | null;
+  lastError: Record<string, unknown> | null;
+}
+
 export interface MemoryConfig {
   retentionDays: number;
   groupAllowlist: string[];
@@ -123,6 +131,8 @@ export interface MemoryConfig {
   nightlyHour: number;
   expiryDays: number;
   requestTimeoutMs: number;
+  consolidationIntervalDays: number;
+  maxActiveFacts: number;
   embeddingBaseUrl: string;
   embeddingApiKey: string;
   embeddingModel: string;
@@ -153,6 +163,7 @@ declare module 'koishi' {
     memory_fact: MemoryFact;
     memory_profile: MemoryProfile;
     memory_user_setting: MemoryUserSetting;
+    memory_maintenance: MemoryMaintenance;
   }
   interface Events {
     'qqbot/reply-delivered'(event: ReplyDeliveredEvent): void;

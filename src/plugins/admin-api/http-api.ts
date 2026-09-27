@@ -41,6 +41,15 @@ import {
   serviceActionRequestSchema,
   settingsChangeSchema,
   stickerIndexMaintenanceResponseSchema,
+  memoryConsolidationResultSchema,
+  memoryDeleteUserResponseSchema,
+  memoryIdSchema,
+  memoryOverviewResponseSchema,
+  memoryUserDetailResponseSchema,
+  memoryUserKeySchema,
+  memoryUserListResponseSchema,
+  memoryUserQuerySchema,
+  type MemoryAdminServiceLike,
   ttsSampleRequestSchema,
   voiceFeatureSettingKeys,
 } from '../../admin/contracts/index.js';
@@ -94,6 +103,7 @@ export type AdminRuntimeServices = {
   featurePolicy?: FeaturePolicyServiceLike;
   toolPolicy?: ToolPolicyServiceLike;
   stickerMaintenance?: StickerMaintenanceService;
+  memory?: MemoryAdminServiceLike;
   database: DatabaseLike;
 };
 
@@ -766,6 +776,49 @@ export function registerAdminApi(options: RegisterAdminApiOptions): void {
         },
       );
     }
+  }, { mutation: true });
+  const memory = () => requireService(options.services.memory, 'memory');
+  const memoryOperation = async <T>(operation: string, run: () => Promise<T>): Promise<T> => {
+    try {
+      return await run();
+    } catch (error) {
+      if (error instanceof AdminHttpError) throw error;
+      const busy = (error as { stage?: unknown }).stage === 'busy';
+      throw new AdminHttpError(busy ? 409 : 503, busy ? 'conflict' : 'service_unavailable',
+        busy ? '记忆整理正在进行。' : '记忆操作失败。',
+        { operation, stage: 'execute', diagnostic: safeOperationDiagnostic(error) });
+    }
+  };
+  register('get', '/memory/overview', async () => memoryOverviewResponseSchema.parse(
+    await memoryOperation('memory_overview', () => memory().overview())));
+  register('get', '/memory/users', async (koaCtx) => {
+    const { query } = parseInput(memoryUserQuerySchema, koaCtx.query);
+    return memoryUserListResponseSchema.parse(await memoryOperation('memory_users', () => memory().users(query)));
+  });
+  register('get', '/memory/users/:userKey', async (koaCtx) => {
+    const userKey = parseInput(memoryUserKeySchema, koaCtx.params.userKey);
+    const detail = await memoryOperation('memory_user', () => memory().user(userKey));
+    if (!detail) throw new AdminHttpError(404, 'not_found', '没有这个用户的记忆。');
+    return memoryUserDetailResponseSchema.parse(detail);
+  });
+  register('delete', '/memory/users/:userKey', async (koaCtx) => {
+    const userKey = parseInput(memoryUserKeySchema, koaCtx.params.userKey);
+    return memoryDeleteUserResponseSchema.parse(await memoryOperation('memory_delete_user', () => memory().deleteUser(userKey)));
+  }, { mutation: true });
+  register('delete', '/memory/facts/:id', async (koaCtx) => {
+    const id = parseInput(memoryIdSchema, koaCtx.params.id);
+    if (!await memoryOperation('memory_delete_fact', () => memory().deleteFact(id))) throw new AdminHttpError(404, 'not_found', '这条记忆不存在。');
+    koaCtx.status = 204;
+  }, { mutation: true });
+  register('post', '/memory/segments/:id/retry', async (koaCtx) => {
+    parseInput(emptyRequestSchema, koaCtx.request.body ?? {});
+    const id = parseInput(memoryIdSchema, koaCtx.params.id);
+    if (!await memoryOperation('memory_retry_segment', () => memory().retrySegment(id))) throw new AdminHttpError(404, 'not_found', '没有可重试的失败片段。');
+    koaCtx.status = 204;
+  }, { mutation: true });
+  register('post', '/memory/consolidate', async (koaCtx) => {
+    parseInput(emptyRequestSchema, koaCtx.request.body ?? {});
+    return memoryConsolidationResultSchema.parse(await memoryOperation('memory_consolidate', () => memory().consolidate()));
   }, { mutation: true });
   register('post', '/models/connections/:id/probe', async (koaCtx) => {
     parseInput(emptyRequestSchema, koaCtx.request.body ?? {});

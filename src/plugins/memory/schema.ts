@@ -9,6 +9,7 @@ export const TABLES = {
   fact: 'memory_fact',
   profile: 'memory_profile',
   userSetting: 'memory_user_setting',
+  maintenance: 'memory_maintenance',
 } as const;
 
 export function ensureMemoryTables(ctx: Context): void {
@@ -50,4 +51,8 @@ export function ensureMemoryTables(ctx: Context): void {
   ctx.model.extend(TABLES.userSetting, {
     userKey: 'string', privateOpen: 'boolean', updatedAt: 'double',
   }, { primary: 'userKey' });
+  ctx.model.extend(TABLES.maintenance, {
+    key: 'string', lastRunAt: { type: 'double', nullable: true },
+    lastResult: { type: 'json', nullable: true }, lastError: { type: 'json', nullable: true },
+  }, { primary: 'key' });
 }
