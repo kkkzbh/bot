@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Context } from 'koishi';
 import type { MemorySensitivity } from '../src/types/memory.js';
+import { renderMemoryCardHtml, type MemoryCardView } from '../src/plugins/memory/card.js';
 import { registerMemoryCommands } from '../src/plugins/memory/commands.js';
 import { EmbeddingClient, toVectorBuffer } from '../src/plugins/memory/embedding-client.js';
 import { ensureMemoryTables, TABLES } from '../src/plugins/memory/schema.js';
@@ -13,9 +14,10 @@ import { commandHandler } from './koishi-command-fixture.js';
 vi.mock('koishi', async () => (await import('node:module')).createRequire(import.meta.url)('koishi'));
 
 const require = createRequire(import.meta.url);
-const { Context: KoishiContext } = require('koishi') as typeof import('koishi');
+const { Context: KoishiContext, h } = require('koishi') as typeof import('koishi');
 const sqlite = require('@koishijs/plugin-database-sqlite').default;
 const ME = 'onebot:200';
+const renderCard = vi.fn(async (_view: MemoryCardView) => h.image(Buffer.from('card'), 'image/png'));
 let directory: string;
 let ctx: Context;
 let store: MemoryStore;
@@ -51,7 +53,8 @@ beforeEach(async () => {
   await ctx.model.prepared();
   const embeddings = new EmbeddingClient({ baseUrl: '', apiKey: '', model: 'test' });
   store = new MemoryStore(ctx.database, embeddings, embeddings);
-  registerMemoryCommands(ctx, store);
+  renderCard.mockClear();
+  registerMemoryCommands(ctx, store, renderCard);
   handle = commandHandler(ctx);
 });
 
@@ -60,16 +63,64 @@ afterEach(async () => {
   await rm(directory, { recursive: true, force: true });
 });
 
-it('lists open facts in groups and everything in private chat', async () => {
-  expect(await say('记忆')).toBe('我还没有记住关于你的事情。');
-  const open = await fact('用户喜欢吃辣', 'open');
-  const secret = await fact('用户胃不好', 'sensitive');
+it.each([false, true])('renders only the owner’s visible facts and profile, privateOpen=%s', async (privateOpen) => {
+  const open = await fact('喜欢吃辣', 'open');
+  const secret = await fact('胃不好', 'sensitive');
+  const privateFact = await fact('正在找新工作', 'private');
+  const other = await fact('其他人的记忆', 'open');
+  await ctx.database.set(TABLES.fact, { id: other.id }, { userKey: 'onebot:999' });
+  await ctx.database.create(TABLES.profile, {
+    userKey: ME, displayName: '小雨', profile: '喜欢烹饪', relationship: '最近一起聊过面试', dirty: false, updatedAt: 1,
+  });
+  await store.setPrivateOpen(ME, privateOpen);
 
-  const group = await say('记忆');
-  expect(group).toContain(`F${open.id} 用户喜欢吃辣`);
-  expect(group).not.toContain('胃不好');
-  expect(group).toContain('另有 1 条来自私聊或属于敏感内容，只在私聊里显示。');
-  expect(await say('记忆', true)).toContain(`F${secret.id} 用户胃不好（敏感）`);
+  expect(await say('记忆')).toContain('<img');
+  const group = renderCard.mock.calls.at(-1)![0];
+  expect(group).toMatchObject({ profile: '喜欢烹饪', relationship: '', visibleCount: 1, hiddenCount: 2, privateOpen });
+  expect(group.facts).toEqual([{ id: open.id, content: '喜欢吃辣', sensitivity: 'open' }]);
+  const groupHtml = renderMemoryCardHtml(group);
+  expect(groupHtml).toContain('另有 2 条私聊或敏感记忆');
+  for (const hidden of ['胃不好', '正在找新工作', '其他人的记忆', '面试']) expect(groupHtml).not.toContain(hidden);
+
+  expect(await say('记忆', true)).toContain('<img');
+  const direct = renderCard.mock.calls.at(-1)![0];
+  expect(direct).toMatchObject({ relationship: '最近一起聊过面试', visibleCount: 3, hiddenCount: 0 });
+  expect(direct.facts.map((item) => item.id)).toEqual([privateFact.id, secret.id, open.id]);
+});
+
+it('shows an empty card and preserves a profile or relationship with no active facts', async () => {
+  await say('记忆');
+  expect(renderMemoryCardHtml(renderCard.mock.calls.at(-1)![0])).toContain('还没有记住关于你的事情');
+  await ctx.database.create(TABLES.profile, {
+    userKey: ME, displayName: '小雨', profile: '爱听音乐', relationship: '一起讨论了演出', dirty: false, updatedAt: 1,
+  });
+  await say('记忆', true);
+  expect(renderCard.mock.calls.at(-1)![0]).toMatchObject({ profile: '爱听音乐', relationship: '一起讨论了演出', facts: [] });
+});
+
+it('paginates visible facts in a stable order and reports invalid pages', async () => {
+  for (let i = 1; i <= 9; i++) await fact(`公开事实 ${i}`, 'open');
+  for (let i = 1; i <= 10; i++) await fact(`私聊事实 ${i}`, 'private');
+  await say('记忆');
+  const first = renderCard.mock.calls.at(-1)![0];
+  expect(first).toMatchObject({ visibleCount: 9, hiddenCount: 10, page: 1, pages: 2 });
+  expect(first.facts.map((item) => item.content)).toEqual(Array.from({ length: 8 }, (_, i) => `公开事实 ${9 - i}`));
+  await say('记忆 2');
+  expect(renderCard.mock.calls.at(-1)![0].facts.map((item) => item.content)).toEqual(['公开事实 1']);
+  for (const page of ['0', '3', '99999999999999999999']) {
+    expect(await say(`记忆 ${page}`)).toContain('记忆共 2 页');
+  }
+  expect(renderCard).toHaveBeenCalledTimes(2);
+});
+
+it('renders user-controlled markup as text', async () => {
+  await fact('<img src="https://example.com/private"> & <script>alert(1)</script>', 'open');
+  await say('记忆');
+  const html = renderMemoryCardHtml({ ...renderCard.mock.calls.at(-1)![0], displayName: '<b>小雨</b>' });
+  expect(html).toContain('&lt;b&gt;小雨&lt;/b&gt;');
+  expect(html).toContain('&lt;img src=&quot;https://example.com/private&quot;&gt;');
+  expect(html).not.toContain('<script>');
+  expect(html).not.toContain('<img');
 });
 
 it('opens and closes the private chat for group use', async () => {

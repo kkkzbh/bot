@@ -61,6 +61,7 @@ describe('campus feature HTML menus', () => {
       '志愿汇',
       '二课',
       '群聊总结',
+      '记忆',
       '原神',
     ]);
   });

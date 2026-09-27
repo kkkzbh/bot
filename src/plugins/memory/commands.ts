@@ -1,32 +1,22 @@
 import { h, type Context, type Session } from 'koishi';
 import { FeatureCommands } from '../shared/feature-commands.js';
 import { createBypassLineSplitOptions, resolveReplyQueueKey } from '../shared/outbound/index.js';
-import type { MemoryFact } from '../../types/memory.js';
+import { buildMemoryCardView, type MemoryCardRenderer } from './card.js';
 import type { MemoryStore } from './store.js';
 
 type MemoryCommand =
-  | { kind: 'list' }
+  | { kind: 'list'; page: number }
   | { kind: 'privateOpen'; open: boolean }
   | { kind: 'forget'; factId: number }
   | { kind: 'forgetMe'; confirmed: boolean };
 
 const CONFIRM_WINDOW_MS = 5 * 60 * 1000;
-const LIST_LIMIT = 30;
 
 async function reply(session: Session, text: string): Promise<void> {
   await session.send(h.text(text), createBypassLineSplitOptions(session));
 }
 
-function listFacts(facts: MemoryFact[], isDirect: boolean): string {
-  const shown = facts.filter((fact) => isDirect || fact.sensitivity === 'open');
-  const hidden = facts.length - shown.length;
-  const lines = shown.slice(0, LIST_LIMIT).map((fact) => `F${fact.id} ${fact.content}${fact.sensitivity === 'sensitive' ? '（敏感）' : fact.sensitivity === 'private' ? '（私聊）' : ''}`);
-  if (shown.length > LIST_LIMIT) lines.push(`……另有 ${shown.length - LIST_LIMIT} 条`);
-  if (hidden) lines.push(`另有 ${hidden} 条来自私聊或属于敏感内容，只在私聊里显示。`);
-  return lines.join('\n');
-}
-
-export function registerMemoryCommands(ctx: Context, store: MemoryStore): FeatureCommands<MemoryCommand> {
+export function registerMemoryCommands(ctx: Context, store: MemoryStore, renderCard: MemoryCardRenderer): FeatureCommands<MemoryCommand> {
   const pendingForgetMe = new Map<string, number>();
   const logger = ctx.logger('memory');
   async function handle(session: Session, command: MemoryCommand): Promise<void> {
@@ -39,16 +29,11 @@ export function registerMemoryCommands(ctx: Context, store: MemoryStore): Featur
       const [facts, [profile], access] = await Promise.all([
         store.activeFacts(userKey), store.profiles([userKey]), store.access({ conversationKey: '', isDirect: true, requesterKey: userKey }),
       ]);
-      if (!facts.length) {
-        await reply(session, '我还没有记住关于你的事情。');
-        return;
-      }
-      const header = [
-        session.isDirect && profile?.profile ? `画像：${profile.profile}` : '',
-        `我记得关于你的 ${facts.length} 件事：`,
-      ].filter(Boolean).join('\n');
-      const footer = `私聊内容在群里${access.privateOpen ? '可以使用（敏感内容除外）' : '不会使用'}。发送“忘记 <编号>”删除一条，“忘掉我”删除全部。`;
-      await reply(session, `${header}\n${listFacts(facts, !!session.isDirect)}\n\n${footer}`);
+      const view = buildMemoryCardView({
+        displayName: session.username || profile?.displayName || session.userId,
+        isDirect: !!session.isDirect, facts, profile, page: command.page, privateOpen: access.privateOpen,
+      });
+      await session.send(await renderCard(view), createBypassLineSplitOptions(session));
       return;
     }
     if (command.kind === 'privateOpen') {
@@ -84,7 +69,8 @@ export function registerMemoryCommands(ctx: Context, store: MemoryStore): Featur
       await reply(session, `记忆操作失败：${message}`);
     }
   })
-    .add('记忆 [操作]', '查看我记住的关于你的事', (action) => action === undefined ? { kind: 'list' }
+    .add('记忆 [页码或操作]', '查看自己的画像、记忆和隐私设置', (action) => action === undefined ? { kind: 'list', page: 1 }
+      : /^\d+$/.test(action) ? { kind: 'list', page: Number(action) }
       : action === '开放私聊' ? { kind: 'privateOpen', open: true }
       : action === '关闭私聊' ? { kind: 'privateOpen', open: false } : null)
     .add('忘记 <编号>', '删除一条记忆', (id) => {

@@ -184,7 +184,7 @@ export class MemoryStore {
   }
 
   async activeFacts(userKey: string): Promise<MemoryFact[]> {
-    return this.database.get(TABLES.fact, { userKey, invalidAt: { $exists: false } }, { sort: { importance: 'desc', validFrom: 'desc' } });
+    return this.database.get(TABLES.fact, { userKey, invalidAt: { $exists: false } }, { sort: { importance: 'desc', validFrom: 'desc', id: 'desc' } });
   }
 
   async setPrivateOpen(userKey: string, privateOpen: boolean): Promise<void> {

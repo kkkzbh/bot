@@ -9,6 +9,7 @@ import type { MemoryConfig } from '../../types/memory.js';
 import type { MemoryAdminServiceLike } from '../../admin/contracts/memory.js';
 import { MemoryAdminService } from './admin.js';
 import { registerMemoryCommands } from './commands.js';
+import { renderMemoryCardImage } from './card.js';
 import { MemoryConsolidator } from './consolidation.js';
 import { recallForTurn } from './context.js';
 import { EmbeddingClient } from './embedding-client.js';
@@ -31,7 +32,7 @@ interface ChatChainLike {
 }
 
 export const name = 'memory';
-export const inject = { required: ['database'], optional: ['modelRuntime', 'chatluna'] } as const;
+export const inject = { required: ['database'], optional: ['modelRuntime', 'chatluna', 'puppeteer'] } as const;
 export type Config = MemoryConfig;
 export const Config: Schema<Config> = Schema.intersect([
   Schema.object({
@@ -78,7 +79,10 @@ export function apply(ctx: Context, config: Config): void {
   const store = new MemoryStore(ctx.database, new EmbeddingClient({
     baseUrl: config.embeddingBaseUrl, apiKey: config.embeddingApiKey, model: config.embeddingModel, timeoutMs: RECALL_EMBEDDING_TIMEOUT_MS,
   }), embeddings);
-  const commands = registerMemoryCommands(ctx, store);
+  const commands = registerMemoryCommands(ctx, store, (view) => {
+    if (!ctx.puppeteer) throw new Error('记忆卡片渲染服务尚未就绪，请稍后重试。');
+    return renderMemoryCardImage(ctx.puppeteer, view);
+  });
   const consolidator = new MemoryConsolidator(ctx.database, config, modelRuntime ?? null, embeddings, logger);
   ctx.provide('qqbotMemory');
   ctx.set('qqbotMemory', new MemoryAdminService(ctx.database, config, store, segmenter, consolidator, () => worker?.wake()));
