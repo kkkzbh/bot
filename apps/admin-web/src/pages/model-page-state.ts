@@ -272,7 +272,7 @@ export function allowedBindingModes(
   if (workload.startsWith('agent.subagent.') && workload !== 'agent.subagent.default') {
     return AGENT_OVERRIDE_ALLOWED_MODES;
   }
-  return WORKLOAD_ALLOWED_MODES[workload as FixedModelWorkload];
+  return WORKLOAD_ALLOWED_MODES[workload as keyof typeof WORKLOAD_ALLOWED_MODES];
 }
 
 export function replaceBindingMode(

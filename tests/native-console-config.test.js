@@ -125,6 +125,30 @@ describe('native Console plugin adoption', () => {
     expect(prepareConsoleConfig(adopted, sandboxTemplate)).toBe(adopted);
   });
 
+  it('backfills the memory service bindings into an adopted memory plugin once', () => {
+    const template = [
+      'plugins:',
+      '  group:qqbot:',
+      '    group:management:',
+      '      config:native-config: {}',
+      '      "@qqbot/management-console:management-console": {}',
+      '    group:conversation:',
+      '      "@qqbot/memory:memory":',
+      '        retentionDays: 30',
+      "        embeddingBaseUrl: ${{ env.QQBOT_EMBEDDING_BASE_URL || '' }}",
+      "        embeddingApiKey: ${{ env.LLAMA_API_KEY || '' }}",
+      '',
+    ].join('\n');
+    const adopted = template.replace("        embeddingBaseUrl: ${{ env.QQBOT_EMBEDDING_BASE_URL || '' }}\n        embeddingApiKey: ${{ env.LLAMA_API_KEY || '' }}\n", '        retentionDays: 14\n').replace('        retentionDays: 30\n', '');
+    const migrated = prepareConsoleConfig(adopted, template);
+    expect(YAML.parse(migrated).plugins['group:qqbot']['group:conversation']['@qqbot/memory:memory']).toEqual({
+      retentionDays: 14,
+      embeddingBaseUrl: "${{ env.QQBOT_EMBEDDING_BASE_URL || '' }}",
+      embeddingApiKey: "${{ env.LLAMA_API_KEY || '' }}",
+    });
+    expect(prepareConsoleConfig(migrated, template)).toBe(migrated);
+  });
+
   it('keeps an operator-disabled plugin disabled', () => {
     const disabled = operator.replace('      config:native-config: {}', '      ~sandbox:sandbox: {}\n      config:native-config: {}');
     const management = YAML.parse(prepareConsoleConfig(disabled, sandboxTemplate)).plugins['group:qqbot']['group:management'];

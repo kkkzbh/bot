@@ -1,16 +1,38 @@
 import { Schema, type Context } from 'koishi';
+import type { ModelRuntimeClient } from '../model-config/index.js';
 import type { MemoryConfig } from '../../types/memory.js';
+import { EmbeddingClient } from './embedding-client.js';
 import { MemoryMessageLog } from './message-log.js';
 import { ensureMemoryTables } from './schema.js';
+import { MemorySegmenter } from './segmenter.js';
+import { MemoryExtractionWorker } from './worker.js';
 
 export const name = 'memory';
-export const inject = { required: ['database'] } as const;
+export const inject = { required: ['database'], optional: ['modelRuntime'] } as const;
 export type Config = MemoryConfig;
-export const Config: Schema<Config> = Schema.object({
-  retentionDays: Schema.natural().min(1).max(365).default(30).description('原始消息保留天数。'),
-});
+export const Config: Schema<Config> = Schema.intersect([
+  Schema.object({
+    retentionDays: Schema.natural().min(1).max(365).default(30).description('原始消息保留天数。'),
+  }).description('原始消息'),
+  Schema.object({
+    groupAllowlist: Schema.array(Schema.string().pattern(/^\d+$/)).role('table').default([]).description('整理长期记忆的群号。'),
+    privateEnabled: Schema.boolean().default(true).description('整理私聊的长期记忆。'),
+    dailyBudget: Schema.natural().min(1).max(48).default(4).description('每个会话每天的整理次数。窗口按最近 24 小时的消息量除以这个次数计算。'),
+    windowMinTokens: Schema.natural().min(1000).max(100000).default(6000).description('窗口下限（token）。'),
+    windowMaxTokens: Schema.natural().min(1000).max(100000).default(24000).description('窗口上限（token）。'),
+    globalDailyLimit: Schema.natural().min(1).max(1000).default(60).description('所有会话每天的整理总次数；超出后推迟到夜间。'),
+    nightlyHour: Schema.natural().min(0).max(23).default(4).description('夜间处理的小时（服务器本地时间）。'),
+    expiryDays: Schema.natural().min(1).max(365).default(28).description('片段最早的消息达到这个天数时强制整理，应小于原始消息保留天数。'),
+    requestTimeoutMs: Schema.natural().min(10000).max(600000).default(180000).description('单次整理请求的超时（毫秒）。'),
+  }).description('长期记忆整理'),
+  Schema.object({
+    embeddingBaseUrl: Schema.string().default('').description('Embedding 服务地址。'),
+    embeddingApiKey: Schema.string().role('secret').default('').description('Embedding 服务密钥。'),
+    embeddingModel: Schema.string().default('Qwen3-Embedding-0.6B-Q8_0').description('向量模型标识，随向量一起保存。'),
+  }).description('Embedding'),
+]);
 
-const PURGE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const MAINTENANCE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -19,7 +41,11 @@ function describe(error: unknown): string {
 export function apply(ctx: Context, config: Config): void {
   ensureMemoryTables(ctx);
   const logger = ctx.logger(name);
-  const log = new MemoryMessageLog(ctx.database, config);
+  const modelRuntime = (ctx as Context & { modelRuntime?: ModelRuntimeClient }).modelRuntime;
+  const embeddings = new EmbeddingClient({ baseUrl: config.embeddingBaseUrl, apiKey: config.embeddingApiKey, model: config.embeddingModel });
+  const worker = modelRuntime ? new MemoryExtractionWorker(ctx.database, config, modelRuntime, embeddings, logger) : null;
+  const segmenter = new MemorySegmenter(ctx.database, config, Date.now, () => worker?.wake());
+  const log = new MemoryMessageLog(ctx.database, config, Date.now, (message) => segmenter.attach(message));
 
   ctx.middleware(async (session, next) => {
     try { await log.captureIncoming(session); }
@@ -35,9 +61,21 @@ export function apply(ctx: Context, config: Config): void {
     });
   });
 
-  const purge = () => log.purgeExpired()
-    .then((removed) => { if (removed) logger.info('purged %d raw messages older than %d days', removed, config.retentionDays); })
-    .catch((error) => logger.warn('raw message purge failed: %s', describe(error)));
-  ctx.on('ready', purge);
-  ctx.setInterval(purge, PURGE_INTERVAL_MS);
+  // Segments nearing expiry are queued before their oldest raw messages are purged.
+  const maintain = async () => {
+    try {
+      const expired = await segmenter.closeExpired();
+      if (expired) logger.info('queued %d segments nearing raw message expiry', expired);
+      const removed = await log.purgeExpired();
+      if (removed) logger.info('purged %d raw messages older than %d days', removed, config.retentionDays);
+    } catch (error) {
+      logger.warn('memory maintenance failed: %s', describe(error));
+    }
+  };
+  ctx.on('ready', async () => {
+    await maintain();
+    await worker?.start().catch((error) => logger.warn('memory worker start failed: %s', describe(error)));
+  });
+  ctx.setInterval(maintain, MAINTENANCE_INTERVAL_MS);
+  ctx.on('dispose', () => worker?.stop());
 }

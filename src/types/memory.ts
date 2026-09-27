@@ -21,10 +21,103 @@ export interface MemoryMessage {
   text: string;
   media: SessionMessageMedia[];
   sensitivity: MemorySensitivity;
+  /** The extraction segment of an enabled conversation; null elsewhere. */
+  segmentId: number | null;
+}
+
+export type MemorySegmentStatus = 'open' | 'queued' | 'processing' | 'done' | 'skipped' | 'failed';
+export type MemorySegmentTrigger = 'window' | 'expiry';
+
+/** A run of L1 messages extracted together into L2 episodes and L3 facts. */
+export interface MemorySegment {
+  id: number;
+  conversationKey: string;
+  status: MemorySegmentStatus;
+  trigger: MemorySegmentTrigger | null;
+  tokenCount: number;
+  messageCount: number;
+  firstAt: number;
+  lastAt: number;
+  closedAt: number | null;
+  runAfter: number | null;
+  processedAt: number | null;
+  attempts: number;
+  /** Accepted and rejected operation counts with rejection reasons. */
+  outcome: Record<string, unknown> | null;
+  lastError: Record<string, unknown> | null;
+}
+
+/** L2: what happened in a segment, searchable by its participants across conversations. */
+export interface MemoryEpisode {
+  id: number;
+  conversationKey: string;
+  segmentId: number;
+  participants: string[];
+  startAt: number;
+  endAt: number;
+  summary: string;
+  keyMessageIds: number[];
+  sensitivity: MemorySensitivity;
+  embedding: ArrayBuffer;
+  embeddingModel: string;
+  createdAt: number;
+}
+
+export interface MemoryEpisodeParticipant {
+  id: number;
+  episodeId: number;
+  userKey: string;
+}
+
+export type MemoryFactCategory = 'identity' | 'preference' | 'fact' | 'plan' | 'relation' | 'event';
+export type MemoryFactOrigin = 'self_statement' | 'explicit_request';
+
+/** L3: one atomic fact about a user; superseded facts stay with their invalidation. */
+export interface MemoryFact {
+  id: number;
+  userKey: string;
+  content: string;
+  category: MemoryFactCategory;
+  importance: number;
+  sensitivity: MemorySensitivity;
+  origin: MemoryFactOrigin;
+  sourceConversationKey: string;
+  sourceMessageIds: number[];
+  validFrom: number;
+  invalidAt: number | null;
+  invalidReason: string | null;
+  supersededBy: number | null;
+  embedding: ArrayBuffer;
+  embeddingModel: string;
+  recallCount: number;
+  lastRecalledAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** L3 profile; rebuilt from facts when marked dirty. */
+export interface MemoryProfile {
+  userKey: string;
+  displayName: string;
+  profile: string;
+  dirty: boolean;
+  updatedAt: number;
 }
 
 export interface MemoryConfig {
   retentionDays: number;
+  groupAllowlist: string[];
+  privateEnabled: boolean;
+  dailyBudget: number;
+  windowMinTokens: number;
+  windowMaxTokens: number;
+  globalDailyLimit: number;
+  nightlyHour: number;
+  expiryDays: number;
+  requestTimeoutMs: number;
+  embeddingBaseUrl: string;
+  embeddingApiKey: string;
+  embeddingModel: string;
 }
 
 /** A bot reply whose visible text QQ confirmed, after history reconciliation. */
@@ -36,9 +129,21 @@ export interface ReplyDeliveredEvent {
   deliveredAt: number;
 }
 
+export class MemoryError extends Error {
+  constructor(readonly stage: string, message: string, readonly detail: Record<string, unknown> = {}, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'MemoryError';
+  }
+}
+
 declare module 'koishi' {
   interface Tables {
     memory_message: MemoryMessage;
+    memory_segment: MemorySegment;
+    memory_episode: MemoryEpisode;
+    memory_episode_participant: MemoryEpisodeParticipant;
+    memory_fact: MemoryFact;
+    memory_profile: MemoryProfile;
   }
   interface Events {
     'qqbot/reply-delivered'(event: ReplyDeliveredEvent): void;

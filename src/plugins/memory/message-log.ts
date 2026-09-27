@@ -7,7 +7,7 @@ import { TABLES } from './schema.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-type NewMessage = Omit<MemoryMessage, 'id'>;
+type NewMessage = Omit<MemoryMessage, 'id' | 'segmentId'>;
 
 /** L1: every message of the conversations the bot is in, with delivered bot replies attributed to their askers. */
 export class MemoryMessageLog {
@@ -15,8 +15,10 @@ export class MemoryMessageLog {
 
   constructor(
     private readonly database: Context['database'],
-    private readonly config: MemoryConfig,
+    private readonly config: Pick<MemoryConfig, 'retentionDays'>,
     private readonly now: () => number = Date.now,
+    /** Runs after a new message is stored, inside the conversation's serialized section. */
+    private readonly onStored?: (message: MemoryMessage) => Promise<void>,
   ) {}
 
   async captureIncoming(session: Session): Promise<boolean> {
@@ -60,7 +62,8 @@ export class MemoryMessageLog {
         conversationKey: message.conversationKey, platformMessageId: message.platformMessageId,
       }, ['id']);
       if (existing.length) return false;
-      await this.database.create(TABLES.message, message);
+      const stored = await this.database.create(TABLES.message, { ...message, segmentId: null });
+      await this.onStored?.(stored);
       return true;
     });
   }

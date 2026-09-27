@@ -4,6 +4,9 @@ import YAML from 'yaml';
 // A plugin already present in any form, including disabled (~), keeps the operator's configuration.
 export const ADOPTED_PLUGINS = ['sandbox', '@qqbot/group-summary', '@qqbot/memory'];
 
+// Service bindings added to an already adopted plugin; each missing key is copied from the template.
+export const BACKFILLED_PLUGIN_FIELDS = { '@qqbot/memory': ['embeddingBaseUrl', 'embeddingApiKey'] };
+
 const bare = key => String(key).replace(/^~/, '');
 const pluginName = key => bare(key).split(':', 1)[0];
 const groupId = key => bare(key).startsWith('group:') ? bare(key).slice(6) : null;
@@ -52,6 +55,17 @@ export function adoptConsolePlugins(source, template) {
     const pair = document.createPair(entry.pair.key.value, entry.pair.value?.toJSON?.() ?? {});
     target.items.splice(anchor < 0 ? target.items.length : anchor + 1, 0, pair);
     changed = true;
+  }
+  for (const [name, fields] of Object.entries(BACKFILLED_PLUGIN_FIELDS)) {
+    const current = findPlugin(plugins, name);
+    const entry = findPlugin(templatePlugins, name);
+    if (!current || !entry || !YAML.isMap(entry.pair.value)) continue;
+    if (!YAML.isMap(current.pair.value)) current.pair.value = document.createNode({});
+    for (const field of fields) {
+      if (current.pair.value.has(field) || !entry.pair.value.has(field)) continue;
+      current.pair.value.set(field, entry.pair.value.get(field));
+      changed = true;
+    }
   }
   return changed ? document.toString() : source;
 }

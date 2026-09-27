@@ -126,6 +126,10 @@ plugins:
       "@qqbot/memory:memory":
         $label: 记忆
         retentionDays: 30
+        groupAllowlist: []
+        privateEnabled: true
+        embeddingBaseUrl: ${{ env.QQBOT_EMBEDDING_BASE_URL || '' }}
+        embeddingApiKey: ${{ env.LLAMA_API_KEY || '' }}
       "@qqbot/feature-menu:feature-menu":
         $label: 功能菜单
 

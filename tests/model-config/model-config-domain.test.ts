@@ -47,6 +47,22 @@ describe('canonical model config schema', () => {
     expect(modelConfigDraftSchema.safeParse(duplicate).success).toBe(false);
   });
 
+  it('accepts configurations without the optional memory extraction binding and validates it when present', () => {
+    const draft = createValidModelConfigDraft();
+    expect(draft.bindings.some((binding) => binding.workload === 'memory.extract')).toBe(false);
+    expect(modelConfigDraftSchema.safeParse(draft).success).toBe(true);
+
+    draft.bindings.push({ workload: 'memory.extract', mode: 'disabled' });
+    expect(modelConfigDraftSchema.safeParse(draft).success).toBe(true);
+    Object.assign(draft.bindings.at(-1)!, { mode: 'inheritInvocation' });
+    const result = modelConfigDraftSchema.safeParse(draft);
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ message: 'inheritInvocation is not allowed for memory.extract' }),
+    ]));
+  });
+
   it('rejects the removed ChatLuna embedding workload at the runtime contract', () => {
     const draft = createValidModelConfigDraft() as unknown as {
       bindings: Array<Record<string, unknown>>;
@@ -207,6 +223,13 @@ describe('CanonicalModelBindingResolver', () => {
     });
     expect(resolver.resolve('groupSummary.generate')).toMatchObject({
       workload: 'groupSummary.generate',
+      sourceWorkload: 'main.chat',
+      mode: 'inheritMain',
+      model: 'qqbot-primary.primary-chat/provider-chat-model-medium-thinking',
+    });
+    expect(snapshot.bindings.some((binding) => binding.workload === 'memory.extract')).toBe(false);
+    expect(resolver.resolve('memory.extract')).toMatchObject({
+      workload: 'memory.extract',
       sourceWorkload: 'main.chat',
       mode: 'inheritMain',
       model: 'qqbot-primary.primary-chat/provider-chat-model-medium-thinking',

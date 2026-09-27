@@ -227,6 +227,14 @@ export const FIXED_MODEL_WORKLOADS = [
 export const fixedModelWorkloadSchema = z.enum(FIXED_MODEL_WORKLOADS);
 export type FixedModelWorkload = z.infer<typeof fixedModelWorkloadSchema>;
 
+/** Workloads added after configurations were adopted; a missing binding resolves to its default. */
+export const OPTIONAL_MODEL_WORKLOADS = ['memory.extract'] as const;
+export const optionalModelWorkloadSchema = z.enum(OPTIONAL_MODEL_WORKLOADS);
+export type OptionalModelWorkload = z.infer<typeof optionalModelWorkloadSchema>;
+export const OPTIONAL_WORKLOAD_DEFAULT_MODES = {
+  'memory.extract': 'inheritMain',
+} as const satisfies Record<OptionalModelWorkload, 'inheritMain' | 'disabled'>;
+
 const agentOverrideWorkloadSchema = z
   .string()
   .regex(
@@ -239,6 +247,7 @@ const agentOverrideWorkloadSchema = z
 
 export const modelWorkloadSchema = z.union([
   fixedModelWorkloadSchema,
+  optionalModelWorkloadSchema,
   agentOverrideWorkloadSchema,
 ]);
 export type ModelWorkload = z.infer<typeof modelWorkloadSchema>;
@@ -278,7 +287,8 @@ export const WORKLOAD_ALLOWED_MODES = {
   'agent.subagent.default': ['inheritInvocation', 'dedicated'],
   'sticker.index': ['dedicated', 'disabled'],
   'groupSummary.generate': ['inheritMain', 'dedicated'],
-} as const satisfies Record<FixedModelWorkload, readonly ModelBinding['mode'][]>;
+  'memory.extract': ['inheritMain', 'dedicated', 'disabled'],
+} as const satisfies Record<FixedModelWorkload | OptionalModelWorkload, readonly ModelBinding['mode'][]>;
 
 export const AGENT_OVERRIDE_ALLOWED_MODES = [
   'inheritInvocation',
@@ -286,7 +296,7 @@ export const AGENT_OVERRIDE_ALLOWED_MODES = [
 ] as const satisfies readonly ModelBinding['mode'][];
 
 const REQUIRED_CAPABILITIES: Record<
-  FixedModelWorkload | 'agent.subagent.override',
+  FixedModelWorkload | OptionalModelWorkload | 'agent.subagent.override',
   readonly (keyof ModelCapabilities)[]
 > = {
   'main.chat': ['tools', 'structuredOutput'],
@@ -294,6 +304,7 @@ const REQUIRED_CAPABILITIES: Record<
   'agent.subagent.override': ['tools'],
   'sticker.index': ['vision', 'structuredOutput'],
   'groupSummary.generate': ['structuredOutput'],
+  'memory.extract': ['structuredOutput'],
 };
 
 export function requiredCapabilitiesForWorkload(
@@ -301,12 +312,13 @@ export function requiredCapabilitiesForWorkload(
 ): readonly (keyof ModelCapabilities)[] {
   return workload.startsWith('agent.subagent.') && workload !== 'agent.subagent.default'
     ? REQUIRED_CAPABILITIES['agent.subagent.override']
-    : REQUIRED_CAPABILITIES[workload as FixedModelWorkload];
+    : REQUIRED_CAPABILITIES[workload as FixedModelWorkload | OptionalModelWorkload];
 }
 
 const NATIVE_SCHEMA_WORKLOADS = new Set<ModelWorkload>([
   'sticker.index',
   'groupSummary.generate',
+  'memory.extract',
 ]);
 
 export function workloadRequiresNativeStructuredOutput(
@@ -434,7 +446,7 @@ export const modelConfigDraftSchema = z.object({
     const allowedModes = binding.workload.startsWith('agent.subagent.')
       && binding.workload !== 'agent.subagent.default'
       ? AGENT_OVERRIDE_ALLOWED_MODES
-      : WORKLOAD_ALLOWED_MODES[binding.workload as FixedModelWorkload];
+      : WORKLOAD_ALLOWED_MODES[binding.workload as FixedModelWorkload | OptionalModelWorkload];
     if (!allowedModes) continue;
     if (!(allowedModes as readonly string[]).includes(binding.mode)) {
       context.addIssue({

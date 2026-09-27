@@ -9,8 +9,10 @@ import type {
   RuntimeConnection,
 } from './types.js';
 import {
+  OPTIONAL_WORKLOAD_DEFAULT_MODES,
   requiredCapabilitiesForWorkload,
   supportsWorkloadProtocol,
+  type OptionalModelWorkload,
 } from './types.js';
 
 export interface InvocationModelTarget {
@@ -61,7 +63,8 @@ export class CanonicalModelBindingResolver {
     workload: ModelWorkload,
     context: ResolveModelBindingContext = {},
   ): ResolvedModelBinding {
-    const binding = this.bindings.get(workload);
+    const defaultMode = OPTIONAL_WORKLOAD_DEFAULT_MODES[workload as OptionalModelWorkload];
+    const binding = this.bindings.get(workload) ?? (defaultMode ? { workload, mode: defaultMode } : undefined);
     if (!binding) {
       throw new ModelConfigError({
         code: 'binding_invalid',
