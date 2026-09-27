@@ -477,7 +477,7 @@ describe('server runtime artifact rendering', () => {
     expect(properties(control, 'PartOf')).toEqual([]);
     expect(properties(control, 'WantedBy')).toEqual(['multi-user.target']);
     expect(properties(target, 'Wants')[0].split(' ')).toEqual([
-      'qqbot-llbot.service', 'qqbot-koishi.service', 'qqbot-open-terminal.service',
+      'qqbot-llbot.service', 'qqbot-koishi.service', 'qqbot-open-terminal.service', 'qqbot-embedding.service',
       'qqbot-voice-tts.service', 'qqbot-voice-asr.service',
       'cloudflared-qqbot-hbu-jw.service', 'cloudflared-qqbot-genshin.service',
     ]);
@@ -511,6 +511,17 @@ describe('server runtime artifact rendering', () => {
     expect(properties(terminal, 'EnvironmentFile')).toEqual([`${sharedDir}/.env.open-terminal`]);
     expect(properties(koishi, 'EnvironmentFile')).toContain(`${sharedDir}/.env.open-terminal`);
     expect(properties(terminal, 'PodmanArgs')[0]).toMatch(/--memory=\S+ --cpus=\S+ --pids-limit=\d+/);
+    const embedding = readFileSync(join(quadletDir, 'qqbot-embedding.container'), 'utf8');
+    expect(properties(embedding, 'PublishPort')).toEqual(['127.0.0.1:5163:8080']);
+    expect(properties(embedding, 'Image')[0]).toMatch(/^ghcr\.io\/ggml-org\/llama\.cpp@sha256:[0-9a-f]{64}$/);
+    expect(properties(embedding, 'Volume')).toEqual([`${dataDir}/embedding/models:/models:ro,Z`]);
+    expect(properties(embedding, 'EnvironmentFile')).toEqual([`${sharedDir}/.env.embedding`]);
+    expect(properties(embedding, 'PartOf')).toEqual(['qqbot.target']);
+    expect(properties(embedding, 'Notify')).toEqual(['healthy']);
+    expect(properties(embedding, 'Exec')[0]).toContain('--embedding --pooling last');
+    expect(properties(embedding, 'PodmanArgs')[0]).toMatch(/--memory=\S+ --cpus=\S+ --pids-limit=\d+/);
+    expect(properties(koishi, 'After')[0].split(' ')).toContain('qqbot-embedding.service');
+    expect(properties(koishi, 'EnvironmentFile')).toContain(`${sharedDir}/.env.embedding`);
 
     expect(properties(koishi, 'Environment')).toContain('KOISHI_PORT=5141');
 

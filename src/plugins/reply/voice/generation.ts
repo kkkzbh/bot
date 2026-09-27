@@ -1300,6 +1300,12 @@ function getReplyRunId(session: SessionWithVoiceState): string | undefined {
   return typeof runId === 'string' && runId.trim() ? runId.trim() : undefined;
 }
 
+/** The users a reply answers: the trigger speaker plus every speaker tagged in an aggregated input. */
+function collectReplySpeakerIds(input: TurnInput): string[] {
+  const tagged = Array.from(input.text.matchAll(/\[speaker_id=([^\s\]]+)/g), (match) => match[1]!);
+  return [...new Set([input.userId, ...tagged])];
+}
+
 function setReplyRunId(session: SessionWithVoiceState, runId: string): void {
   getReplyTransportState(session).runId = runId;
 }
@@ -2811,6 +2817,16 @@ export function apply(ctx: Context, config: Config = {}): void {
       allowMissingBoundary,
     );
     await replyDeliveryCheckpointStore.markReconciled(checkpoint);
+    const run = replyRuntime.getRun(runId);
+    if (run && visibleHistoryText.trim()) {
+      ctx.emit('qqbot/reply-delivered', {
+        runId,
+        conversationKey: run.queueKey,
+        speakerIds: collectReplySpeakerIds(run.input),
+        text: visibleHistoryText,
+        deliveredAt: Date.now(),
+      });
+    }
     await replyDeliveryCheckpointStore.pruneReconciledDiagnostics({
       maxAgeMs: 30 * 24 * 60 * 60 * 1_000,
       maxRecords: 256,

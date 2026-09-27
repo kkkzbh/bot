@@ -24,6 +24,7 @@ export type BotServiceUnit =
   | 'cloudflared-qqbot-genshin.service'
   | 'qqbot-voice-tts.service'
   | 'qqbot-voice-asr.service'
+  | 'qqbot-embedding.service'
   | 'qqbot-voice-tts-tailnet.service';
 
 export interface BotServiceStatus {

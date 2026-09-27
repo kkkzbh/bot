@@ -144,8 +144,9 @@ describe('admin manager / systemd', () => {
       'qqbot-koishi.service',
       'cloudflared-qqbot-hbu-jw.service',
       'cloudflared-qqbot-genshin.service',
+      'qqbot-embedding.service',
     ]);
-    expect(execFile).toHaveBeenCalledTimes(6);
+    expect(execFile).toHaveBeenCalledTimes(7);
   });
 
   it('rejects local-only TTS service actions in server mode', async () => {

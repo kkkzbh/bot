@@ -53,6 +53,7 @@
     "@qqbot/koishi-plugin-hbu-jw": "link:dist/plugins/hbu-jw",
     "@qqbot/koishi-plugin-hbu-second-class": "link:dist/plugins/hbu-second-class",
     "@qqbot/koishi-plugin-management-console": "link:dist/plugins/management-console",
+    "@qqbot/koishi-plugin-memory": "link:dist/plugins/memory",
     "@qqbot/koishi-plugin-model-guard": "link:dist/plugins/model-guard",
     "@qqbot/koishi-plugin-model-runtime": "link:dist/plugins/model-runtime",
     "@qqbot/koishi-plugin-native-feature-chat": "link:dist/plugins/native-feature-chat",

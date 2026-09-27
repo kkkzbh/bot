@@ -390,6 +390,7 @@ function createHarness(overrides: {
 
   const ctx = {
     parallel: vi.fn(async () => []),
+    emit: vi.fn(),
     nativeDelivery: undefined as any,
     baseDir: process.cwd(),
     bots: [bot],
@@ -462,6 +463,7 @@ function createHarness(overrides: {
   });
 
   return {
+    ctx,
     inbound: middlewares[0],
     voiceRuntime: (ctx as unknown as { qqbotVoice: import('../src/plugins/reply/index.js').RuntimeConfig }).qqbotVoice,
     capabilityMiddleware: middlewares[1],

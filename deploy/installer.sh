@@ -100,6 +100,7 @@ restore_early_environment() {
   deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-runtime" "${ENV_RUNTIME}" || restore_failed=1
   deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-pmhq" "${SHARED_DIR}/.env.pmhq" || restore_failed=1
   deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-open-terminal" "${SHARED_DIR}/.env.open-terminal" || restore_failed=1
+  deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-embedding" "${SHARED_DIR}/.env.embedding" || restore_failed=1
   deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-auth" "${SHARED_DIR}/model-auth" || restore_failed=1
   local auth_name
   for auth_name in codex-chatgpt.oauth.json codex-release-metadata.json github-copilot.oauth.json github-copilot.session.json codex-oauth.bridge-secret github-copilot.bridge-secret; do
@@ -157,6 +158,7 @@ restore_offline_transaction() {
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-kek" "${SHARED_DIR}/model-config.kek" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-pmhq-container" "${QUADLET_DIR}/qqbot-pmhq.container" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-open-terminal" "${QUADLET_DIR}/qqbot-open-terminal.container" || restore_failed=1
+      deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-embedding" "${QUADLET_DIR}/qqbot-embedding.container" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-llbot" "${SYSTEMD_DIR}/qqbot-llbot.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-control" "${SYSTEMD_DIR}/qqbot-control.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-koishi" "${SYSTEMD_DIR}/qqbot-koishi.service" || restore_failed=1
@@ -539,6 +541,7 @@ deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-server" "${
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-runtime" "${ENV_RUNTIME}"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-pmhq" "${SHARED_DIR}/.env.pmhq"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-open-terminal" "${SHARED_DIR}/.env.open-terminal"
+deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "env-embedding" "${SHARED_DIR}/.env.embedding"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-auth" "${SHARED_DIR}/model-auth"
 for auth_name in codex-chatgpt.oauth.json codex-release-metadata.json github-copilot.oauth.json github-copilot.session.json codex-oauth.bridge-secret github-copilot.bridge-secret; do
   deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "auth-${auth_name//./-}" "${SHARED_DIR}/${auth_name}"
@@ -838,6 +841,7 @@ deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "natural-trigger
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-kek" "${SHARED_DIR}/model-config.kek"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-pmhq-container" "${QUADLET_DIR}/qqbot-pmhq.container"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-open-terminal" "${QUADLET_DIR}/qqbot-open-terminal.container"
+deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-embedding" "${QUADLET_DIR}/qqbot-embedding.container"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-llbot" "${SYSTEMD_DIR}/qqbot-llbot.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-control" "${SYSTEMD_DIR}/qqbot-control.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-koishi" "${SYSTEMD_DIR}/qqbot-koishi.service"
@@ -858,6 +862,13 @@ const file = process.argv[2];
 if (!existsSync(file)) writeFileSync(file, `OPEN_TERMINAL_API_KEY=${randomBytes(32).toString('hex')}\n`, { mode: 0o600, flag: 'wx' });
 NODE
 install -d -m 700 "${DATA_DIR}/open-terminal"
+(
+  set -a
+  # shellcheck disable=SC1090
+  . "${ENV_SERVER}"
+  set +a
+  bash "${STAGE_QQBOT}/deploy/provision-embedding.sh" "${STAGE_QQBOT}/deploy/embedding-runtime.json" "${DATA_DIR}" "${SHARED_DIR}"
+)
 
 (
   set -a

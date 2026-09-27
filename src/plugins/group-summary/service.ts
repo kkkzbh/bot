@@ -2,7 +2,7 @@ import { Logger, type Context, type Session } from 'koishi';
 import type { ModelRuntimeClient } from '../model-config/index.js';
 import { ModelConfigError, serializeModelConfigDiagnostic } from '../model-config/index.js';
 import { normalizeGroupId } from '../shared/group-id.js';
-import { resolveSessionDisplayName } from '../shared/session/index.js';
+import { readSessionMessageContent, resolveSessionDisplayName } from '../shared/session/index.js';
 import { createKeyedStrandRunner } from '../shared/outbound/strand.js';
 import { redactAdminLogContent } from '../shared/log-redaction.js';
 import { GroupSummaryError, type GroupSummaryConfig, type GroupSummaryScope, type GroupSummaryMessage, type GroupSummaryResult } from '../../types/group-summary.js';
@@ -38,11 +38,7 @@ export class GroupSummaryService {
     const platformMessageId = session.messageId;
     const senderId = session.userId;
     if (!platformMessageId || !senderId) return false;
-    const elements = session.elements ?? [];
-    const text = elements.filter(element => element.type === 'text')
-      .map(element => String(element.attrs.content)).join('').trim();
-    const media = elements.filter(element => ['img', 'image', 'audio', 'video', 'file'].includes(element.type))
-      .map(element => ({ type: element.type, description: String(element.attrs.alt ?? element.attrs.title ?? element.attrs.name ?? '').slice(0, 500) }));
+    const { text, media } = readSessionMessageContent(session);
     if (!text && !media.length) return false;
     return this.storage.run(scopeKey(scope), async () => {
       const existing = await this.database.get(TABLES.message, { ...scope, platformMessageId }, ['id']);

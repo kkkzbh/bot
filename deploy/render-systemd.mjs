@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 function envValue(name, fallback = '') {
@@ -42,6 +42,7 @@ const hbuJwToken = quote(cloudflaredHbuJwTokenFile);
 const genshinToken = quote(cloudflaredGenshinTokenFile);
 const hbuBrokerCredential = quote(hbuWebVpnBrokerCredential);
 const cloudflaredOrigin = quote(cloudflaredOriginUrl);
+const embeddingRuntime = JSON.parse(readFileSync(new URL('./embedding-runtime.json', import.meta.url), 'utf8'));
 const pmhqImage = envValue('PMHQ_IMAGE', 'docker.io/linyuchen/pmhq');
 const pmhqTag = envValue('PMHQ_TAG', 'latest');
 const pmhqBindHost = envValue('PMHQ_BIND_HOST', '127.0.0.1');
@@ -129,6 +130,39 @@ TimeoutStartSec=900
 WantedBy=qqbot.target
 `);
 
+writeUnit(quadletDir, 'qqbot-embedding.container', `
+[Unit]
+Description=QQBot CPU Text Embedding
+After=network-online.target
+Wants=network-online.target
+PartOf=qqbot.target
+
+[Container]
+Image=${embeddingRuntime.image}
+ContainerName=qqbot-embedding
+PublishPort=127.0.0.1:${embeddingRuntime.port}:8080
+EnvironmentFile=${sharedDir}/.env.embedding
+Volume=${dataDir}/embedding/models:/models:ro,Z
+Exec=-m /models/${embeddingRuntime.model.file} --embedding --pooling last --host 0.0.0.0 --port 8080 -t 4 -c 8192 -b 2048 -ub 2048 -np 4
+PodmanArgs=--memory=1536m --cpus=4 --pids-limit=256
+HealthCmd=curl -fsS http://localhost:8080/health
+HealthInterval=30s
+HealthTimeout=10s
+HealthRetries=3
+HealthStartPeriod=60s
+HealthOnFailure=kill
+Notify=healthy
+Pull=missing
+
+[Service]
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=180
+
+[Install]
+WantedBy=qqbot.target
+`);
+
 writeUnit(systemdDir, 'qqbot-llbot.service', `
 [Unit]
 Description=QQBot LLBot Service
@@ -152,8 +186,8 @@ WantedBy=qqbot.target
 writeUnit(systemdDir, 'qqbot-koishi.service', `
 [Unit]
 Description=QQBot Koishi Service
-After=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service qqbot-voice-tts.service qqbot-voice-asr.service
-Wants=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service qqbot-voice-tts.service qqbot-voice-asr.service
+After=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service qqbot-voice-tts.service qqbot-voice-asr.service qqbot-embedding.service
+Wants=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service qqbot-voice-tts.service qqbot-voice-asr.service qqbot-embedding.service
 PartOf=qqbot.target
 
 [Service]
@@ -167,6 +201,7 @@ RuntimeDirectoryMode=0700
 EnvironmentFile=${server}
 EnvironmentFile=-${runtime}
 EnvironmentFile=${sharedDir}/.env.open-terminal
+EnvironmentFile=${sharedDir}/.env.embedding
 Environment=QQBOT_ENV_BASE_FILE=${server}
 Environment=QQBOT_ENV_OVERRIDE_FILE=${runtime}
 Environment=QQBOT_VOICE_TTS_ENV_FILE=${sharedDir}/.env.voice-tts
@@ -317,7 +352,7 @@ WantedBy=multi-user.target
 writeUnit(systemdDir, 'qqbot.target', `
 [Unit]
 Description=QQBot Application Stack Target
-Wants=qqbot-llbot.service qqbot-koishi.service qqbot-open-terminal.service qqbot-voice-tts.service qqbot-voice-asr.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service
+Wants=qqbot-llbot.service qqbot-koishi.service qqbot-open-terminal.service qqbot-embedding.service qqbot-voice-tts.service qqbot-voice-asr.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service
 After=qqbot-llbot.service
 
 [Install]

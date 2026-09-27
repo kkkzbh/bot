@@ -332,6 +332,31 @@ about 0.1 seconds with roughly 400 MiB resident memory. Enable `inputEnabled` on
 the voice plugin's Config page after the service is healthy. Transcripts reach the
 model prefixed with `（语音）`, in the current turn and in history.
 
+## CPU text embedding
+
+The memory plugin embeds text through a local llama.cpp server running
+Qwen3-Embedding-0.6B (Q8_0 GGUF). `qqbot-embedding.service` is a Quadlet
+container that publishes `http://127.0.0.1:5163` on loopback only, limited to
+4 CPUs and 1.5 GiB. A query takes about 30 ms; the container uses about 1 GiB
+including the mapped model. Vectors are 1024-dimensional and unit-normalized.
+
+- Pinned image, model URL and SHA-256: `deploy/embedding-runtime.json`.
+- Model file: `/opt/qqbot/data/embedding/models/`, mounted read-only.
+- Credential and endpoint: `/opt/qqbot/shared/.env.embedding`
+  (`LLAMA_API_KEY`, `QQBOT_EMBEDDING_BASE_URL`), mode `0600`. The container and
+  Koishi both load this file.
+
+The installer provisions everything through `deploy/provision-embedding.sh`. It
+creates the credential file once, pulls the pinned image when it is missing, and
+downloads the model from huggingface.co when the file is missing or its checksum
+differs. Downloads use the proxy variables in `.env.server`; a failed download
+or checksum mismatch stops the deployment. The service belongs to
+`qqbot.target`, reports ready only after `/health` succeeds, and Koishi starts
+after it. The deploy verifier sends one authenticated embedding request.
+
+To change the model, update the manifest and ship a release. Stored vectors
+record their model and are re-embedded by the memory plugin.
+
 ## Cleanup release prerequisites
 
 Before installing this release, stop Koishi, back up `/opt/qqbot/data/model-config.json`, and remove its top-level `migration` field and the `affinity.analysis` and `memory.extract` bindings. Keep all active bindings, connections, model profiles, and encrypted secrets. The installer validates the document against the shipped schema before activation.

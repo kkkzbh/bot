@@ -123,6 +123,9 @@ plugins:
         maxMessages: 10000
         modelWindowTokens: 32768
         maxOutputTokens: 2048
+      "@qqbot/memory:memory":
+        $label: 记忆
+        retentionDays: 30
       "@qqbot/feature-menu:feature-menu":
         $label: 功能菜单
 

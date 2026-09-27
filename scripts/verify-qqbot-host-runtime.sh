@@ -284,6 +284,28 @@ NODE
   }
   wait_until "CPU voice recognition model is ready" voice_recognition_ready
 fi
+if [[ -f "${QQBOT_DATA_DIR}/../shared/.env.embedding" ]]; then
+  wait_until "embedding service is active" systemd_unit_active qqbot-embedding.service
+  embedding_runtime_ready() {
+    node --input-type=module - "${QQBOT_DATA_DIR}/../shared/.env.embedding" <<'NODE'
+import { readFileSync } from 'node:fs';
+const env = Object.fromEntries(readFileSync(process.argv[2], 'utf8').split('\n')
+  .map(line => line.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean).map(match => [match[1], match[2]]));
+fetch(`${env.QQBOT_EMBEDDING_BASE_URL}/v1/embeddings`, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', authorization: `Bearer ${env.LLAMA_API_KEY}` },
+  body: JSON.stringify({ input: ['ready'] }),
+  signal: AbortSignal.timeout(5000),
+})
+  .then(async response => {
+    const body = await response.json();
+    if (!response.ok || !(body.data?.[0]?.embedding?.length > 0)) throw new Error(`embedding request failed: HTTP ${response.status}`);
+  })
+  .catch(error => { console.error(error.message); process.exitCode = 1; });
+NODE
+  }
+  wait_until "embedding model is ready" embedding_runtime_ready
+fi
 if [[ "${SCOPE}" == "koishi" ]]; then
   exit 0
 fi

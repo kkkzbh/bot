@@ -182,6 +182,7 @@ const keep = new Set([
   'config:native-config',
   '@qqbot/management-console:management-console',
   '@qqbot/group-summary:group-summary',
+  '@qqbot/memory:memory',
   '@qqbot/admin-api:admin-api',
   'database-sqlite:database',
   '@qqbot/model-runtime:model-runtime',
@@ -350,6 +351,11 @@ if ! grep -F "loader apply plugin @qqbot/model-guard" "$LOG_FILE" >/dev/null; th
   exit 1
 fi
 
+
+if ! grep -F "sqlite auto creating table memory_message" "$LOG_FILE" >/dev/null; then
+  echo "Koishi smoke startup did not create the memory message table." >&2
+  exit 1
+fi
 
 if ! grep -F "loader apply plugin @qqbot/admin-api:admin-api" "$LOG_FILE" >/dev/null; then
   echo "Koishi smoke startup did not load admin-api plugin." >&2

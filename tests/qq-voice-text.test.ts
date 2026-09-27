@@ -6,7 +6,7 @@ import { createChatReplyV1Response, createExecutorInputMessage, createHarness, c
 
 describe('qq voice plugin / text', () => {
   it.each(['text', 'tool'])('delivers private %s replies as chat lines and preserves explicit blocks', async (mode) => {
-    const { ready, getExecutor, bot, chatluna } = createHarness();
+    const { ready, getExecutor, bot, chatluna, ctx } = createHarness();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
     vi.useFakeTimers();
     await ready();
@@ -47,6 +47,9 @@ describe('qq voice plugin / text', () => {
     expect(chatluna.reconcileDeliveredHistory).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId: 'conv-private-lines' }), expected.join('\n'),
     );
+    expect(ctx.emit).toHaveBeenCalledWith('qqbot/reply-delivered', expect.objectContaining({
+      conversationKey: `onebot:${bot.selfId}:private:u1`, speakerIds: [session.userId], text: expected.join('\n'),
+    }));
   });
 
   it('executes a text structured reply through the executor and normalizes the tail to visible history', async () => {
