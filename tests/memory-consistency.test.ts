@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Context as KoishiContext, Session } from 'koishi';
 import type { ModelRuntimeClient } from '../src/plugins/model-config/runtime-client.js';
@@ -38,6 +38,7 @@ type Runtime = Pick<ModelRuntimeClient, 'resolve' | 'executeChat'>;
 
 beforeEach(async () => {
   now = new Date(2026, 8, 27, 10, 0, 0).getTime();
+  await mkdir(join(process.cwd(), '.runtime/tmp'), { recursive: true });
   directory = await mkdtemp(join(process.cwd(), '.runtime/tmp/memory-consistency-'));
   ctx = new Context();
   ctx.plugin(sqlite, { path: join(directory, 'audit.db') });
