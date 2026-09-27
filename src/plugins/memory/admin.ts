@@ -2,6 +2,7 @@ import { $, type Context } from 'koishi';
 import type { MemoryAdminServiceLike, MemoryConsolidationResult, MemoryOverviewResponse } from '../../admin/contracts/memory.js';
 import type { MemoryConfig } from '../../types/memory.js';
 import { CONSOLIDATION_KEY, type MemoryConsolidator } from './consolidation.js';
+import { invalidateProfile } from './state.js';
 import { TABLES } from './schema.js';
 import { nextNightlyAt, type MemorySegmenter } from './segmenter.js';
 import type { MemoryStore } from './store.js';
@@ -115,14 +116,16 @@ export class MemoryAdminService implements MemoryAdminServiceLike {
 
   /** Removes a fact outright, including its history, and lets the profile be rebuilt without it. */
   async deleteFact(id: number): Promise<boolean> {
-    const [fact] = await this.database.get(TABLES.fact, { id });
-    if (!fact) return false;
+    let deleted = false;
     await this.database.withTransaction(async (database) => {
+      const [fact] = await database.get(TABLES.fact, { id });
+      if (!fact) return;
       await database.set(TABLES.fact, { supersededBy: id }, { supersededBy: null });
       await database.remove(TABLES.fact, { id });
-      await database.set(TABLES.profile, { userKey: fact.userKey }, { dirty: true, updatedAt: this.now() });
+      await invalidateProfile(database, fact.userKey, '', this.now());
+      deleted = true;
     });
-    return true;
+    return deleted;
   }
 
   deleteUser(userKey: string) {

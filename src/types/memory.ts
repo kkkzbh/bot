@@ -31,6 +31,7 @@ export type MemorySegmentTrigger = 'window' | 'expiry';
 /** A run of L1 messages extracted together into L2 episodes and L3 facts. */
 export interface MemorySegment {
   id: number;
+  runToken: string | null;
   conversationKey: string;
   status: MemorySegmentStatus;
   trigger: MemorySegmentTrigger | null;
@@ -98,6 +99,7 @@ export interface MemoryFact {
 /** L3 profile; rebuilt from facts when marked dirty. */
 export interface MemoryProfile {
   userKey: string;
+  revision: string;
   displayName: string;
   profile: string;
   dirty: boolean;
@@ -169,4 +171,3 @@ declare module 'koishi' {
     'qqbot/reply-delivered'(event: ReplyDeliveredEvent): void;
   }
 }
-

@@ -2,8 +2,9 @@ import type { Context, Logger } from 'koishi';
 import { z } from 'zod';
 import type { ModelRuntimeClient } from '../model-config/index.js';
 import type { MemoryConsolidationResult } from '../../admin/contracts/memory.js';
-import { MemoryError, type MemoryConfig, type MemoryFact } from '../../types/memory.js';
+import { MemoryError, type MemoryConfig, type MemoryFact, type MemoryProfile } from '../../types/memory.js';
 import { fromVectorBuffer, similarity, toVectorBuffer, type EmbeddingClient } from './embedding-client.js';
+import { assertProfileRevisions, invalidateProfile, MemorySnapshotChanged } from './state.js';
 import { TABLES } from './schema.js';
 import { memoryDiagnostic } from './worker.js';
 
@@ -51,6 +52,7 @@ export function findDecayed(facts: readonly MemoryFact[], maxActive: number, now
 
 /** Periodic upkeep: merge duplicates, decay unused facts, rebuild profiles and re-embed after a model change. */
 export class MemoryConsolidator {
+  private readonly shutdown = new AbortController();
   private running: Promise<MemoryConsolidationResult> | null = null;
 
   constructor(
@@ -61,6 +63,12 @@ export class MemoryConsolidator {
     private readonly logger: Pick<Logger, 'info' | 'warn'>,
     private readonly now: () => number = Date.now,
   ) {}
+
+  async stop(): Promise<void> {
+    this.shutdown.abort(new Error('memory consolidation stopped'));
+    try { await this.running; }
+    catch (error) { if (error !== this.shutdown.signal.reason) throw error; }
+  }
 
   get isRunning(): boolean {
     return this.running !== null;
@@ -78,6 +86,7 @@ export class MemoryConsolidator {
   }
 
   run(trigger: MemoryConsolidationResult['trigger']): Promise<MemoryConsolidationResult> {
+    this.shutdown.signal.throwIfAborted();
     if (this.running) throw new MemoryError('busy', 'memory consolidation is already running');
     this.running = this.execute(trigger).finally(() => { this.running = null; });
     return this.running;
@@ -89,8 +98,9 @@ export class MemoryConsolidator {
     };
     const fail = (userKey: string | null, error: unknown, stage: string) => {
       const diagnostic = memoryDiagnostic(error, stage);
-      result.failures.push({ userKey, stage: String(diagnostic.stage), message: String(diagnostic.message) });
-      this.logger.warn('memory consolidation failed: user=%s diagnostic=%s', userKey ?? '-', JSON.stringify({ ...diagnostic, operation: 'consolidate' }));
+      diagnostic.operation = 'consolidate';
+      result.failures.push({ userKey, stage: String(diagnostic.stage), message: String(diagnostic.message), diagnostic });
+      this.logger.warn('memory consolidation failed: user=%s diagnostic=%s', userKey ?? '-', JSON.stringify(diagnostic));
     };
     try {
       result.reembedded = await this.reembed();
@@ -102,29 +112,47 @@ export class MemoryConsolidator {
       result.users++;
       let stage = 'merge';
       try {
-        const facts = await this.database.get(TABLES.fact, { userKey: profile.userKey, invalidAt: { $exists: false } });
-        const now = this.now();
-        const merges = findMergeable(facts);
-        for (const { drop, keep } of merges) {
-          await this.database.set(TABLES.fact, { id: drop.id }, { invalidAt: now, invalidReason: 'merged', supersededBy: keep.id, updatedAt: now });
-        }
-        result.merged += merges.length;
-        stage = 'decay';
-        const dropped = new Set(merges.map(({ drop }) => drop.id));
-        const remaining = facts.filter((fact) => !dropped.has(fact.id));
-        const decayed = findDecayed(remaining, this.config.maxActiveFacts, now);
-        if (decayed.length) await this.database.set(TABLES.fact, { id: decayed.map((fact) => fact.id) }, { invalidAt: now, invalidReason: 'decay', updatedAt: now });
-        result.decayed += decayed.length;
+        this.shutdown.signal.throwIfAborted();
+        let snapshot: MemoryProfile | undefined;
+        let remaining: MemoryFact[] = [];
+        await this.database.withTransaction(async (database) => {
+          const [current] = await database.get(TABLES.profile, { userKey: profile.userKey, dirty: true });
+          if (!current) return;
+          const facts = await database.get(TABLES.fact, { userKey: profile.userKey, invalidAt: { $exists: false } });
+          const now = this.now();
+          const merges = findMergeable(facts);
+          for (const { drop, keep } of merges) {
+            await database.set(TABLES.fact, { id: drop.id }, { invalidAt: now, invalidReason: 'merged', supersededBy: keep.id, updatedAt: now });
+          }
+          stage = 'decay';
+          const dropped = new Set(merges.map(({ drop }) => drop.id));
+          remaining = facts.filter(fact => !dropped.has(fact.id));
+          const decayed = findDecayed(remaining, this.config.maxActiveFacts, now);
+          if (decayed.length) await database.set(TABLES.fact, { id: decayed.map(fact => fact.id) }, { invalidAt: now, invalidReason: 'decay', updatedAt: now });
+          const gone = new Set(decayed.map(fact => fact.id));
+          remaining = remaining.filter(fact => !gone.has(fact.id));
+          await invalidateProfile(database, profile.userKey, '', now);
+          [snapshot] = await database.get(TABLES.profile, { userKey: profile.userKey });
+          result.merged += merges.length;
+          result.decayed += decayed.length;
+        });
+        if (!snapshot) continue;
         stage = 'profile';
-        const gone = new Set(decayed.map((fact) => fact.id));
-        const text = await this.buildProfile(profile.displayName, remaining.filter((fact) => !gone.has(fact.id)));
+        const text = await this.buildProfile(snapshot.displayName, remaining);
         if (text === null) continue;
-        await this.database.set(TABLES.profile, { userKey: profile.userKey }, { profile: text, dirty: false, updatedAt: this.now() });
+        await this.database.withTransaction(async (database) => {
+          this.shutdown.signal.throwIfAborted();
+          await assertProfileRevisions(database, [snapshot!]);
+          await database.set(TABLES.profile, { userKey: profile.userKey }, { profile: text, dirty: false, updatedAt: this.now() });
+        });
         result.profiles++;
       } catch (error) {
+        this.shutdown.signal.throwIfAborted();
+        if (error instanceof MemorySnapshotChanged) continue;
         fail(profile.userKey, error, stage);
       }
     }
+    this.shutdown.signal.throwIfAborted();
     result.finishedAt = this.now();
     await this.database.upsert(TABLES.maintenance, [{ key: CONSOLIDATION_KEY, lastRunAt: result.startedAt, lastResult: result, lastError: null }]);
     this.logger.info('memory consolidation finished: %s', JSON.stringify({ ...result, failures: result.failures.length }));
@@ -151,7 +179,7 @@ export class MemoryConsolidator {
         temperature: 0.2,
         maxOutputTokens: 1024,
       },
-      signal: AbortSignal.timeout(this.config.requestTimeoutMs),
+      signal: AbortSignal.any([this.shutdown.signal, AbortSignal.timeout(this.config.requestTimeoutMs)]),
     });
     try {
       return z.object({ profile: z.string().trim().max(PROFILE_MAX_CHARS * 2) }).strict().parse(JSON.parse(response.text)).profile.slice(0, PROFILE_MAX_CHARS);
@@ -166,9 +194,10 @@ export class MemoryConsolidator {
     let count = 0;
     for (const table of [TABLES.fact, TABLES.episode] as const) {
       while (true) {
+        this.shutdown.signal.throwIfAborted();
         const rows = await this.database.get(table, { embeddingModel: { $ne: model } }, { limit: REEMBED_BATCH }) as Array<{ id: number; content?: string; summary?: string }>;
         if (!rows.length) break;
-        const vectors = await this.embeddings.embedDocuments(rows.map((row) => row.content ?? row.summary ?? ''));
+        const vectors = await this.embeddings.embedDocuments(rows.map((row) => row.content ?? row.summary ?? ''), this.shutdown.signal);
         for (const [index, row] of rows.entries()) {
           await this.database.set(table, { id: row.id }, { embedding: toVectorBuffer(vectors[index]!), embeddingModel: model });
         }

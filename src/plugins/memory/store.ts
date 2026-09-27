@@ -3,6 +3,7 @@ import type { MemoryEpisode, MemoryFact, MemoryFactCategory, MemoryMessage, Memo
 import { memoryVisibility, type MemoryAccess, type MemoryVisibility } from './access.js';
 import { fromVectorBuffer, similarity, toVectorBuffer, type EmbeddingClient } from './embedding-client.js';
 import { bm25Scores } from './lexical.js';
+import { assertProfileRevisions, ensureProfile, invalidateProfile } from './state.js';
 import { TABLES } from './schema.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -128,16 +129,23 @@ export class MemoryStore {
 
   /** Stores a fact the requester asked to keep, replacing a near-identical active one. */
   async remember(access: MemoryAccess, input: { content: string; category: MemoryFactCategory; sensitive: boolean; displayName: string }): Promise<{ fact: MemoryFact; replaced: number | null }> {
+    let revision!: Awaited<ReturnType<typeof ensureProfile>>;
+    await this.database.withTransaction(async (database) => {
+      revision = await ensureProfile(database, access.requesterKey, input.displayName, this.now());
+    });
     const [vector] = await this.documentEmbeddings.embedDocuments([input.content]);
     const now = this.now();
-    const active = await this.database.get(TABLES.fact, { userKey: access.requesterKey, invalidAt: { $exists: false } });
-    const duplicate = active
-      .map((fact) => ({ fact, score: similarity(vector!, fromVectorBuffer(fact.embedding)) }))
-      .filter(({ score }) => score >= DUPLICATE_SIMILARITY)
-      .sort((a, b) => b.score - a.score)[0]?.fact;
     const sensitivity: MemorySensitivity = input.sensitive ? 'sensitive' : access.isDirect ? 'private' : 'open';
     let fact!: MemoryFact;
+    let replaced: number | null = null;
     await this.database.withTransaction(async (database) => {
+      await assertProfileRevisions(database, [revision]);
+      const active = await database.get(TABLES.fact, { userKey: access.requesterKey, invalidAt: { $exists: false } });
+      const duplicate = active
+        .map((fact) => ({ fact, score: similarity(vector!, fromVectorBuffer(fact.embedding)) }))
+        .filter(({ score }) => score >= DUPLICATE_SIMILARITY)
+        .sort((a, b) => b.score - a.score)[0]?.fact;
+      replaced = duplicate?.id ?? null;
       fact = await database.create(TABLES.fact, {
         userKey: access.requesterKey, content: input.content, category: input.category, importance: 4, sensitivity,
         origin: 'agent_tool', sourceConversationKey: access.conversationKey, sourceMessageIds: [], validFrom: now,
@@ -147,21 +155,23 @@ export class MemoryStore {
       if (duplicate) {
         await database.set(TABLES.fact, { id: duplicate.id }, { invalidAt: now, invalidReason: 'superseded', supersededBy: fact.id, updatedAt: now });
       }
-      await this.markProfileDirty(database, access.requesterKey, input.displayName, now);
+      await invalidateProfile(database, access.requesterKey, input.displayName, now);
     });
-    return { fact, replaced: duplicate?.id ?? null };
+    return { fact, replaced };
   }
 
   /** Invalidates one of the requester's own active facts; false when it is not theirs or already gone. */
   async forget(requesterKey: string, factId: number): Promise<boolean> {
-    const [fact] = await this.database.get(TABLES.fact, { id: factId, userKey: requesterKey, invalidAt: { $exists: false } });
-    if (!fact) return false;
-    const now = this.now();
+    let forgotten = false;
     await this.database.withTransaction(async (database) => {
+      const [fact] = await database.get(TABLES.fact, { id: factId, userKey: requesterKey, invalidAt: { $exists: false } });
+      if (!fact) return;
+      const now = this.now();
       await database.set(TABLES.fact, { id: factId }, { invalidAt: now, invalidReason: 'user_request', updatedAt: now });
-      await this.markProfileDirty(database, requesterKey, '', now);
+      await invalidateProfile(database, requesterKey, '', now);
+      forgotten = true;
     });
-    return true;
+    return forgotten;
   }
 
   async activeFacts(userKey: string): Promise<MemoryFact[]> {
@@ -174,12 +184,12 @@ export class MemoryStore {
 
   /** Removes everything remembered about a user: facts, profile, settings, their episodes and raw messages. */
   async forgetUser(userKey: string): Promise<{ facts: number; episodes: number; messages: number }> {
-    const links = await this.database.get(TABLES.episodeParticipant, { userKey });
-    const episodeIds = [...new Set(links.map((link) => link.episodeId))];
-    const replies = (await this.database.get(TABLES.message, { fromBot: true }, ['id', 'replyToUserKeys']))
-      .filter((reply) => reply.replyToUserKeys.length === 1 && reply.replyToUserKeys[0] === userKey);
-    let counts = { facts: 0, episodes: episodeIds.length, messages: 0 };
+    let counts = { facts: 0, episodes: 0, messages: 0 };
     await this.database.withTransaction(async (database) => {
+      const links = await database.get(TABLES.episodeParticipant, { userKey });
+      const episodeIds = [...new Set(links.map((link) => link.episodeId))];
+      const replies = (await database.get(TABLES.message, { fromBot: true }, ['id', 'replyToUserKeys']))
+        .filter((reply) => reply.replyToUserKeys.length === 1 && reply.replyToUserKeys[0] === userKey);
       const facts = await database.remove(TABLES.fact, { userKey });
       if (episodeIds.length) {
         await database.remove(TABLES.episodeParticipant, { episodeId: episodeIds });
@@ -200,13 +210,6 @@ export class MemoryStore {
     for (const fact of await this.database.get(TABLES.fact, { id: [...factIds] }, ['id', 'recallCount'])) {
       await this.database.set(TABLES.fact, { id: fact.id }, { recallCount: fact.recallCount + 1, lastRecalledAt: now });
     }
-  }
-
-  private async markProfileDirty(database: Context['database'], userKey: string, displayName: string, now: number): Promise<void> {
-    const [existing] = await database.get(TABLES.profile, { userKey });
-    await database.upsert(TABLES.profile, [{
-      userKey, displayName: displayName || existing?.displayName || '', profile: existing?.profile ?? '', dirty: true, updatedAt: now,
-    }]);
   }
 
   private async pendingSegments(ids: Array<number | null>): Promise<Set<number>> {

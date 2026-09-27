@@ -15,7 +15,7 @@ export const memoryConsolidationResultSchema = z.object({
   decayed: z.number(),
   profiles: z.number(),
   reembedded: z.number(),
-  failures: z.array(z.object({ userKey: z.string().nullable(), stage: z.string(), message: z.string() })),
+  failures: z.array(z.object({ userKey: z.string().nullable(), stage: z.string(), message: z.string(), diagnostic: diagnosticSchema })),
 });
 
 export const memoryOverviewResponseSchema = z.object({

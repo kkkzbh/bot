@@ -104,16 +104,18 @@ it('re-embeds vectors of an older model and keeps profiles dirty while extractio
   expect(row!.embeddingModel).toBe('model-v2');
   expect(Array.from(fromVectorBuffer(row!.embedding))).toEqual([0, 0, 1]);
   expect(embedded).toEqual(['用户喜欢猫']);
-  expect(await ctx.database.get(TABLES.profile, {})).toEqual([expect.objectContaining({ profile: '旧画像', dirty: true })]);
+  expect(await ctx.database.get(TABLES.profile, {})).toEqual([expect.objectContaining({ profile: '', dirty: true })]);
 });
 
 it('records the failing user and stage and runs only once the interval has passed', async () => {
   await fact('用户喜欢吃辣', [1, 0, 0]);
   await ctx.database.upsert(TABLES.profile, [{ userKey: ME, displayName: '小王', profile: '', dirty: true, updatedAt: NOW }]);
-  executeChat.mockRejectedValueOnce(new Error('upstream HTTP 429'));
+  executeChat.mockRejectedValueOnce(Object.assign(new Error('upstream HTTP 429'), { status: 429 }));
   expect(await consolidator.due()).toBe(true);
 
-  expect((await consolidator.run('schedule')).failures).toEqual([{ userKey: ME, stage: 'profile', message: 'upstream HTTP 429' }]);
+  const result = await consolidator.run('schedule');
+  expect(result.failures).toMatchObject([{ userKey: ME, stage: 'profile', message: 'upstream HTTP 429', diagnostic: { operation: 'consolidate', stage: 'profile' } }]);
+  expect((await ctx.database.get(TABLES.maintenance, {}))[0]!.lastResult).toEqual(result);
 
   now = NOW + 6 * DAY;
   expect(await consolidator.due()).toBe(false);

@@ -24,6 +24,7 @@ export function ensureMemoryTables(ctx: Context): void {
     indexes: [['conversationKey', 'at'], ['senderKey', 'at'], ['at'], ['segmentId']],
   });
   ctx.model.extend(TABLES.segment, {
+    runToken: { type: 'string', nullable: true },
     id: 'unsigned', conversationKey: 'string', status: 'string', trigger: { type: 'string', nullable: true },
     tokenCount: 'unsigned', messageCount: 'unsigned', firstAt: 'double', lastAt: 'double',
     closedAt: { type: 'double', nullable: true }, runAfter: { type: 'double', nullable: true },
@@ -46,6 +47,7 @@ export function ensureMemoryTables(ctx: Context): void {
     recallCount: 'unsigned', lastRecalledAt: { type: 'double', nullable: true }, createdAt: 'double', updatedAt: 'double',
   }, { autoInc: true, indexes: [['userKey', 'invalidAt']] });
   ctx.model.extend(TABLES.profile, {
+    revision: { type: 'string', initial: '' },
     userKey: 'string', displayName: 'string', profile: 'text', dirty: 'boolean', updatedAt: 'double',
   }, { primary: 'userKey' });
   ctx.model.extend(TABLES.userSetting, {

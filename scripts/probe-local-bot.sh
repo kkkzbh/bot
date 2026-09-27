@@ -1128,6 +1128,12 @@ async function main() {
                     throw new Error('isolated binding ownership changed before cleanup')
                   }
                 }
+                if (this.app.qqbotMemory) {
+                  await this.app.qqbotMemory.deleteUser('onebot:' + fakeUserId)
+                  const memoryConversationKey = 'onebot:' + bot.selfId + ':group:' + fakeGroupId
+                  await db.remove('memory_message', { conversationKey: memoryConversationKey })
+                  await db.remove('memory_segment', { conversationKey: memoryConversationKey })
+                }
                 await db.remove('chatluna_message', { conversationId: isolatedRoom.conversationId })
                 await db.remove('chatluna_conversation', {
                   id: isolatedRoom.conversationId,

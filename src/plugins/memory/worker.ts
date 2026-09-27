@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import type { Context, Logger } from 'koishi';
 import { ModelConfigError, serializeModelConfigDiagnostic, type ModelRuntimeClient } from '../model-config/index.js';
 import { redactAdminLogContent } from '../shared/log-redaction.js';
-import { MemoryError, type MemoryConfig, type MemoryFact, type MemoryMessage, type MemorySegment, type MemorySensitivity } from '../../types/memory.js';
+import { MemoryError, type MemoryConfig, type MemoryFact, type MemoryMessage, type MemorySegment, type MemoryProfile, type MemorySensitivity } from '../../types/memory.js';
 import { fromVectorBuffer, similarity, toVectorBuffer, type EmbeddingClient } from './embedding-client.js';
 import { buildExtractionRequest, parseExtraction, validateExtraction, type ExtractionInput, type ValidatedExtraction } from './extraction.js';
+import { assertProfileRevisions, ensureProfile, invalidateProfile, MemorySnapshotChanged } from './state.js';
 import { TABLES } from './schema.js';
 import { nextNightlyAt } from './segmenter.js';
 
@@ -14,6 +16,8 @@ const MAX_PARTICIPANTS = 20;
 const CANDIDATES_PER_USER = 10;
 const MIN_MEANINGFUL_MESSAGES = 5;
 const MAX_OUTPUT_TOKENS = 4096;
+
+type ClaimedSegment = MemorySegment & { runToken: string };
 
 type ModelRuntime = Pick<ModelRuntimeClient, 'resolve' | 'executeChat'>;
 
@@ -44,6 +48,7 @@ export class MemoryExtractionWorker {
   private timer: NodeJS.Timeout | null = null;
   private running: Promise<void> | null = null;
   private rerun = false;
+  private activeRun: Promise<boolean> | null = null;
   private disabledLogged = false;
   private readonly shutdown = new AbortController();
 
@@ -58,14 +63,16 @@ export class MemoryExtractionWorker {
 
   async start(): Promise<void> {
     // A segment left processing by a stopped runtime is retried from the start.
-    await this.database.set(TABLES.segment, { status: 'processing' }, { status: 'queued', runAfter: this.now() });
+    await this.database.set(TABLES.segment, { status: 'processing' }, { status: 'queued', runAfter: this.now(), runToken: null });
     this.wake();
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
     this.shutdown.abort(new Error('memory worker stopped'));
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    await this.activeRun;
+    await this.running;
   }
 
   wake(): void {
@@ -99,9 +106,15 @@ export class MemoryExtractionWorker {
   }
 
   /** Handles the next due segment; returns false when nothing is due. */
-  async runOnce(): Promise<boolean> {
+  runOnce(): Promise<boolean> {
+    if (this.shutdown.signal.aborted) return Promise.resolve(false);
+    if (!this.activeRun) this.activeRun = this.extractNext().finally(() => { this.activeRun = null; });
+    return this.activeRun;
+  }
+
+  private async extractNext(): Promise<boolean> {
     const now = this.now();
-    const [segment] = await this.database.get(TABLES.segment, { status: 'queued', runAfter: { $lte: now } }, { sort: { runAfter: 'asc', id: 'asc' }, limit: 1 });
+    let [segment] = await this.database.get(TABLES.segment, { status: 'queued', runAfter: { $lte: now } }, { sort: { runAfter: 'asc', id: 'asc' }, limit: 1 });
     if (!segment) return false;
     const binding = this.modelRuntime.resolve('memory.extract');
     if (binding.mode === 'disabled') {
@@ -117,34 +130,46 @@ export class MemoryExtractionWorker {
       return true;
     }
     const attempts = segment.attempts + 1;
-    await this.database.set(TABLES.segment, { id: segment.id }, { status: 'processing', attempts });
+    const runToken = randomUUID();
+    const claimed = await this.database.set(TABLES.segment, { id: segment.id, status: 'queued' }, { status: 'processing', attempts, runToken });
+    if (!claimed.matched) return false;
+    segment = { ...segment, status: 'processing', attempts, runToken };
     let stage = 'load';
     try {
-      const outcome = await this.process(segment, (next) => { stage = next; });
-      await this.database.set(TABLES.segment, { id: segment.id }, {
-        status: outcome.skipped ? 'skipped' : 'done', processedAt: this.now(), outcome, lastError: null,
-      });
+      await this.process({ ...segment, runToken }, (next) => { stage = next; });
     } catch (error) {
+      const query = { id: segment.id, status: 'processing' as const, runToken };
+      if (error instanceof MemorySnapshotChanged || this.shutdown.signal.aborted) {
+        await this.database.set(TABLES.segment, query, { status: 'queued', runToken: null, attempts: attempts - 1, runAfter: this.now() });
+        return true;
+      }
       const diagnostic = memoryDiagnostic(error, stage);
       this.logger.warn('segment=%d conversation=%s attempt=%d diagnostic=%s', segment.id, segment.conversationKey, attempts, JSON.stringify(diagnostic));
       const delay = RETRY_DELAYS_MS[attempts - 1];
-      await this.database.set(TABLES.segment, { id: segment.id }, delay === undefined
-        ? { status: 'failed', lastError: diagnostic }
-        : { status: 'queued', runAfter: this.now() + delay, lastError: diagnostic });
+      await this.database.set(TABLES.segment, query, delay === undefined
+        ? { status: 'failed', runToken: null, lastError: diagnostic }
+        : { status: 'queued', runToken: null, runAfter: this.now() + delay, lastError: diagnostic });
     }
     return true;
   }
 
-  private async process(segment: MemorySegment, enter: (stage: string) => void): Promise<Record<string, unknown> & { skipped?: boolean }> {
+  private async process(segment: ClaimedSegment, enter: (stage: string) => void): Promise<void> {
     const signal = this.shutdown.signal;
-    const messages = await this.database.get(TABLES.message, { segmentId: segment.id }, { sort: { id: 'asc' } });
+    let messages: MemoryMessage[] = [];
+    let context: MemoryMessage[] = [];
+    const profiles: MemoryProfile[] = [];
+    await this.database.withTransaction(async (database) => {
+      messages = await database.get(TABLES.message, { segmentId: segment.id }, { sort: { id: 'asc' } });
+      context = messages.length ? (await database.get(TABLES.message, {
+        conversationKey: segment.conversationKey, id: { $lt: messages[0]!.id },
+      }, { sort: { id: 'desc' }, limit: CONTEXT_MESSAGES })).reverse() : [];
+      const people = new Map([...context, ...messages].filter(message => !message.fromBot).map(message => [message.senderKey, message.senderName]));
+      for (const [userKey, displayName] of people) profiles.push(await ensureProfile(database, userKey, displayName, this.now()));
+    });
     const spoken = messages.filter((message) => !message.fromBot && meaningfulLength(message.text) >= 4);
     enter('filter');
-    if (spoken.length < MIN_MEANINGFUL_MESSAGES) return { skipped: true, reason: `only ${spoken.length} meaningful messages` };
-    if (new Set(spoken.map((message) => message.text.trim())).size < spoken.length * 0.3) return { skipped: true, reason: 'repeated messages' };
-    const context = messages.length ? (await this.database.get(TABLES.message, {
-      conversationKey: segment.conversationKey, id: { $lt: messages[0]!.id },
-    }, { sort: { id: 'desc' }, limit: CONTEXT_MESSAGES })).reverse() : [];
+    if (spoken.length < MIN_MEANINGFUL_MESSAGES) return this.complete(segment, { skipped: true, reason: `only ${spoken.length} meaningful messages` });
+    if (new Set(spoken.map((message) => message.text.trim())).size < spoken.length * 0.3) return this.complete(segment, { skipped: true, reason: 'repeated messages' });
 
     enter('candidates');
     const candidates = await this.candidates(spoken, signal);
@@ -171,7 +196,7 @@ export class MemoryExtractionWorker {
     const vectors = await this.embeddings.embedDocuments(texts, signal);
 
     enter('apply');
-    return this.apply(segment, messages, extraction, vectors);
+    await this.apply(segment, messages, extraction, vectors, profiles, [...context, ...messages].map(message => message.id));
   }
 
   /** The active facts of each speaker closest to what they said in this segment. */
@@ -192,7 +217,7 @@ export class MemoryExtractionWorker {
     return result;
   }
 
-  private async apply(segment: MemorySegment, messages: MemoryMessage[], extraction: ValidatedExtraction, vectors: Float32Array[]) {
+  private async apply(segment: ClaimedSegment, messages: MemoryMessage[], extraction: ValidatedExtraction, vectors: Float32Array[], profiles: MemoryProfile[], sourceIds: number[]) {
     const now = this.now();
     const byId = new Map(messages.map((message) => [message.id, message]));
     const base: MemorySensitivity = segment.conversationKey.split(':')[2] === 'private' ? 'private' : 'open';
@@ -205,6 +230,12 @@ export class MemoryExtractionWorker {
     let vectorIndex = 0;
 
     await this.database.withTransaction(async (database) => {
+      this.shutdown.signal.throwIfAborted();
+      const [current] = await database.get(TABLES.segment, { id: segment.id, status: 'processing', runToken: segment.runToken });
+      if (!current) throw new MemorySnapshotChanged();
+      await assertProfileRevisions(database, profiles);
+      const sources = await database.get(TABLES.message, { id: sourceIds }, ['id']);
+      if (sources.length !== sourceIds.length) throw new MemorySnapshotChanged();
       for (const episode of extraction.episodes) {
         const at = episode.keyMessageIds.map((id) => byId.get(id)!.at);
         const created = await database.create(TABLES.episode, {
@@ -239,17 +270,19 @@ export class MemoryExtractionWorker {
         counts[fact.op]++;
       }
       if (sensitiveMessageIds.size) await database.set(TABLES.message, { id: [...sensitiveMessageIds] }, { sensitivity: 'sensitive' });
-      if (touchedUsers.size) {
-        const existing = new Map((await database.get(TABLES.profile, { userKey: [...touchedUsers] })).map((profile) => [profile.userKey, profile]));
-        const names = new Map(messages.filter((message) => !message.fromBot).map((message) => [message.senderKey, message.senderName]));
-        await database.upsert(TABLES.profile, [...touchedUsers].map((userKey) => ({
-          userKey, displayName: names.get(userKey) ?? existing.get(userKey)?.displayName ?? '',
-          profile: existing.get(userKey)?.profile ?? '', dirty: true, updatedAt: now,
-        })));
-      }
+      const names = new Map(messages.filter(message => !message.fromBot).map(message => [message.senderKey, message.senderName]));
+      for (const userKey of touchedUsers) await invalidateProfile(database, userKey, names.get(userKey) ?? '', now);
+      const rejectedReasons: Record<string, number> = {};
+      for (const reason of rejected) rejectedReasons[reason] = (rejectedReasons[reason] ?? 0) + 1;
+      await this.complete(segment, { episodes: extraction.episodes.length, facts: counts, rejected: rejected.length, rejectedReasons }, database);
     });
-    const rejectedReasons: Record<string, number> = {};
-    for (const reason of rejected) rejectedReasons[reason] = (rejectedReasons[reason] ?? 0) + 1;
-    return { episodes: extraction.episodes.length, facts: counts, rejected: rejected.length, rejectedReasons };
+  }
+
+  private async complete(segment: ClaimedSegment, outcome: Record<string, unknown> & { skipped?: boolean }, database = this.database): Promise<void> {
+    this.shutdown.signal.throwIfAborted();
+    const result = await database.set(TABLES.segment, { id: segment.id, status: 'processing', runToken: segment.runToken }, {
+      status: outcome.skipped ? 'skipped' : 'done', runToken: null, processedAt: this.now(), outcome, lastError: null,
+    });
+    if (!result.matched) throw new MemorySnapshotChanged();
   }
 }

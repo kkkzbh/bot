@@ -120,7 +120,9 @@ export function apply(ctx: Context, config: Config): void {
     await worker?.start().catch((error) => logger.warn('memory worker start failed: %s', describe(error)));
   });
   ctx.setInterval(maintain, MAINTENANCE_INTERVAL_MS);
-  ctx.on('dispose', () => worker?.stop());
+  ctx.on('dispose', async () => {
+    await Promise.all([worker?.stop(), consolidator.stop()]);
+  });
 
   // Consolidation checks each night whether its interval has passed.
   const scheduleConsolidation = () => {
@@ -150,7 +152,7 @@ export function apply(ctx: Context, config: Config): void {
         const { context: memory, factIds } = await recallForTurn(store, session, context.options?.inputMessage?.content, logger);
         if (memory) {
           registerPromptFragment(conversationId, {
-            source: 'qqbot_user_memory', title: 'Long-term Memory', authority: 'reference', trust: 'trusted',
+            source: 'qqbot_user_memory', title: 'Long-term Memory', authority: 'reference', trust: 'untrusted',
             ttl: 'turn', channel: 'required', payload: { kind: 'json', value: memory },
           });
           store.markRecalled(factIds).catch((error) => logger.warn('memory recall bookkeeping failed: %s', describe(error)));

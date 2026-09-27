@@ -85,7 +85,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  worker.stop();
+  await worker.stop();
   await ctx.stop();
   await rm(directory, { recursive: true, force: true });
 });
