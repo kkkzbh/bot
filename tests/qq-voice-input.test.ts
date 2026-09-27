@@ -32,6 +32,27 @@ describe('qq voice plugin / input', () => {
     });
   });
 
+  it('replaces a voice-only message with its transcript so ChatLuna does not read the audio again', async () => {
+    const { inbound, bot } = createHarness();
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === 'https://example.com/input.amr') return new Response(Uint8Array.from([1, 2, 3]), { status: 200 });
+      if (url === 'http://127.0.0.1:8081/transcribe' && init?.method === 'POST') {
+        return Response.json({ text: '转写内容', language: 'zh', durationMs: 1_500 });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    }));
+    // Koishi joins every non-mention element into stripped content, including the voice itself.
+    const session = createSession(bot, {
+      content: '<audio src="https://example.com/input.amr"/>',
+      strippedContent: '<audio src="https://example.com/input.amr"/>',
+    });
+
+    await inbound(session, async () => session.content);
+
+    expect(session.content).toBe('转写内容');
+  });
+
   it('skips ordinary group voice input outside the natural trigger whitelist before ASR', async () => {
     const { inbound, bot } = createHarness({
       naturalTriggerGroups: ['group-100'],

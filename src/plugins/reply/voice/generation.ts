@@ -699,7 +699,10 @@ function estimateWavDurationMs(bytes: Uint8Array): number | null {
 }
 
 function getTextInputContent(session: SessionWithVoiceState): string {
-  const stripped = session.stripped?.content?.trim();
+  // Koishi's stripped content still carries the <audio> markup of a voice message.
+  const stripped = session.stripped?.content
+    ? h.parse(session.stripped.content).filter((element) => element.type !== 'audio').join('').trim()
+    : '';
   if (stripped) return stripped;
   return extractTextContentWithoutVoice(session.content ?? '');
 }
