@@ -239,7 +239,8 @@ onMounted(() => void refresh());
           </div>
           <el-button type="danger" plain size="small" :loading="busy === 'user'" @click="removeUser"><Trash2 :size="14" />删除全部记忆</el-button>
         </header>
-        <p class="profile" :class="{ muted: !detail.profile }">{{ detail.profile || '画像将在下次整理时生成' }}</p>
+        <p v-if="detail.profile" class="profile">{{ detail.profile }}</p>
+        <p v-else-if="detail.profileDirty" class="profile muted">画像将在下次整理时生成</p>
 
         <h3>事实</h3>
         <ul class="facts">
@@ -295,7 +296,7 @@ onMounted(() => void refresh());
 
 .conversations { width: 100%; border-collapse: collapse; font-size: 13px; }
 .conversations th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-.conversations td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.conversations td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: middle; text-align: left; }
 .conversations tr:last-child td { border-bottom: 0; }
 .conversations td small { font-size: 11px; color: var(--muted); }
 .conversations .el-progress { width: 140px; }
