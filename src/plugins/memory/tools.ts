@@ -110,7 +110,7 @@ export function createMemoryTools(store: MemoryStore): Record<(typeof MEMORY_TOO
       description: 'Forget one of the current speaker\'s facts.',
       create: () => new DynamicStructuredTool({
         name: 'memory_forget',
-        description: 'Forget one fact about the current speaker when they ask you to. Use the id from memory context or memory_search, e.g. F12.',
+        description: 'Forget one fact about the current speaker when they ask you to. Use the id from memory context or memory_search, e.g. F12. This cannot erase everything: when they want all their memories and chat logs deleted, tell them to send the command 忘掉我 (in groups, while mentioning you).',
         schema: z.object({ fact_id: z.string().regex(/^F?\d+$/i) }),
         func: async ({ fact_id }, _manager, config) => {
           const session = sessionOf(config as ToolConfig);
