@@ -8,7 +8,7 @@ import type { GroupSummaryConfig, GroupSummaryScope } from '../src/types/group-s
 import { GroupSummaryService } from '../src/plugins/group-summary/service.js';
 import { ensureGroupSummaryTables, TABLES } from '../src/plugins/group-summary/schema.js';
 import { apply, Config, sendSummaryText } from '../src/plugins/group-summary/index.js';
-import { splitTranscript } from '../src/plugins/group-summary/window.js';
+import { createSummaryWindow, splitTranscript } from '../src/plugins/group-summary/window.js';
 import { commandHandler } from './koishi-command-fixture.js';
 
 vi.mock('koishi', async () => (await import('node:module')).createRequire(import.meta.url)('koishi'));
@@ -81,15 +81,35 @@ describe('group summary persistent message pool', () => {
     expect((await ctx.database.get(TABLES.message, scope)).map(row => row.platformMessageId)).toEqual(['4', '5', '6']);
   });
 
+  it('sends group nicknames and each speaker’s message to the summary model', async () => {
+    await service.capture(session('proposal', '我建议周五交初稿', { author: { nick: '小明同学', name: '明的账号' } }));
+    await service.capture(session('response', '我负责校对', { userId: '201', username: '小红', author: { name: '小红' } }));
+    await service.summarize(scope, async () => {});
+    const transcript = String(executeChat.mock.calls[0][0].request.messages[1].content).split('新的聊天片段：\n')[1];
+    const entries = transcript.split('\n\n').map(entry => {
+      const [header, text] = entry.split('\n');
+      const speaker = JSON.parse(header.slice('发言人：'.length));
+      return { name: speaker.昵称, id: speaker.用户ID, text };
+    });
+    expect(entries).toEqual([
+      { name: '小明同学', id: '200', text: '我建议周五交初稿' },
+      { name: '小红', id: '201', text: '我负责校对' },
+    ]);
+  });
+
   it('splits all input into bounded requests, merges each result, then consumes the snapshot', async () => {
     const content = '甲乙丙丁😀"\\\n'.repeat(1800);
-    await service.capture(session('long', h.escape(content)));
+    await service.capture(session('long', h.escape(content), { author: { nick: '图书馆小明', name: '账号昵称' } }));
     const delivered = vi.fn(async () => { expect((await service.status(scope)).messageCount).toBe(1); });
     const result = await service.summarize(scope, delivered);
     expect(executeChat.mock.calls.length).toBeGreaterThan(2);
     const chunks = executeChat.mock.calls.map(([input]) => {
       expect(Buffer.byteLength(JSON.stringify(input.request)) + input.request.maxOutputTokens! + 1024).toBeLessThanOrEqual(8192);
-      return String(input.request.messages[1].content).split('新的聊天片段：\n')[1];
+      const chunk = String(input.request.messages[1].content).split('新的聊天片段：\n')[1];
+      const [header, ...body] = chunk.split('\n');
+      expect(header).toContain('图书馆小明');
+      expect(header).toContain('200');
+      return body.join('\n');
     });
     expect(chunks.join('')).toContain(content.trim());
     expect(executeChat.mock.calls[1][0].request.messages[1].content).toContain('此前分段摘要：\n明天下午');
@@ -247,10 +267,38 @@ describe('QQ group summary command', () => {
     await expect(sendSummaryText(value, '总结')).rejects.toThrow('未确认');
   });
 
-  it('splits escaped Unicode losslessly', () => {
+  it('keeps each speaker attached to their complete text across chunk boundaries', () => {
     const text = '中文😀"\\\n'.repeat(20);
-    const chunks = [...splitTranscript(text, 30)];
-    expect(chunks.join('')).toBe(text);
-    for (const chunk of chunks) expect(Buffer.byteLength(JSON.stringify(chunk)) - 2).toBeLessThanOrEqual(30);
+    const speakers = [{ senderId: '201', senderName: '小红' }, { senderId: '202', senderName: '小明' }];
+    const rows = speakers.map((speaker, index) => ({
+      ...scope, ...speaker, id: index + 1, platformMessageId: String(index), capturedAt: 0, text, media: [],
+    }));
+    const chunks = [...splitTranscript(rows, 180)];
+    for (const speaker of speakers) {
+      const parts = chunks.filter(chunk => chunk.includes(speaker.senderName));
+      expect(parts.length).toBeGreaterThan(1);
+      expect(parts.map(chunk => {
+        const [header, ...body] = chunk.split('\n');
+        expect(header).toContain(speaker.senderId);
+        return body.join('\n');
+      }).join('')).toBe(text);
+    }
+    for (const chunk of chunks) expect(Buffer.byteLength(JSON.stringify(chunk)) - 2).toBeLessThanOrEqual(180);
+  });
+
+  it('fits attributed messages into the minimum supported model window', () => {
+    const window = createSummaryWindow(4096, 4096, config.maxOutputTokens, config.prompt);
+    const messages = [{
+      ...scope, id: 1, platformMessageId: '1', senderId: '200', senderName: '小明', capturedAt: 0,
+      text: '周五交初稿。'.repeat(100), media: [{ type: 'image', description: '项目进度图' }],
+    }];
+    const chunks = [...splitTranscript(messages, window.chunkBytes)];
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const chunk of chunks) {
+      const request = window.build('小明提出周五交初稿。', chunk);
+      expect(Buffer.byteLength(JSON.stringify(request)) + request.maxOutputTokens! + 1024).toBeLessThanOrEqual(4096);
+    }
+    expect(chunks.map(chunk => chunk.split('\n').slice(1).join('\n')).join('')).toBe(`${messages[0].text}\n媒体描述：${JSON.stringify(messages[0].media)}`);
+    expect(() => [...splitTranscript([{ ...messages[0], senderName: '昵称'.repeat(100) }], window.chunkBytes)]).toThrow('发言人信息');
   });
 });

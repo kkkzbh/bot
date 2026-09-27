@@ -5,7 +5,7 @@ import { normalizeGroupId } from '../shared/group-id.js';
 import { readSessionMessageContent, resolveSessionDisplayName } from '../shared/session/index.js';
 import { createKeyedStrandRunner } from '../shared/outbound/strand.js';
 import { redactAdminLogContent } from '../shared/log-redaction.js';
-import { GroupSummaryError, type GroupSummaryConfig, type GroupSummaryScope, type GroupSummaryMessage, type GroupSummaryResult } from '../../types/group-summary.js';
+import { GroupSummaryError, type GroupSummaryConfig, type GroupSummaryScope, type GroupSummaryResult } from '../../types/group-summary.js';
 import { TABLES } from './schema.js';
 import { createSummaryWindow, splitTranscript } from './window.js';
 
@@ -79,8 +79,7 @@ export class GroupSummaryService {
       if (!resolved.target) throw new GroupSummaryError('model', '请先在模型页面配置群聊总结模型。');
       const window = createSummaryWindow(resolved.target.model.contextSize, this.config.modelWindowTokens, this.config.maxOutputTokens, this.config.prompt);
       let summary = '';
-      const transcript = messages.map(formatMessage).join('\n\n');
-      for (const chunk of splitTranscript(transcript, window.chunkBytes)) {
+      for (const chunk of splitTranscript(messages, window.chunkBytes)) {
         this.shutdown.signal.throwIfAborted();
         const response = await this.modelRuntime.executeChat({
           workload: 'groupSummary.generate', request: window.build(summary, chunk),
@@ -122,10 +121,6 @@ export class GroupSummaryService {
     });
     if (boundary[0]) await database.remove(TABLES.message, { ...scope, id: { $gt: watermark, $lt: boundary[0].id } });
   }
-}
-
-function formatMessage(row: GroupSummaryMessage): string {
-  return `[${new Date(row.capturedAt).toISOString()} ${row.senderName}(${row.senderId})]\n${row.text}${row.media.length ? `\n媒体描述：${JSON.stringify(row.media)}` : ''}`;
 }
 
 export function summaryDiagnostic(error: unknown, stage: string): Record<string, unknown> {
