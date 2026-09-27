@@ -200,3 +200,42 @@ it('discards a relationship being rebuilt when another participant erases the sh
   expect(await store.profiles([USER])).toEqual([expect.objectContaining({ profile: '', relationship: '', dirty: true })]);
   expect(await store.activeFacts(USER)).toHaveLength(1);
 });
+
+it('waits for a stopped extraction and prevents its late result from being committed', async () => {
+  const { response } = await seed();
+  const entered = deferred<void>();
+  const delayed = deferred<typeof response>();
+  let signal: AbortSignal | undefined;
+  const worker = new MemoryExtractionWorker(ctx.database, config, {
+    resolve, executeChat: (request) => { signal = request.signal; entered.resolve(); return delayed.promise; },
+  } as Runtime, embeddings, logger, () => now);
+  const running = worker.runOnce();
+  await entered.promise;
+  let stopped = false;
+  const stopping = worker.stop().then(() => { stopped = true; });
+  expect(signal!.aborted).toBe(true);
+  await Promise.resolve();
+  expect(stopped).toBe(false);
+  delayed.resolve(response);
+  await stopping; await running;
+  expect(await store.activeFacts(USER)).toEqual([]);
+  expect(await ctx.database.get(TABLES.episode, {})).toEqual([]);
+  expect(await ctx.database.get(TABLES.segment, {})).toEqual([expect.objectContaining({ status: 'queued', attempts: 0, runToken: null })]);
+});
+
+it('waits for stopped profile generation without publishing its late result', async () => {
+  await store.remember(access, { content: '用户喜欢演出', category: 'preference', sensitive: false, displayName: '测试用户' });
+  const entered = deferred<void>();
+  const delayed = deferred<{ text: string }>();
+  const consolidator = new MemoryConsolidator(ctx.database, config, {
+    resolve, executeChat: () => { entered.resolve(); return delayed.promise; },
+  } as Runtime, embeddings, logger, () => now);
+  const running = consolidator.run('manual');
+  const rejected = expect(running).rejects.toThrow('memory consolidation stopped');
+  await entered.promise;
+  const stopping = consolidator.stop();
+  delayed.resolve({ text: JSON.stringify({ profile: '测试用户喜欢演出。' }) });
+  await stopping; await rejected;
+  expect(await store.profiles([USER])).toEqual([expect.objectContaining({ profile: '', relationship: '', dirty: true })]);
+  expect(await ctx.database.get(TABLES.maintenance, {})).toEqual([]);
+});

@@ -147,8 +147,8 @@ export class MemoryConsolidator {
         const text = await this.buildProfile(snapshot.displayName, remaining);
         if (text === null) continue;
         await this.database.withTransaction(async (database) => {
-          this.shutdown.signal.throwIfAborted();
           await assertProfileRevisions(database, [snapshot!]);
+          this.shutdown.signal.throwIfAborted();
           // Reuse extracted episodes without letting other participants' conversations enter the public profile.
           const relationship = episodes.map(episode => `${new Date(episode.endAt).toLocaleDateString('sv-SE')}：${episode.summary}`).join('\n');
           await database.set(TABLES.profile, { userKey: profile.userKey }, { profile: text, relationship, dirty: false, updatedAt: this.now() });

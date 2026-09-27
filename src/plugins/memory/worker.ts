@@ -230,8 +230,8 @@ export class MemoryExtractionWorker {
     let vectorIndex = 0;
 
     await this.database.withTransaction(async (database) => {
-      this.shutdown.signal.throwIfAborted();
       const [current] = await database.get(TABLES.segment, { id: segment.id, status: 'processing', runToken: segment.runToken });
+      this.shutdown.signal.throwIfAborted();
       if (!current) throw new MemorySnapshotChanged();
       await assertProfileRevisions(database, profiles);
       const sources = await database.get(TABLES.message, { id: sourceIds }, ['id']);
