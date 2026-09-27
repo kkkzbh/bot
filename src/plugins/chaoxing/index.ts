@@ -7,12 +7,12 @@ import '../../types/native-feature-chat.js';
 import { commandText, FeatureCommands } from '../shared/feature-commands.js';
 import { ChaoxingAnswerService, formatAnswerDraft, formatWrongAnswers } from './answer-service.js';
 import { ChaoxingAuthService } from './auth-service.js';
-import { ChaoxingCatalogService, formatChapterList, formatCourseList } from './catalog-service.js';
+import { ChaoxingCatalogService } from './catalog-service.js';
 import { ChaoxingClient } from './client.js';
 import { defineChaoxingCommands, requiresChaoxingSession, type ChaoxingCommand } from './commands.js';
 import { loadOrCreateKek, resolveKekPath } from './crypto.js';
-import { createDeadlineSyncBackoff, type DeadlineSyncBackoff } from './deadline-backoff.js';
-import { ChaoxingDeadlineService, formatTaskList } from './deadline-service.js';
+import { ChaoxingDeadlineService } from './deadline-service.js';
+import { buildTaskCard, buildCourseCard, buildChapterCard, queryCardText, renderQueryCardImages } from './query-card.js';
 import { ChaoxingMenuService, type ChaoxingMenuPuppeteerLike } from './menu.js';
 import {
   ChaoxingSignActionService,
@@ -142,7 +142,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   ensureChaoxingTables(ctx);
   const store = new ChaoxingTaskStore(serviceCtx.database);
   const coordinator = new ChaoxingOwnerCoordinator();
-  const client = new ChaoxingClient();
+  const client = new ChaoxingClient({ requestIntervalMs: runtime.requestIntervalMs });
   const auth = new ChaoxingAuthService(store, client, loadOrCreateKek(runtime.credentialKekPath), {
     bindPagePath: runtime.bindPagePath,
     publicBaseUrl: runtime.publicBaseUrl,
@@ -153,7 +153,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const catalog = new ChaoxingCatalogService(auth, client, store);
   const notifier = createNotifier(serviceCtx);
   const deadline = new ChaoxingDeadlineService(auth, catalog, client, store, notifier, {
-    requestIntervalMs: runtime.requestIntervalMs,
     reminderLeadMs: runtime.deadlineReminderLeadMs,
   });
   const sign = new ChaoxingSignService(auth, catalog, client, store, { requestIntervalMs: runtime.requestIntervalMs });
@@ -205,9 +204,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         await store.recoverInterruptedJobs(Date.now());
         lifetime.signal.throwIfAborted();
         worker.start();
-        const backoff = createDeadlineSyncBackoff(runtime.deadlineSyncIntervalMs);
         const sync = (): void => {
-          void lifetime.run(() => syncDeadlines(store, deadline, coordinator, backoff)).catch(error => {
+          void lifetime.run(() => syncDeadlines(store, deadline, coordinator)).catch(error => {
             if (error instanceof ChaoxingRuntimeStoppedError) return;
             logger.warn('deadline sync failed: %s', error instanceof Error ? error.message : String(error));
           });
@@ -239,7 +237,9 @@ function registerCommands(ctx: Context, nativeFeatureChat: NativeFeatureChatServ
   }));
 }
 
-async function executeCommand(command: ChaoxingCommand, identity: OwnerIdentity, services: Services): Promise<Fragment> {
+type ChaoxingQueryReply = { reply: Fragment; summary: string };
+
+async function executeCommand(command: ChaoxingCommand, identity: OwnerIdentity, services: Services): Promise<Fragment | ChaoxingQueryReply> {
   if (command.kind === 'menu') return services.menu.queryMenu(identity.qqUserId);
   if (command.kind === 'bind') {
     const result = await services.auth.startBinding(identity);
@@ -256,15 +256,20 @@ async function executeCommand(command: ChaoxingCommand, identity: OwnerIdentity,
     await services.auth.unbind(identity);
     return '学习通账号、会话、任务和记录已解绑并清除。';
   }
-  if (command.kind === 'courses') return formatCourseList(await services.catalog.listCourses(identity));
+  if (command.kind === 'courses') {
+    const view = buildCourseCard(await services.catalog.listCourses(identity));
+    return { reply: await renderQueryCardImages(services.puppeteer, view), summary: queryCardText(view) };
+  }
   if (command.kind === 'chapters') {
     const result = await services.catalog.listChapters(identity, command.courseQuery);
-    return formatChapterList(result.course, result.chapters);
+    const view = buildChapterCard(result.course, result.chapters);
+    return { reply: await renderQueryCardImages(services.puppeteer, view), summary: queryCardText(view) };
   }
   if (command.kind === 'todo' || command.kind === 'works' || command.kind === 'exams') {
     const kind = command.kind === 'works' ? 'work' : command.kind === 'exams' ? 'exam' : undefined;
     const title = command.kind === 'works' ? '学习通作业' : command.kind === 'exams' ? '学习通考试' : '学习通待办';
-    return formatTaskList(await services.deadline.query(identity, kind), title);
+    const view = buildTaskCard(await services.deadline.query(identity, kind), title);
+    return { reply: await renderQueryCardImages(services.puppeteer, view), summary: queryCardText(view) };
   }
   if (command.kind === 'sign_quick') {
     const signs = (await services.sign.scanOpenSigns(identity)).filter((sign) => sign.attendance.status === 0);
@@ -564,19 +569,15 @@ function createNotifier(ctx: ChaoxingServicesContext): ChaoxingNotifier {
 }
 
 
-async function syncDeadlines(store: ChaoxingTaskStore, deadline: ChaoxingDeadlineService, coordinator: ChaoxingOwnerCoordinator, backoff: DeadlineSyncBackoff): Promise<void> {
+async function syncDeadlines(store: ChaoxingTaskStore, deadline: ChaoxingDeadlineService, coordinator: ChaoxingOwnerCoordinator): Promise<void> {
   for (const session of await store.listActiveSessions()) {
     const identity = { ownerKey: session.ownerKey, platform: session.platform, qqUserId: session.qqUserId, channelId: session.channelId };
-    if (!backoff.ready(identity.ownerKey)) continue;
     try {
       await coordinator.run(identity.ownerKey, () => deadline.syncIdentity(identity, true));
-      backoff.succeeded(identity.ownerKey);
     } catch (error) {
       if (error instanceof ChaoxingRuntimeStoppedError) throw error;
       const reason = error instanceof Error ? error.message : String(error);
-      const delayMs = backoff.failed(identity.ownerKey, reason);
-      if (delayMs == null) logger.warn('deadline sync failed: owner=%s reason=%s', identity.ownerKey, reason);
-      else logger.info('deadline sync rate limited: owner=%s reason=%s retryInMinutes=%d', identity.ownerKey, reason, Math.round(delayMs / 60_000));
+      logger.warn('deadline sync failed: owner=%s reason=%s', identity.ownerKey, reason);
     }
   }
 }
@@ -618,16 +619,20 @@ async function requireOwnedWaitingAnswerJob(store: ChaoxingTaskStore, ownerKey: 
   return job;
 }
 
-async function sendReply(nativeFeatureChat: NativeFeatureChatServiceLike, session: Session, command: ChaoxingCommand, text: string, reply: Fragment, success: boolean): Promise<void> {
+async function sendReply(nativeFeatureChat: NativeFeatureChatServiceLike, session: Session, command: ChaoxingCommand, text: string, reply: Fragment | ChaoxingQueryReply, success: boolean): Promise<void> {
   const sensitive = command.kind === 'confirm';
+  const query = typeof reply === 'object' && reply !== null && 'summary' in reply;
+  const result = query ? reply : {
+    reply,
+    summary: success ? '机器人完成学习通功能请求。' : `学习通功能未完成：${String(reply)}`,
+  };
   await nativeFeatureChat.sendReply(session, {
     featureId: 'chaoxing',
     commandId: command.kind,
     userText: sensitive ? '学习通确认 <确认码已隐藏>' : text,
-    reply,
-    summary: success ? '机器人完成学习通功能请求。' : `学习通功能未完成：${String(reply)}`,
+    ...result,
     success,
-    includeReplyPayload: !sensitive && command.kind !== 'bind',
+    includeReplyPayload: !query && !sensitive && command.kind !== 'bind',
   });
 }
 

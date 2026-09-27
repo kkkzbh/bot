@@ -203,6 +203,17 @@ export interface ChaoxingTaskRow extends Omit<ChaoxingDeadlineItem, 'source'> {
   updatedAt: number;
 }
 
+export interface ChaoxingTaskSync {
+  id: number;
+  ownerKey: string;
+  kind: ChaoxingTaskKind;
+  lastSuccessAt: number | null;
+  attemptedAt: number;
+  retryAt: number;
+  failures: number;
+  errorMessage: string | null;
+}
+
 export interface ChaoxingJob {
   id: number;
   ownerKey: string;
@@ -331,6 +342,7 @@ export interface OwnerIdentity {
 }
 
 export type DatabaseLike = {
+  withTransaction<T>(callback: (database: DatabaseLike) => Promise<T>): Promise<T>;
   get<T = Record<string, unknown>>(table: string, query: Record<string, unknown>): Promise<T[]>;
   set(table: string, query: Record<string, unknown>, data: Record<string, unknown>): Promise<unknown>;
   create<T = Record<string, unknown>>(table: string, row: Record<string, unknown>): Promise<T>;

@@ -27,6 +27,7 @@ export interface ChaoxingClientOptions {
   fetchImpl?: typeof fetch;
   userAgent?: string;
   requestTimeoutMs?: number;
+  requestIntervalMs?: number;
 }
 
 export interface ChaoxingQrSession {
@@ -138,11 +139,15 @@ export class ChaoxingClient {
   private readonly fetchImpl: typeof fetch;
   private readonly userAgent: string;
   private readonly requestTimeoutMs: number;
+  private readonly requestIntervalMs: number;
+  private requestSlot = Promise.resolve();
+  private nextRequestAt = 0;
 
   constructor(options: ChaoxingClientOptions = {}) {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
     this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000;
+    this.requestIntervalMs = options.requestIntervalMs ?? 0;
   }
 
   async createQrSession(): Promise<ChaoxingQrSession> {
@@ -300,18 +305,47 @@ export class ChaoxingClient {
     if (kinds.includes('work') && context.workUrl) {
       if (!context.workEnc) throw new ChaoxingProtocolError('course_work_enc_missing', '课程页面缺少作业访问参数。');
       const url = courseNavigationUrl(context.workUrl, course, context, 'work');
-      const response = await this.request(url.href, { jar, headers: { referer: context.pageUrl } });
-      assertAuthenticatedPage(response, 'assignments');
-      items.push(...parseAssignments(response.text, course));
+      url.searchParams.set('status', '0');
+      items.push(...await this.getAcademicList(jar, url, context.pageUrl, course, 'work'));
     }
     if (kinds.includes('exam') && context.examUrl) {
       if (!context.examEnc || !context.openc) throw new ChaoxingProtocolError('course_exam_fields_missing', '课程页面缺少考试访问参数。');
       const url = courseNavigationUrl(context.examUrl, course, context, 'exam');
-      const response = await this.request(url.href, { jar, headers: { referer: context.pageUrl } });
-      assertAuthenticatedPage(response, 'exams');
-      items.push(...parseExams(response.text, course));
+      items.push(...await this.getAcademicList(jar, url, context.pageUrl, course, 'exam'));
     }
     return { items, cookieJar: jar.serialize() };
+  }
+
+  private async getAcademicList(jar: ChaoxingCookieJar, url: URL, referer: string, course: ChaoxingCourse, kind: 'work' | 'exam'): Promise<ChaoxingDeadlineItem[]> {
+    const items: ChaoxingDeadlineItem[] = [];
+    let pages = 1;
+    let total: number | null = null;
+    for (let page = 1; page <= pages; page++) {
+      url.searchParams.set('pageNum', String(page));
+      const response = await this.request(url.href, { jar, headers: { referer } });
+      assertAuthenticatedPage(response, kind === 'work' ? 'assignments' : 'exams');
+      const $ = load(response.text);
+      const script = $('script:not([src])').map((_, element) => $(element).text()).get().join('\n');
+      const paging = script.match(/\.paging\s*\(\s*\{\s*nowPage\s*:\s*(\d+)\s*,\s*pageNum\s*:\s*(\d+)/u);
+      if (/\.paging\s*\(/u.test(script) && !paging) {
+        throw new ChaoxingProtocolError(`${kind}_pagination_fields`, '学习通列表分页参数无法识别。');
+      }
+      const currentPage = paging ? Number(paging[1]) : 1;
+      const pageCount = paging ? Number(paging[2]) : 1;
+      if (currentPage !== page || pageCount < page || pageCount > 1000 || (page > 1 && pageCount !== pages)) {
+        throw new ChaoxingProtocolError(`${kind}_pagination_changed`, '学习通列表分页发生变化，请重新查询。');
+      }
+      pages = pageCount;
+      if (page === 1 && kind === 'work') {
+        const count = normalizeSpace($('.work-progress-box').text()).match(/\d+\s*\/\s*(\d+)/u);
+        total = count ? Number(count[1]) : null;
+      }
+      items.push(...parseCourseListPage(response.text, course, kind, responseTime(response)));
+    }
+    if (new Set(items.map(item => item.recordKey)).size !== items.length || (total !== null && total !== items.length)) {
+      throw new ChaoxingProtocolError(`${kind}_list_incomplete`, `学习通列表读取不完整（读取 ${items.length} 项${total === null ? '' : `，应有 ${total} 项`}）。`);
+    }
+    return items;
   }
 
   async getActivities(serialized: SerializedChaoxingCookieJar, course: ChaoxingCourse): Promise<{ activities: ChaoxingActivity[]; cookieJar: SerializedChaoxingCookieJar }> {
@@ -698,6 +732,7 @@ export class ChaoxingClient {
       headers.set('accept', headers.get('accept') || '*/*');
       const cookie = jar.cookieHeader(url);
       if (cookie) headers.set('cookie', cookie);
+      await this.reserveRequestSlot();
       const timeoutSignal = AbortSignal.timeout(this.requestTimeoutMs);
       const signal = requestInit.signal ? AbortSignal.any([requestInit.signal, timeoutSignal]) : timeoutSignal;
       const response = await this.fetchImpl(url, { ...requestInit, method, body, headers, redirect: 'manual', signal });
@@ -715,6 +750,16 @@ export class ChaoxingClient {
       }
     }
     throw new ChaoxingProtocolError('too_many_redirects', '学习通请求重定向次数过多。');
+  }
+
+  private async reserveRequestSlot(): Promise<void> {
+    const slot = this.requestSlot.then(async () => {
+      const wait = this.nextRequestAt - Date.now();
+      if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+      this.nextRequestAt = Date.now() + this.requestIntervalMs;
+    });
+    this.requestSlot = slot;
+    await slot;
   }
 }
 
@@ -779,8 +824,8 @@ export function parseChapters(html: string, course: Pick<ChaoxingCourse, 'course
   return uniqueBy(chapters, (chapter) => chapter.chapterId);
 }
 
-export function parseAssignments(html: string, course: Pick<ChaoxingCourse, 'courseId' | 'classId' | 'name'>): ChaoxingDeadlineItem[] {
-  return parseCourseListPage(html, course, 'work');
+export function parseAssignments(html: string, course: Pick<ChaoxingCourse, 'courseId' | 'classId' | 'name'>, observedAt = Date.now()): ChaoxingDeadlineItem[] {
+  return parseCourseListPage(html, course, 'work', observedAt);
 }
 
 export function parseExams(html: string, course: Pick<ChaoxingCourse, 'courseId' | 'classId' | 'name'>): ChaoxingDeadlineItem[] {
@@ -877,7 +922,7 @@ export function videoProgressEnc(classId: string, userId: string, jobId: string,
   return createHash('md5').update(`[${classId}][${userId}][${jobId}][${objectId}][${playingTime * 1000}][d_yHJ!$pdA~5][${duration * 1000}][${clipTime}]`).digest('hex');
 }
 
-function parseCourseListPage(html: string, course: Pick<ChaoxingCourse, 'courseId' | 'classId' | 'name'>, kind: 'work' | 'exam'): ChaoxingDeadlineItem[] {
+function parseCourseListPage(html: string, course: Pick<ChaoxingCourse, 'courseId' | 'classId' | 'name'>, kind: 'work' | 'exam', observedAt = Date.now()): ChaoxingDeadlineItem[] {
   const $ = load(html);
   const blocks = $('.task-list li');
   const bodyText = normalizeSpace($.root().text());
@@ -894,19 +939,36 @@ function parseCourseListPage(html: string, course: Pick<ChaoxingCourse, 'courseI
     if (!title || /^(全部|已完成|未完成|筛选)$/u.test(title)) return;
     const route = String(block.attr('data') || block.find('[data]').first().attr('data') || block.attr('onclick') || block.find('[onclick]').first().attr('onclick') || '');
     const remoteId = extractRemoteId(route, kind) || `${kind}-${shortHash(`${course.courseId}:${course.classId}:${title}`)}`;
-    const dates = [...text.matchAll(/\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:\s+\d{1,2}:\d{2})?/gu)].map((match) => parseDate(match[0]));
+    const detail = block.clone();
+    detail.find('.overHidden2, .tit, .title, .workName, h3, h4, a').remove();
+    const detailText = normalizeSpace(detail.text());
+    const dates = [...detailText.matchAll(/\d{4}[-/.]\d{1,2}[-/.]\d{1,2}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?/gu)].map((match) => parseDate(match[0]));
     const statusPattern = kind === 'work'
       ? /(未交|待批阅|已完成|已批阅|已交|已过期|已截止)/u
       : /(未开始|进行中|已结束|已完成|未交|待批阅|已过期|已截止)/u;
-    const status = text.match(statusPattern)?.[1] || '';
+    const status = normalizeSpace(block.find('.status').text()) || detailText.match(statusPattern)?.[1] || '';
     const score = text.match(/(\d+(?:\.\d+)?)\s*分(?!钟)/u)?.[1] ?? null;
     items.push({
       recordKey: `${kind}:${course.courseId}:${course.classId}:${remoteId}`, kind, courseId: course.courseId, classId: course.classId,
       remoteId, courseName: course.name, title, status, startAt: kind === 'exam' ? dates[0] ?? null : null,
-      endAt: dates.at(-1) ?? null, score, source: { index, text, route },
+      endAt: dates.at(-1) ?? remainingDeadline(detailText, observedAt), score, source: { index, text },
     });
   });
   return items;
+}
+
+function remainingDeadline(text: string, observedAt: number): number | null {
+  const remaining = text.match(/剩余\s*((?:\d+\s*(?:天|小时|分钟|秒)\s*)+)/u)?.[1];
+  if (!remaining) return null;
+  const units: Record<string, number> = { 天: 86_400_000, 小时: 3_600_000, 分钟: 60_000, 秒: 1000 };
+  const duration = [...remaining.matchAll(/(\d+)\s*(天|小时|分钟|秒)/gu)]
+    .reduce((sum, match) => sum + Number(match[1]) * units[match[2]!]!, 0);
+  return Math.floor(observedAt / 60_000) * 60_000 + duration;
+}
+
+function responseTime(response: InternalResponse): number {
+  const date = Date.parse(response.response.headers.get('date') ?? '');
+  return Number.isFinite(date) ? date : Date.now();
 }
 
 function extractRemoteId(href: string, kind: 'work' | 'exam'): string {
@@ -1069,7 +1131,7 @@ function timestampValue(value: unknown): number | null {
 
 function parseDate(value: string): number | null {
   const normalized = value.replace(/[/.]/gu, '-');
-  const parsed = Date.parse(normalized.replace(' ', 'T') + (normalized.includes(' ') ? ':00+08:00' : 'T00:00:00+08:00'));
+  const parsed = Date.parse(normalized.replace(/\s+/u, 'T') + (normalized.includes(' ') ? '+08:00' : 'T00:00:00+08:00'));
   return Number.isFinite(parsed) ? parsed : null;
 }
 

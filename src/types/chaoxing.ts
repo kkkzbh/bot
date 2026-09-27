@@ -12,6 +12,7 @@ import type {
   ChaoxingSignAction,
   ChaoxingSignRecord,
   ChaoxingTaskRow,
+  ChaoxingTaskSync,
 } from '../plugins/chaoxing/types.js';
 
 declare module 'koishi' {
@@ -22,6 +23,7 @@ declare module 'koishi' {
     chaoxing_auth_audit: ChaoxingAuthAudit;
     chaoxing_course: ChaoxingCourseRow;
     chaoxing_task_item: ChaoxingTaskRow;
+    chaoxing_task_sync: ChaoxingTaskSync;
     chaoxing_job: ChaoxingJob;
     chaoxing_job_event: ChaoxingJobEvent;
     chaoxing_sign_record: ChaoxingSignRecord;

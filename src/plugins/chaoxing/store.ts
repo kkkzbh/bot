@@ -21,6 +21,7 @@ import {
   type ChaoxingSignRecord,
   type ChaoxingTaskKind,
   type ChaoxingTaskRow,
+  type ChaoxingTaskSync,
   type DatabaseLike,
   type OwnerIdentity,
 } from './types.js';
@@ -76,6 +77,11 @@ export function ensureChaoxingTables(ctx: Context): void {
     firstSeenAt: 'double', lastSeenAt: 'double', notifiedAt: { type: 'double', nullable: true }, remindedAt: { type: 'double', nullable: true },
     createdAt: 'double', updatedAt: 'double',
   }, { autoInc: true, unique: ['recordKey'], indexes: [['ownerKey', 'kind'], ['ownerKey', 'endAt'], ['lastSeenAt']] });
+
+  ctx.model.extend('chaoxing_task_sync', {
+    id: 'unsigned', ownerKey: 'string', kind: 'string', lastSuccessAt: { type: 'double', nullable: true },
+    attemptedAt: 'double', retryAt: 'double', failures: 'unsigned', errorMessage: { type: 'text', nullable: true },
+  }, { autoInc: true, unique: [['ownerKey', 'kind']] });
 
   ctx.model.extend('chaoxing_job', {
     id: 'unsigned', ownerKey: 'string', platform: 'string', qqUserId: 'string', channelId: 'string', type: 'string', status: 'string',
@@ -306,7 +312,7 @@ export class ChaoxingTaskStore {
     return this.database.get<ChaoxingCourseRow>('chaoxing_course', { ownerKey });
   }
 
-  async replaceTaskSnapshot(ownerKey: string, credentialVersion: number, items: ChaoxingDeadlineItem[], sourceHash: (value: string) => string, now: number): Promise<ChaoxingTaskRow[]> {
+  private async upsertTaskItems(ownerKey: string, credentialVersion: number, items: ChaoxingDeadlineItem[], sourceHash: (value: string) => string, now: number): Promise<ChaoxingTaskRow[]> {
     const created: ChaoxingTaskRow[] = [];
     for (const item of items) {
       const recordKey = `${ownerKey}:${credentialVersion}:${item.recordKey}`;
@@ -331,9 +337,26 @@ export class ChaoxingTaskStore {
     return this.database.get<ChaoxingTaskRow>('chaoxing_task_item', kind ? { ownerKey, kind } : { ownerKey });
   }
 
-  async pruneTasks(ownerKey: string, kinds: readonly ChaoxingTaskKind[], syncStartedAt: number): Promise<void> {
-    if (kinds.length === 0) return;
-    await this.database.remove('chaoxing_task_item', { ownerKey, kind: { $in: [...kinds] }, lastSeenAt: { $lt: syncStartedAt } });
+  async getTaskSync(ownerKey: string, kind: ChaoxingTaskKind): Promise<ChaoxingTaskSync | null> {
+    const [row] = await this.database.get<ChaoxingTaskSync>('chaoxing_task_sync', { ownerKey, kind });
+    return row ?? null;
+  }
+
+  async saveTaskSync(state: Omit<ChaoxingTaskSync, 'id'>): Promise<void> {
+    const existing = await this.getTaskSync(state.ownerKey, state.kind);
+    if (existing) await this.database.set('chaoxing_task_sync', { id: existing.id }, state);
+    else await this.database.create('chaoxing_task_sync', state);
+  }
+
+  async commitTaskSnapshot(ownerKey: string, credentialVersion: number, kind: ChaoxingTaskKind, items: ChaoxingDeadlineItem[], sourceHash: (value: string) => string, now: number): Promise<ChaoxingTaskRow[]> {
+    return this.database.withTransaction(async database => {
+      const store = new ChaoxingTaskStore(database);
+      const created = await store.upsertTaskItems(ownerKey, credentialVersion, items, sourceHash, now);
+      const recordKeys = items.map(item => `${ownerKey}:${credentialVersion}:${item.recordKey}`);
+      await database.remove('chaoxing_task_item', { ownerKey, kind, recordKey: { $nin: recordKeys } });
+      await store.saveTaskSync({ ownerKey, kind, lastSuccessAt: now, attemptedAt: now, retryAt: 0, failures: 0, errorMessage: null });
+      return created;
+    });
   }
 
   async markTaskNotified(id: number, now: number): Promise<void> {
@@ -562,6 +585,7 @@ export class ChaoxingTaskStore {
     await Promise.all([
       this.database.remove('chaoxing_course', { ownerKey }),
       this.database.remove('chaoxing_task_item', { ownerKey }),
+      this.database.remove('chaoxing_task_sync', { ownerKey }),
       this.database.remove('chaoxing_job', { ownerKey }),
       this.database.remove('chaoxing_job_event', { ownerKey }),
       this.database.remove('chaoxing_sign_record', { ownerKey }),

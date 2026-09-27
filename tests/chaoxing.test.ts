@@ -15,7 +15,6 @@ import {
   videoProgressEnc,
 } from '../src/plugins/chaoxing/client.js';
 import { defineChaoxingCommands, requiresChaoxingSession, type ChaoxingCommand } from '../src/plugins/chaoxing/commands.js';
-import { createDeadlineSyncBackoff } from '../src/plugins/chaoxing/deadline-backoff.js';
 import { ChaoxingDeadlineService, filterPendingTasks } from '../src/plugins/chaoxing/deadline-service.js';
 import { ChaoxingOwnerCoordinator } from '../src/plugins/chaoxing/owner-coordinator.js';
 import {
@@ -637,13 +636,13 @@ describe('chaoxing local contracts', () => {
       { getAcademicTasks, getActivities } as never,
       {
         listTasks: vi.fn().mockResolvedValue([]),
-        replaceTaskSnapshot: vi.fn().mockResolvedValue([]),
-        pruneTasks: vi.fn().mockResolvedValue(undefined),
+        getTaskSync: vi.fn().mockResolvedValue(null),
+        commitTaskSnapshot: vi.fn().mockResolvedValue([]),
         markTaskNotified: vi.fn(),
         markTaskReminded: vi.fn(),
       } as never,
       { send: vi.fn() },
-      { requestIntervalMs: 0, reminderLeadMs: 86_400_000 },
+      { reminderLeadMs: 86_400_000 },
     );
 
     await service.query(identity, 'work');
@@ -721,22 +720,5 @@ describe('chaoxing local contracts', () => {
     releaseFirst();
     await Promise.all([first, second]);
     expect(events).toEqual(['first-start', 'other', 'first-end', 'second']);
-  });
-});
-
-describe('deadline sync backoff', () => {
-  it('skips a rate-limited owner for doubling intervals and resets after success', () => {
-    let now = 0;
-    const backoff = createDeadlineSyncBackoff(900_000, () => now);
-    expect(backoff.failed('a', '学习通请求失败（502）。')).toBeNull();
-    expect(backoff.ready('a')).toBe(true);
-    expect(backoff.failed('a', '请勿频繁操作')).toBe(1_800_000);
-    expect(backoff.ready('a')).toBe(false);
-    expect(backoff.ready('b')).toBe(true);
-    now = 1_800_000;
-    expect(backoff.ready('a')).toBe(true);
-    expect(backoff.failed('a', '请勿频繁操作')).toBe(3_600_000);
-    backoff.succeeded('a');
-    expect(backoff.failed('a', '请勿频繁操作')).toBe(1_800_000);
   });
 });

@@ -59,19 +59,3 @@ export class ChaoxingCatalogService {
     }
   }
 }
-
-export function formatCourseList(courses: ChaoxingCourse[]): string {
-  if (courses.length === 0) return '学习通没有返回课程。';
-  const active = courses.filter((course) => course.isRetired === 0);
-  const selected = active.length > 0 ? active : courses;
-  return selected.slice(0, 30).map((course, index) => {
-    const teacher = course.teacherName ? ` · ${course.teacherName}` : '';
-    const className = course.className && course.className !== course.name ? ` · ${course.className}` : '';
-    return `${index + 1}. ${course.name}${className}${teacher}\n   课程ID ${course.courseId} / 班级ID ${course.classId}`;
-  }).join('\n');
-}
-
-export function formatChapterList(course: ChaoxingCourse, chapters: ChaoxingChapter[]): string {
-  if (chapters.length === 0) return `${course.name} 暂无章节。`;
-  return `${course.name}：\n${chapters.slice(0, 60).map((chapter, index) => `${index + 1}. ${chapter.title}（${chapter.chapterId}）`).join('\n')}`;
-}
