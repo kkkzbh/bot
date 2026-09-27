@@ -13,7 +13,7 @@ export function nativePreset(preset: CompiledPreset) {
     if (block.type in priorities && 'enabled' in block && (!block.enabled || block.budgetPriority !== priorities[block.type])) {
       fail(`${block.id}: enable this native stage and use its standard priority ${priorities[block.type]}.`);
     }
-    if (block.type === 'longMemory') fail('configure long-term memory through the native memory extension.');
+    if (block.type === 'longMemory') fail('long-term memory is provided by the QQBot memory plugin; remove the longMemory block.');
   }
   if (preset.promptConfig.postHandler) fail('post-handlers must be registered through the native preset API.');
   const lores = preset.loreBlocks.filter(b => b.enabled);
