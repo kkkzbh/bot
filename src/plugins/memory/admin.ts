@@ -104,7 +104,7 @@ export class MemoryAdminService implements MemoryAdminServiceLike {
     if (!profile && !facts.length && !links.length) return null;
     const episodes = links.length ? await this.database.get(TABLES.episode, { id: links.map((link) => link.episodeId) }, { sort: { endAt: 'desc' } }) : [];
     return {
-      userKey, displayName: profile?.displayName ?? '', profile: profile?.profile ?? '', profileDirty: profile?.dirty ?? false,
+      userKey, displayName: profile?.displayName ?? '', profile: [profile?.profile, profile?.relationship].filter(Boolean).join('\n'), profileDirty: profile?.dirty ?? false,
       privateOpen: setting?.privateOpen ?? false,
       facts: facts
         .sort((a, b) => Number(a.invalidAt !== null) - Number(b.invalidAt !== null) || b.validFrom - a.validFrom)

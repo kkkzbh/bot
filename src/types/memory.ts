@@ -102,6 +102,7 @@ export interface MemoryProfile {
   revision: string;
   displayName: string;
   profile: string;
+  relationship: string;
   dirty: boolean;
   updatedAt: number;
 }

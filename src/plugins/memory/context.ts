@@ -37,6 +37,8 @@ export interface MemoryContext {
     speaker_id: string;
     name: string;
     profile?: string;
+    relationship?: string;
+    last_private_chat?: string;
     facts: Array<{ id: string; content: string; since: string }>;
     withheld: number;
   }>;
@@ -46,6 +48,7 @@ export interface MemoryContext {
 export function buildMemoryContext(
   access: MemoryAccess, participants: readonly string[], profiles: readonly MemoryProfile[],
   facts: ReadonlyMap<string, Ranked<MemoryFact>[]>, episode: Ranked<MemoryEpisode> | undefined,
+  lastPrivateChatAt: number | null = null,
 ): MemoryContext | null {
   const byUser = new Map(profiles.map((profile) => [profile.userKey, profile]));
   const people = participants.map((userKey) => {
@@ -55,11 +58,14 @@ export function buildMemoryContext(
       speaker_id: userKey.slice(userKey.indexOf(':') + 1),
       name: profile?.displayName ?? '',
       ...(profile?.profile ? { profile: profile.profile } : {}),
+      ...(userKey === access.requesterKey && profile?.relationship ? { relationship: profile.relationship } : {}),
+      ...(userKey === access.requesterKey && lastPrivateChatAt !== null && (access.isDirect || access.privateOpen)
+        ? { last_private_chat: date(lastPrivateChatAt) } : {}),
       facts: ranked.filter((entry) => entry.visibility === 'content')
         .map((entry) => ({ id: `F${entry.item.id}`, content: entry.item.content, since: date(entry.item.validFrom) })),
       withheld: ranked.filter((entry) => entry.visibility === 'withheld').length,
     };
-  }).filter((person) => person.profile || person.facts.length || person.withheld);
+  }).filter((person) => person.profile || person.relationship || person.last_private_chat || person.facts.length || person.withheld);
   const shownEpisode = episode?.visibility === 'content'
     ? { summary: episode.item.summary, date: date(episode.item.endAt), where: conversationLabel(episode.item.conversationKey, access) }
     : undefined;
@@ -82,7 +88,7 @@ export async function recallForTurn(store: MemoryStore, session: Session, inputC
     facts.set(userKey, await store.searchFacts(access, [userKey], query, vector, { limit: FACTS_PER_PERSON, minScore: 0 }));
   }
   const [episode] = query ? await store.searchEpisodes(access, query, vector, { limit: 1, minScore: EPISODE_MIN_SCORE }) : [];
-  const context = buildMemoryContext(access, participants, await store.profiles(participants), facts, episode);
+  const context = buildMemoryContext(access, participants, await store.profiles(participants), facts, episode, await store.lastPrivateChatAt(access));
   const factIds = [...facts.values()].flat().filter((entry) => entry.visibility === 'content').map((entry) => entry.item.id);
   return { context, factIds };
 }

@@ -243,7 +243,10 @@ export class MemoryExtractionWorker {
           startAt: Math.min(...at), endAt: Math.max(...at), summary: episode.summary, keyMessageIds: episode.keyMessageIds,
           sensitivity: sensitivity(episode.sensitive), embedding: toVectorBuffer(vectors[vectorIndex++]!), embeddingModel: model, createdAt: now,
         });
-        for (const userKey of episode.participants) await database.create(TABLES.episodeParticipant, { episodeId: created.id, userKey });
+        for (const userKey of episode.participants) {
+          await database.create(TABLES.episodeParticipant, { episodeId: created.id, userKey });
+          touchedUsers.add(userKey);
+        }
         if (episode.sensitive) episode.keyMessageIds.forEach((id) => sensitiveMessageIds.add(id));
       }
       const handled = new Set<number>();

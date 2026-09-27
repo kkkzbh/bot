@@ -178,3 +178,24 @@ it('fences an old worker result when a replacement recovers the same segment', a
     expect(await ctx.database.get(TABLES.segment, {})).toEqual([expect.objectContaining({ status: 'done', runToken: null })]);
   } finally { delayed.resolve(response); await old.stop(); await replacement.stop(); }
 });
+
+it('discards a relationship being rebuilt when another participant erases the shared episode', async () => {
+  await store.remember(access, { content: '用户喜欢演出', category: 'preference', sensitive: false, displayName: '测试用户' });
+  const episode = await ctx.database.create(TABLES.episode, {
+    conversationKey: GROUP, segmentId: 1, participants: [USER, 'onebot:201'], startAt: now, endAt: now,
+    summary: '两人讨论演出，bot 答应检查海报', keyMessageIds: [], sensitivity: 'open',
+    embedding: new Float32Array([1, 0]).buffer, embeddingModel: 'test', createdAt: now,
+  });
+  for (const userKey of episode.participants) await ctx.database.create(TABLES.episodeParticipant, { episodeId: episode.id, userKey });
+  const entered = deferred<void>();
+  const response = deferred<{ text: string }>();
+  const consolidator = new MemoryConsolidator(ctx.database, config, { resolve, executeChat: () => { entered.resolve(); return response.promise; } } as Runtime, embeddings, logger, () => now);
+  const running = consolidator.run('manual');
+  await entered.promise;
+  await store.forgetUser('onebot:201');
+  response.resolve({ text: JSON.stringify({ profile: '测试用户喜欢演出。' }) });
+  expect((await running).profiles).toBe(0);
+  expect(await ctx.database.get(TABLES.episode, {})).toEqual([]);
+  expect(await store.profiles([USER])).toEqual([expect.objectContaining({ profile: '', relationship: '', dirty: true })]);
+  expect(await store.activeFacts(USER)).toHaveLength(1);
+});

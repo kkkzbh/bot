@@ -68,6 +68,15 @@ export class MemoryStore {
     return this.database.get(TABLES.profile, { userKey: [...userKeys] });
   }
 
+  /** Private-chat metadata has the same owner/opt-in boundary as private content. */
+  async lastPrivateChatAt(access: MemoryAccess): Promise<number | null> {
+    if (!access.isDirect && !access.privateOpen) return null;
+    const [message] = await this.database.get(TABLES.message, {
+      senderKey: access.requesterKey, isDirect: true,
+    }, { sort: { at: 'desc' }, limit: 1 });
+    return message?.at ?? null;
+  }
+
   async searchFacts(access: MemoryAccess, userKeys: readonly string[], query: string, vector: Float32Array | null, options: SearchOptions): Promise<Ranked<MemoryFact>[]> {
     if (!userKeys.length) return [];
     const facts = await this.database.get(TABLES.fact, { userKey: [...userKeys], invalidAt: { $exists: false } });
@@ -188,12 +197,18 @@ export class MemoryStore {
     await this.database.withTransaction(async (database) => {
       const links = await database.get(TABLES.episodeParticipant, { userKey });
       const episodeIds = [...new Set(links.map((link) => link.episodeId))];
+      const affectedParticipants = episodeIds.length
+        ? await database.get(TABLES.episodeParticipant, { episodeId: episodeIds }) : [];
       const replies = (await database.get(TABLES.message, { fromBot: true }, ['id', 'replyToUserKeys']))
         .filter((reply) => reply.replyToUserKeys.length === 1 && reply.replyToUserKeys[0] === userKey);
       const facts = await database.remove(TABLES.fact, { userKey });
       if (episodeIds.length) {
         await database.remove(TABLES.episodeParticipant, { episodeId: episodeIds });
         await database.remove(TABLES.episode, { id: episodeIds });
+        const others = [...new Set(affectedParticipants.map(link => link.userKey).filter(key => key !== userKey))];
+        if (others.length) for (const profile of await database.get(TABLES.profile, { userKey: others })) {
+          await invalidateProfile(database, profile.userKey, '', this.now());
+        }
       }
       const own = await database.remove(TABLES.message, { senderKey: userKey });
       const answered = replies.length ? await database.remove(TABLES.message, { id: replies.map((reply) => reply.id) }) : { removed: 0 };

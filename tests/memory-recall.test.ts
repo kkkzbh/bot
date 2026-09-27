@@ -197,3 +197,24 @@ it('remembers, replaces near-duplicates, forgets only the requester\'s facts and
   expect(await ctx.database.get(TABLES.userSetting, {})).toEqual([]);
   expect(await store.activeFacts(FRIEND)).toHaveLength(1);
 });
+
+it('keeps relationship recall with its owner and private-chat dates behind owner opt-in', async () => {
+  await ctx.database.upsert(TABLES.profile, [
+    { userKey: ME, displayName: '小王', profile: '喜欢演出', relationship: 'bot 答应给小王检查海报', dirty: false, updatedAt: NOW },
+    { userKey: FRIEND, displayName: '小林', profile: '喜欢读书', relationship: '小林的跨群对话', dirty: false, updatedAt: NOW },
+  ]);
+  await message(PRIVATE, ME, '最近的私聊');
+  await message('onebot:300:private:201', FRIEND, '另一人的私聊', { at: NOW });
+  const read = async (direct = false) => (await recallForTurn(store, session('<at id="201"/> 你好', direct
+    ? { isDirect: true, guildId: undefined, channelId: 'private:200' } : {}), '你好', { warn: vi.fn() })).context!.people;
+  let people = await read();
+  expect(people[0]).toHaveProperty('relationship', 'bot 答应给小王检查海报');
+  expect(people[0]).not.toHaveProperty('last_private_chat');
+  expect(people[1]).not.toHaveProperty('relationship');
+  expect(people[1]).not.toHaveProperty('last_private_chat');
+  expect((await read(true))[0]).toHaveProperty('last_private_chat', '2026-09-26');
+  await store.setPrivateOpen(ME, true);
+  people = await read();
+  expect(people[0]).toHaveProperty('last_private_chat', '2026-09-26');
+  expect(people[1]).not.toHaveProperty('last_private_chat');
+});

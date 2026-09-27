@@ -14,7 +14,7 @@ export async function ensureProfile(database: Context['database'], userKey: stri
 export async function invalidateProfile(database: Context['database'], userKey: string, displayName: string, now: number): Promise<void> {
   const [profile] = await database.get(TABLES.profile, { userKey });
   await database.upsert(TABLES.profile, [{
-    userKey, displayName: displayName || profile?.displayName || '', profile: '', dirty: true,
+    userKey, displayName: displayName || profile?.displayName || '', profile: '', relationship: '', dirty: true,
     revision: randomUUID(), updatedAt: now,
   }]);
 }

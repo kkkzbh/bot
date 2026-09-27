@@ -161,3 +161,28 @@ it('summarizes conversations, segments and consolidation for the admin page', as
   expect(wake).toHaveBeenCalledOnce();
   expect(await admin.retrySegment(failed.id)).toBe(false);
 });
+
+it('reuses only recent public participant episodes for the relationship without adding model calls', async () => {
+  await fact('用户喜欢吃辣', [1, 0, 0]);
+  await ctx.database.upsert(TABLES.profile, [{ userKey: ME, displayName: '小王', profile: '', dirty: true, updatedAt: NOW }]);
+  for (const [summary, sensitivity, age, linked] of [
+    ['小王讨论周末的演出，bot 答应帮他检查海报。', 'open', 1, true],
+    ['私聊话题', 'private', 1, true],
+    ['敏感话题', 'sensitive', 1, true],
+    ['过时话题', 'open', 31, true],
+    ['别人的对话', 'open', 1, false],
+  ] as const) {
+    const episode = await ctx.database.create(TABLES.episode, {
+      conversationKey: 'onebot:300:group:100', segmentId: 1, participants: linked ? [ME] : ['onebot:201'],
+      startAt: NOW - age * DAY, endAt: NOW - age * DAY, summary, keyMessageIds: [], sensitivity,
+      embedding: toVectorBuffer(new Float32Array([1, 0, 0])), embeddingModel: 'model-v2', createdAt: NOW,
+    });
+    await ctx.database.create(TABLES.episodeParticipant, { episodeId: episode.id, userKey: linked ? ME : 'onebot:201' });
+  }
+  await consolidator.run('manual');
+  expect(executeChat).toHaveBeenCalledOnce();
+  expect(String(executeChat.mock.calls[0]![0].request.messages[1]!.content)).not.toContain('海报');
+  expect((await ctx.database.get(TABLES.profile, { userKey: ME }))[0]).toMatchObject({
+    profile: '小王，大三学生，喜欢吃辣。', relationship: '2026-09-26：小王讨论周末的演出，bot 答应帮他检查海报。', dirty: false,
+  });
+});

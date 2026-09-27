@@ -2,7 +2,7 @@ import type { Context, Logger } from 'koishi';
 import { z } from 'zod';
 import type { ModelRuntimeClient } from '../model-config/index.js';
 import type { MemoryConsolidationResult } from '../../admin/contracts/memory.js';
-import { MemoryError, type MemoryConfig, type MemoryFact, type MemoryProfile } from '../../types/memory.js';
+import { MemoryError, type MemoryConfig, type MemoryEpisode, type MemoryFact, type MemoryProfile } from '../../types/memory.js';
 import { fromVectorBuffer, similarity, toVectorBuffer, type EmbeddingClient } from './embedding-client.js';
 import { assertProfileRevisions, invalidateProfile, MemorySnapshotChanged } from './state.js';
 import { TABLES } from './schema.js';
@@ -15,6 +15,7 @@ const DECAY_AFTER_DAYS = 90;
 const DECAY_MAX_IMPORTANCE = 2;
 const PROFILE_MAX_CHARS = 200;
 const PROFILE_FACTS = 40;
+const RELATION_EPISODES = 2;
 const REEMBED_BATCH = 32;
 
 const PROFILE_PROMPT = `根据下面这位 QQ 用户的记忆事实，写一段不超过 ${PROFILE_MAX_CHARS} 字的中文画像，供聊天机器人在群聊和私聊中了解这个人。
@@ -115,6 +116,7 @@ export class MemoryConsolidator {
         this.shutdown.signal.throwIfAborted();
         let snapshot: MemoryProfile | undefined;
         let remaining: MemoryFact[] = [];
+        let episodes: MemoryEpisode[] = [];
         await this.database.withTransaction(async (database) => {
           const [current] = await database.get(TABLES.profile, { userKey: profile.userKey, dirty: true });
           if (!current) return;
@@ -133,6 +135,10 @@ export class MemoryConsolidator {
           remaining = remaining.filter(fact => !gone.has(fact.id));
           await invalidateProfile(database, profile.userKey, '', now);
           [snapshot] = await database.get(TABLES.profile, { userKey: profile.userKey });
+          const links = await database.get(TABLES.episodeParticipant, { userKey: profile.userKey });
+          if (links.length) episodes = await database.get(TABLES.episode, {
+            id: links.map(link => link.episodeId), sensitivity: 'open', endAt: { $gte: now - 30 * DAY_MS },
+          }, { sort: { endAt: 'desc', id: 'desc' }, limit: RELATION_EPISODES });
           result.merged += merges.length;
           result.decayed += decayed.length;
         });
@@ -143,7 +149,9 @@ export class MemoryConsolidator {
         await this.database.withTransaction(async (database) => {
           this.shutdown.signal.throwIfAborted();
           await assertProfileRevisions(database, [snapshot!]);
-          await database.set(TABLES.profile, { userKey: profile.userKey }, { profile: text, dirty: false, updatedAt: this.now() });
+          // Reuse extracted episodes without letting other participants' conversations enter the public profile.
+          const relationship = episodes.map(episode => `${new Date(episode.endAt).toLocaleDateString('sv-SE')}：${episode.summary}`).join('\n');
+          await database.set(TABLES.profile, { userKey: profile.userKey }, { profile: text, relationship, dirty: false, updatedAt: this.now() });
         });
         result.profiles++;
       } catch (error) {

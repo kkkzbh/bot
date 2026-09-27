@@ -48,6 +48,7 @@ export function ensureMemoryTables(ctx: Context): void {
   }, { autoInc: true, indexes: [['userKey', 'invalidAt']] });
   ctx.model.extend(TABLES.profile, {
     revision: { type: 'string', initial: '' },
+    relationship: { type: 'text', initial: '' },
     userKey: 'string', displayName: 'string', profile: 'text', dirty: 'boolean', updatedAt: 'double',
   }, { primary: 'userKey' });
   ctx.model.extend(TABLES.userSetting, {
