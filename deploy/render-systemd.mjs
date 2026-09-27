@@ -78,6 +78,10 @@ ContainerName=pmhq
 PublishPort=${pmhqBindHost}:${pmhqPort}:13000
 EnvironmentFile=${sharedDir}/.env.pmhq
 Volume=${dataDir}/pmhq/QQ:/root/.config/QQ:Z
+Volume=${dataDir}/pmhq/entrypoint.sh:/qqbot-entrypoint.sh:ro
+Entrypoint=/qqbot-entrypoint.sh
+RunInit=true
+StopTimeout=30
 HealthCmd=curl -f http://localhost:13000/health
 HealthInterval=30s
 HealthTimeout=10s
@@ -91,6 +95,8 @@ Pull=newer
 WorkingDirectory=${data}/pmhq
 Environment=CONTAINERS_CONF=${app}/config/podman/containers.conf
 ExecStartPre=/usr/bin/env bash -lc 'mkdir -p "${data}/pmhq/QQ"'
+# Copied out of the application tree so the running container never pins a deployment history.
+ExecStartPre=/usr/bin/install -m 0755 ${app}/scripts/pmhq-entrypoint.sh ${data}/pmhq/entrypoint.sh
 ExecStartPre=${app}/scripts/wait-pmhq-login-network.sh
 Restart=on-failure
 RestartSec=5

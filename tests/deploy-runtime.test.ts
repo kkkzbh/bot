@@ -518,6 +518,14 @@ describe('server runtime artifact rendering', () => {
     expect(properties(quadlet, 'WorkingDirectory')).toEqual([`${dataDir}/pmhq`]);
     expect(quadlet).toContain(`EnvironmentFile=${sharedDir}/.env.pmhq`);
     expect(quadlet).toContain(`Volume=${dataDir}/pmhq/QQ:/root/.config/QQ:Z`);
+    // QQ receives the stop signal and time to exit instead of a SIGKILL after 10s.
+    expect(quadlet).toContain(`Volume=${dataDir}/pmhq/entrypoint.sh:/qqbot-entrypoint.sh:ro`);
+    expect(properties(quadlet, 'Entrypoint')).toEqual(['/qqbot-entrypoint.sh']);
+    expect(properties(quadlet, 'RunInit')).toEqual(['true']);
+    expect(properties(quadlet, 'StopTimeout')).toEqual(['30']);
+    expect(properties(quadlet, 'ExecStartPre')).toContain(
+      `/usr/bin/install -m 0755 ${appDir}/scripts/pmhq-entrypoint.sh ${dataDir}/pmhq/entrypoint.sh`,
+    );
     expect(quadlet).toContain('Notify=healthy');
     expect(quadlet).toContain('HealthOnFailure=kill');
     expect(quadlet).toContain('Restart=on-failure');

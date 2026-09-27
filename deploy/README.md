@@ -34,6 +34,11 @@ copies there. Symlinked backup roots and mounted filesystems inside deletion
 targets are rejected before any removal.
 PMHQ's supervisor uses `data/pmhq` as its working directory so it does not retain
 a reference to an application directory after deployment moves it into history.
+The image's startup script runs without signal handlers, so PMHQ starts through
+`scripts/pmhq-entrypoint.sh`, copied to `data/pmhq/entrypoint.sh` before each start,
+under Podman's init process. A stop sends SIGTERM to QQ and waits up to 30 seconds for
+it to exit before Podman kills the container. Deployment does not restart PMHQ; a changed
+PMHQ unit takes effect at the next `systemctl restart qqbot-pmhq`.
 
 ## First-time server setup
 

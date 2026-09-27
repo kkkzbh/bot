@@ -611,6 +611,7 @@ require_bundle_entry "qqbot/deploy/deployment-transaction.sh"
 require_bundle_entry "qqbot/deploy/render-systemd.mjs"
 require_bundle_entry "qqbot/deploy/install-service-control.sh"
 require_bundle_entry "qqbot/scripts/wait-pmhq-login-network.sh"
+require_bundle_entry "qqbot/scripts/pmhq-entrypoint.sh"
 
 clear_managed_dir() {
   local target="$1"
