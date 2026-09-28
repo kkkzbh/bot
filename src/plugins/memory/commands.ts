@@ -1,7 +1,8 @@
-import { h, type Context, type Session } from 'koishi';
-import { FeatureCommands } from '../shared/feature-commands.js';
-import { createBypassLineSplitOptions, resolveReplyQueueKey } from '../shared/outbound/index.js';
-import { buildMemoryCardView, type MemoryCardRenderer } from './card.js';
+import { type Context, type Session } from 'koishi';
+import { FeatureCommands, type FeatureCommandResult } from '../shared/feature-commands.js';
+import { resolveReplyQueueKey } from '../shared/outbound/index.js';
+import { buildMemoryCardView, memoryCardContext, type MemoryCardRenderer } from './card.js';
+import { featureReply, featureFailure } from '../shared/feature-reply.js';
 import type { MemoryStore } from './store.js';
 
 type MemoryCommand =
@@ -12,17 +13,12 @@ type MemoryCommand =
 
 const CONFIRM_WINDOW_MS = 5 * 60 * 1000;
 
-async function reply(session: Session, text: string): Promise<void> {
-  await session.send(h.text(text), createBypassLineSplitOptions(session));
-}
-
 export function registerMemoryCommands(ctx: Context, store: MemoryStore, renderCard: MemoryCardRenderer): FeatureCommands<MemoryCommand> {
   const pendingForgetMe = new Map<string, number>();
   const logger = ctx.logger('memory');
-  async function handle(session: Session, command: MemoryCommand): Promise<void> {
+  async function handle(session: Session, command: MemoryCommand): Promise<FeatureCommandResult> {
     if (session.platform !== 'onebot' || !session.userId || !resolveReplyQueueKey(session)) {
-      await reply(session, '记忆命令请在 QQ 群聊或私聊里使用。');
-      return;
+      return featureFailure('记忆命令请在 QQ 群聊或私聊里使用。');
     }
     const userKey = `${session.platform}:${session.userId}`;
     if (command.kind === 'list') {
@@ -33,40 +29,40 @@ export function registerMemoryCommands(ctx: Context, store: MemoryStore, renderC
         displayName: session.username || profile?.displayName || session.userId,
         isDirect: !!session.isDirect, facts, profile, page: command.page, privateOpen: access.privateOpen,
       });
-      await session.send(await renderCard(view), createBypassLineSplitOptions(session));
-      return;
+      return featureReply(await renderCard(view), memoryCardContext(view));
     }
     if (command.kind === 'privateOpen') {
       await store.setPrivateOpen(userKey, command.open);
-      await reply(session, command.open
+      return command.open
         ? '好的，你在群里找我时，我可以用上私聊里聊过的内容。敏感内容仍然只在私聊里说。'
-        : '好的，私聊里的内容不会在群里用到。');
-      return;
+        : '好的，私聊里的内容不会在群里用到。';
     }
     if (command.kind === 'forget') {
-      await reply(session, await store.forget(userKey, command.factId)
+      return await store.forget(userKey, command.factId)
         ? `已忘记 F${command.factId}。`
-        : `没有找到属于你的 F${command.factId}。发送“记忆”查看编号。`);
-      return;
+        : `没有找到属于你的 F${command.factId}。发送“记忆”查看编号。`;
     }
     const requestedAt = pendingForgetMe.get(userKey);
     if (!command.confirmed || !requestedAt || Date.now() - requestedAt > CONFIRM_WINDOW_MS) {
       pendingForgetMe.set(userKey, Date.now());
-      await reply(session, '这会删除我记住的关于你的全部内容，包括事实、参与过的对话摘要和聊天原文，无法恢复。确认请在 5 分钟内发送“忘掉我 确认”。');
-      return;
+      return '这会删除我记住的关于你的全部内容，包括事实、参与过的对话摘要和聊天原文，无法恢复。确认请在 5 分钟内发送“忘掉我 确认”。';
     }
     pendingForgetMe.delete(userKey);
     const removed = await store.forgetUser(userKey);
-    await reply(session, `已删除关于你的 ${removed.facts} 条记忆、${removed.episodes} 段对话摘要和 ${removed.messages} 条聊天原文。`);
+    return `已删除关于你的 ${removed.facts} 条记忆、${removed.episodes} 段对话摘要和 ${removed.messages} 条聊天原文。`;
   }
 
-  return new FeatureCommands<MemoryCommand>(ctx, async (session, command) => {
+  return new FeatureCommands<MemoryCommand>(ctx, {
+    id: 'memory', title: '记忆管理', description: '查看自己的画像和记忆卡片，分页查看、删除和设置使用范围。',
+    commandId: command => command.kind, availableIn: session => session.platform === 'onebot', preserveLines: true,
+    reference: () => '记忆 [页码或操作]：查看自己的记忆卡片，记忆 2 查看第二页。群里只展示公开内容，私聊展示全部记忆。忘记 F123：删除自己的一条记忆。忘掉我：请求删除全部记忆，5 分钟内发送“忘掉我 确认”。记忆 开放私聊 / 记忆 关闭私聊：修改群内使用私聊内容的范围，敏感内容仍限私聊。',
+  }, async (session, command) => {
     try {
-      await handle(session, command);
+      return await handle(session, command);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       logger.warn('memory command failed: command=%s user=%s error=%s', command.kind, session.userId, message);
-      await reply(session, `记忆操作失败：${message}`);
+      return featureFailure(`记忆操作失败：${message}`);
     }
   })
     .add('记忆 [页码或操作]', '查看自己的画像、记忆和隐私设置', (action) => action === undefined ? { kind: 'list', page: 1 }

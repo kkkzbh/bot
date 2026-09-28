@@ -31,9 +31,9 @@ it('delivers cards and readable result context for course, chapter, homework, ex
     }
     expect(replies.map(reply => reply.commandId)).toEqual(['courses', 'chapters', 'works', 'exams', 'todo']);
     expect(replies.every(reply => String(reply.reply).includes('<img src="https://example.test/card.png"'))).toBe(true);
-    expect(replies.map(reply => reply.summary.split('\n')[0])).toEqual(['学习通课程', '学习通章节', '学习通作业', '学习通考试', '学习通待办']);
-    expect(replies[1]!.summary).toContain('第一章');
-    expect(replies[1]!.summary).not.toContain('private');
+    expect(replies.map(reply => reply.contextText.split('\n')[0])).toEqual(['学习通课程', '学习通章节', '学习通作业', '学习通考试', '学习通待办']);
+    expect(replies[1]!.contextText).toContain('第一章');
+    expect(replies[1]!.contextText).not.toContain('private');
     expect(query.mock.calls.map(call => call[1])).toEqual(['work', 'exam', undefined]);
   } finally {
     courses.mockRestore(); chapters.mockRestore(); query.mockRestore(); render.mockRestore();

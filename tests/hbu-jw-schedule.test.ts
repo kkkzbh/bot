@@ -122,12 +122,15 @@ describe('hbu-jw schedule module', () => {
       () => Date.UTC(2026, 2, 15),
     );
 
-    const reply = await service.querySchedule(identity(), 'full-semester');
+    const { reply, contextText } = await service.querySchedule(identity(), 'full-semester');
 
     expect(extractAtIds(reply)).toEqual(['1405359129']);
     expect(reply).toContainEqual(expect.objectContaining({
       type: 'img', attrs: expect.objectContaining({ src: expect.stringMatching(/^data:image\/gif;base64,/) }),
     }));
+    expect(contextText).toContain('软件工程');
+    expect(contextText).toContain('七一路校区A5座312');
+    expect(contextText).not.toContain('undefined');
     expect(ensureAuthenticated).toHaveBeenCalledWith(identity());
     expect(getThisSemesterSchedule).toHaveBeenCalledWith(cookieJar());
   });

@@ -10,6 +10,9 @@ import type {
   RuntimeFeatureKey,
 } from '../../types/feature-policy.js';
 
+import { FeatureCommands } from '../shared/feature-commands.js';
+import { featureFailure } from '../shared/feature-reply.js';
+
 export const name = 'feature-policy';
 export const inject = ['database'];
 
@@ -390,21 +393,19 @@ export function apply(ctx: Context, config: Config): void {
     serviceCtx.featurePolicy = service;
   }
 
-  ctx.command('clear', '清除当前私聊会话上下文').action(async ({ session }) => {
-    if (!session?.isDirect) {
-      return '这个命令只能在私聊里使用。';
-    }
-
-    const target = await service.resolvePrivateConversationTarget(session);
-    if (!target) {
-      return '当前没有可清除的私聊会话上下文。';
-    }
-
-    const result = await service.clearConversationHistory({
-      roomId: target.roomId,
-      conversationId: target.conversationId,
-    });
-    return `已清除当前私聊会话上下文，共删除 ${result.deletedMessages} 条消息。`;
+  ctx.inject(['database', 'nativeFeatureChat', 'chatluna'], scoped => {
+    new FeatureCommands<'clear'>(scoped, {
+      id: 'conversation', title: '会话管理', description: '清除当前私聊的聊天上下文。',
+      commandId: command => command, availableIn: session => Boolean(session.isDirect),
+      reference: () => 'clear：仅私聊可用，清除当前预设路由下的聊天上下文，完成后保留清理回执。记忆管理使用“记忆”“忘记”“忘掉我”。',
+    }, async session => {
+      if (!session.isDirect) return featureFailure('这个命令只能在私聊里使用。');
+      const resolved = await scoped.chatluna.conversation.resolveConversation(session, { mode: 'context', useRoutePresetLane: true });
+      if (!resolved.conversation) return '当前没有可清除的私聊会话上下文。';
+      const rows = await scoped.database.get('chatluna_message', { conversationId: resolved.conversation.id }, ['id']);
+      await scoped.chatluna.conversationRuntime.clearConversationHistory(resolved.conversation);
+      return `已清除当前私聊会话上下文，共删除 ${rows.length} 条消息。`;
+    }).add('clear', '清除当前私聊会话上下文', () => 'clear');
   });
 
   logger.info('feature policy service registered.');

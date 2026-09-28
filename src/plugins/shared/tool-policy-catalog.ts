@@ -93,6 +93,12 @@ export const TOOL_DEFAULT_SCOPES: ToolScopeTarget[] = [
 ];
 
 export const TOOL_CATALOG: ToolCatalogEntry[] = [
+  buildAgentOnlyCatalogEntry({
+    toolName: 'qqbot_feature_help', title: '查询插件功能和命令', category: 'builtin',
+    description: '发现当前 bot 的插件功能，查询准确命令、参数、例子和使用条件。',
+    compatibility: 'compatible', compatibilityNote: '只读知识，不执行命令或访问业务账号。',
+    hardDependencies: [], relatedTools: [], riskLevel: 'low', source: 'project', pluginId: 'native-feature-chat',
+  }),
   buildCatalogEntry({
     toolName: 'trigger',
     title: '自动化触发器',

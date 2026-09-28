@@ -1,8 +1,10 @@
+import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
+import { featureReply } from './feature-reply.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { h, type Fragment } from 'koishi';
+import { h } from 'koishi';
 
 const MENU_WIDTH = 1440;
 
@@ -81,8 +83,8 @@ export async function buildFeatureMenuReply(
   puppeteer: FeatureMenuPuppeteerLike,
   qqUserId: string,
   view: FeatureMenuView,
-): Promise<Fragment> {
-  return [h.at(qqUserId), h.text('\n'), await renderFeatureMenuImage(puppeteer, view)];
+): Promise<NativeFeatureReply> {
+  return featureReply([h.at(qqUserId), h.text('\n'), await renderFeatureMenuImage(puppeteer, view)], featureMenuContext(view));
 }
 
 export async function renderFeatureMenuImage(
@@ -399,4 +401,9 @@ function escapeHtml(value: unknown): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+export function featureMenuContext(view: { title: string; subtitle: string; sections: ReadonlyArray<{ title: string; items: ReadonlyArray<{ keyword: string; description: string }> }>; footer?: string }): string {
+  return [view.title, view.subtitle, ...view.sections.flatMap(section => [section.title,
+    ...section.items.map(item => `${item.keyword}：${item.description}`)]), view.footer].filter(Boolean).join('\n');
 }

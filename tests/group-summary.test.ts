@@ -7,8 +7,10 @@ import type { ModelRuntimeClient } from '../src/plugins/model-config/runtime-cli
 import type { GroupSummaryConfig, GroupSummaryScope } from '../src/types/group-summary.js';
 import { GroupSummaryService } from '../src/plugins/group-summary/service.js';
 import { ensureGroupSummaryTables, TABLES } from '../src/plugins/group-summary/schema.js';
-import { apply, Config, sendSummaryText } from '../src/plugins/group-summary/index.js';
+import { apply, Config } from '../src/plugins/group-summary/index.js';
 import { createSummaryWindow, splitTranscript } from '../src/plugins/group-summary/window.js';
+import { installFeatureHistory } from './native-feature-fixture.js';
+import { FeatureCommands } from '../src/plugins/shared/feature-commands.js';
 import { commandHandler } from './koishi-command-fixture.js';
 
 vi.mock('koishi', async () => (await import('node:module')).createRequire(import.meta.url)('koishi'));
@@ -32,7 +34,7 @@ function deferred<T>() {
 
 function session(messageId: string, content = '明天下午三点在图书馆讨论项目', changes: Record<string, unknown> = {}): Session {
   return {
-    platform: 'onebot', bot: { selfId: '300' }, guildId: '100', channelId: '100', isDirect: false,
+    platform: 'onebot', selfId: '300', bot: { selfId: '300' }, guildId: '100', channelId: '100', isDirect: false,
     messageId, userId: '200', username: '小明', content, stripped: { content },
     elements: h.parse(content), send: vi.fn(async () => ['receipt']), ...changes,
   } as unknown as Session;
@@ -50,6 +52,7 @@ beforeEach(async () => {
   await mkdir('.runtime/tmp', { recursive: true });
   directory = await mkdtemp(join(process.cwd(), '.runtime/tmp/group-summary-'));
   await openDatabase();
+  await installFeatureHistory(ctx);
   executeChat = vi.fn<ModelRuntimeClient['executeChat']>(async () => ({ text: JSON.stringify({ summary: '明天下午三点在图书馆讨论项目。' }) }));
   runtime = {
     resolve: () => ({ model: 'provider/chat', target: { model: { contextSize: 8192 } } }) as ReturnType<ModelRuntimeClient['resolve']>,
@@ -188,6 +191,7 @@ describe('group summary persistent message pool', () => {
     service.dispose();
     await ctx.stop();
     await openDatabase();
+  await installFeatureHistory(ctx);
     service = new GroupSummaryService(ctx.database, runtime, config);
     expect((await service.status(scope))).toMatchObject({ messageCount: 1, latest: { messageCount: 1 } });
   });
@@ -208,7 +212,7 @@ describe('group summary persistent message pool', () => {
 describe('QQ group summary command', () => {
   it('releases the service on plugin reload and preserves pending messages', async () => {
     ctx.set('modelRuntime', runtime);
-    const plugin = { name: 'summary-test', inject: ['database', 'modelRuntime'], apply };
+    const plugin = { name: 'summary-test', inject: ['database', 'modelRuntime', 'nativeFeatureChat'], apply };
     const first = ctx.plugin(plugin, config)!;
     await vi.waitFor(() => expect(ctx.get('groupSummary')).toBeTruthy());
     const previous = ctx.get('groupSummary')!;
@@ -229,9 +233,14 @@ describe('QQ group summary command', () => {
     const handler = commandHandler(ctx);
     const mentioned = (id: string, content: string) => session(id, content, { stripped: { content, atSelf: true } });
 
+    new FeatureCommands<string>(ctx, { id: 'binding', title: '绑定', description: '确认绑定', commandId: value => value, reference: () => '' }, async () => '完成')
+      .add('教务确认 <code>', '确认绑定', () => 'confirm');
+    await capture(mentioned('secret', '教务确认 secret-code'), vi.fn() as never);
     const chat = vi.fn();
     await capture(session('chat'), chat as never);
     await capture(session('topic', '今天讨论群聊总结'), chat as never);
+    const casual = mentioned('casual', '群聊总结 明天');
+    expect(ctx.nativeFeatureChat!.isCommandRequest(casual)).toBe(false);
     expect(chat).toHaveBeenCalledTimes(2);
     expect((await service.status(scope)).messageCount).toBe(2);
 
@@ -259,12 +268,17 @@ describe('QQ group summary command', () => {
     expect(unknown.send).not.toHaveBeenCalled();
   });
 
-  it('requires a QQ delivery receipt and escapes generated tags', async () => {
-    const value = session('send');
-    await sendSummaryText(value, '<at id="all"/>');
-    expect(String(vi.mocked(value.send).mock.calls[0][0])).toBe('&lt;at id="all"/&gt;');
+  it('retains pending chat after unconfirmed delivery and escapes generated tags', async () => {
+    ctx.set('modelRuntime', runtime);
+    apply(ctx, config);
+    await service.capture(session('pending'));
+    executeChat.mockResolvedValue({ text: JSON.stringify({ summary: '<at id="all"/>' }) });
+    const value = session('send', '群聊总结', { stripped: { content: '群聊总结', atSelf: true } });
     vi.mocked(value.send).mockResolvedValueOnce([]);
-    await expect(sendSummaryText(value, '总结')).rejects.toThrow('未确认');
+    await commandHandler(ctx)(value);
+    expect(String(vi.mocked(value.send).mock.calls[0][0])).toContain('&lt;at id="all"/&gt;');
+    expect(String(vi.mocked(value.send).mock.calls[1][0])).toContain('未确认');
+    expect((await service.status(scope)).messageCount).toBe(1);
   });
 
   it('keeps each speaker attached to their complete text across chunk boundaries', () => {

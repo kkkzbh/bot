@@ -1,3 +1,6 @@
+import { genshinStatusContext, genshinGachaContext } from './reply-context.js';
+import { featureReply, featureFailure, resolveFeatureReply } from '../shared/feature-reply.js';
+import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
 import { parseExpression } from 'cron-parser';
 import { Context, h, Logger, Schema, type Fragment, type Session } from 'koishi';
 import QRCode from 'qrcode';
@@ -5,7 +8,7 @@ import type { NativeFeatureChatServiceLike } from '../../types/native-feature-ch
 import '../../types/native-feature-chat.js';
 import { loadOrCreateKek, resolveKekPath } from '../shared/credential-crypto.js';
 import { GenshinDeviceProfileStore, genshinDeviceProfilePath } from './device-profile.js';
-import { commandText, FeatureCommands } from '../shared/feature-commands.js';
+import { FeatureCommands, unhandledFeatureCommand } from '../shared/feature-commands.js';
 import { GenshinGachaService, renderGenshinGachaRecordsImage } from './gacha-records.js';
 import { GenshinGachaIconResolver } from './gacha-icon-resolver.js';
 import { GenshinMenuService, type GenshinMenuPuppeteerLike } from './menu.js';
@@ -134,22 +137,15 @@ export function apply(ctx: Context, config: Config): void {
     iconResolver,
   });
 
-  const commands = registerCommands(
+  registerCommands(
     ctx,
     service,
     menuService,
     previewCodeClient,
     gachaService,
     genshinCtx.puppeteer,
-    genshinCtx.nativeFeatureChat,
     runtime,
   );
-  const unregisterCapability = genshinCtx.nativeFeatureChat.registerCapability({
-    id: 'genshin',
-    isRelevant: (session) => commands.mentions(commandText(session)) || shouldExposeGenshinCapabilityReference(session),
-    buildReference: (session) => buildGenshinCapabilityReference(commands.availableIn(session)),
-  });
-  ctx.on?.('dispose', unregisterCapability);
 
   registerHostGuard(genshinCtx, runtime);
   registerWebRoutes(genshinCtx, service, runtime);
@@ -357,55 +353,45 @@ function registerCommands(
   previewCodeClient: GenshinPreviewCodeClient,
   gachaService: GenshinGachaService,
   puppeteer: GenshinMenuPuppeteerLike,
-  nativeFeatureChat: NativeFeatureChatServiceLike,
   runtime: RuntimeConfig,
 ): FeatureCommands<GenshinCommand> {
-  const commands = new FeatureCommands<GenshinCommand>(ctx, async (session, command) => {
-    const text = commandText(session);
+  const commands = new FeatureCommands<GenshinCommand>(ctx, {
+    id: 'genshin', title: '原神', description: '原神账号绑定、签到、树脂、委托、抽卡记录与前瞻兑换码。',
+    commandId: command => command.kind,
+    reference: session => buildGenshinCapabilityReference(ctx.filter(session)),
+    requestText: genshinHistoryUserText,
+  }, async (session, command) => {
     if (command.kind === 'menu') {
       try {
         const identity = resolveOwnerIdentity(session);
-        await sendGenshinReply(nativeFeatureChat, session, command, text, await menuService.queryMenu(identity.qqUserId), {
-          summary: '机器人返回了原神功能菜单图片。',
-        });
+        return await menuService.queryMenu(identity.qqUserId);
       } catch (error) {
-        await sendGenshinError(nativeFeatureChat, session, command, text, error);
+        return genshinFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'bind') {
       try {
         const identity = resolveOwnerIdentity(session);
         const result = await service.startBinding(identity);
-        await sendGenshinReply(nativeFeatureChat, session, command, text, createMentionedReply(identity.qqUserId, `请打开链接完成原神 UID 绑定：\n${result.link}\n链接 10 分钟内有效。\n\n页面验证通过后会显示 6 位确认码。请回到这里发送：\n原神确认 <确认码>\n完成绑定。`), {
-          summary: '机器人提供了原神绑定流程；一次性绑定链接未写入历史。',
-          includeReplyPayload: false,
-        });
+        return featureReply(createMentionedReply(identity.qqUserId, `请打开链接完成原神 UID 绑定：\n${result.link}\n链接 10 分钟内有效。\n\n页面验证通过后会显示 6 位确认码。请回到这里发送：\n原神确认 <确认码>\n完成绑定。`), '已发送原神 UID 绑定链接，10 分钟内有效。网页验证成功后，回到聊天发送：原神确认 <6位确认码>。');
       } catch (error) {
-        await sendGenshinError(nativeFeatureChat, session, command, text, error);
+        return genshinFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'confirm_help') {
-      await sendGenshinReply(nativeFeatureChat, session, command, text, '请发送完整确认命令：原神确认 <6位确认码>。确认码会在绑定页验证通过后显示。', {
-        summary: '机器人说明原神确认码必须是 6 位数字。',
-      });
-      return;
+      return '请发送完整确认命令：原神确认 <6位确认码>。确认码会在绑定页验证通过后显示。';
     }
 
     if (command.kind === 'confirm') {
       try {
         const identity = resolveOwnerIdentity(session);
         const role = await service.confirmBinding(identity, command.confirmCode);
-        await sendGenshinReply(nativeFeatureChat, session, command, text, createMentionedReply(identity.qqUserId, `原神绑定完成：UID ${role.uid}。`, 'space'), {
-          summary: `原神绑定完成：UID ${role.uid}。`,
-        });
+        return featureReply(createMentionedReply(identity.qqUserId, `原神绑定完成：UID ${role.uid}。`, 'space'), `原神绑定完成：UID ${role.uid}。`);
       } catch (error) {
-        await sendGenshinError(nativeFeatureChat, session, command, text, error);
+        return genshinFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'sign') {
@@ -413,13 +399,10 @@ function registerCommands(
         const identity = resolveOwnerIdentity(session);
         const result = await service.manualSignIn(identity);
         const reply = formatSignReply(result.role, result.status, result.message, result.totalSignDay);
-        await sendGenshinReply(nativeFeatureChat, session, command, text, reply, {
-          summary: reply,
-        });
+        return reply;
       } catch (error) {
-        await sendGenshinError(nativeFeatureChat, session, command, text, error);
+        return genshinFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'status') {
@@ -427,63 +410,50 @@ function registerCommands(
         const identity = resolveOwnerIdentity(session);
         const result = await service.queryStatus(identity);
         const view = buildGenshinStatusView(result, runtime.timezone);
-        await sendGenshinReply(nativeFeatureChat, session, command, text, [
+        return featureReply([
           h.at(identity.qqUserId),
           h.text('\n'),
           await renderGenshinStatusImage(puppeteer, view),
-        ], {
-          summary: `机器人返回了 UID ${result.role.uid} 的原神状态图片。`,
-        });
+        ], genshinStatusContext(view));
       } catch (error) {
-        await sendGenshinError(nativeFeatureChat, session, command, text, error);
+        return genshinFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'preview_codes') {
       try {
         const result = await previewCodeClient.queryLatest();
         const reply = formatGenshinPreviewCodeReply(result);
-        await sendGenshinReply(nativeFeatureChat, session, command, text, reply, {
-          summary: reply,
-        });
-        for (const entry of result.codes) {
-          await session.send(entry.code);
-        }
+        return { ...resolveFeatureReply(reply), textCopies: result.codes.map(entry => entry.code) };
       } catch (error) {
-        await sendGenshinError(nativeFeatureChat, session, command, text, error);
+        return genshinFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'gacha_records') {
       try {
         const identity = resolveOwnerIdentity(session);
         const view = await gachaService.queryGachaRecords(identity);
-        await sendGenshinReply(nativeFeatureChat, session, command, text, [
+        return featureReply([
           h.at(identity.qqUserId),
           h.text('\n'),
           await renderGenshinGachaRecordsImage(puppeteer, view),
-        ], {
-          summary: `机器人返回了 UID ${view.uid} 的抽卡记录统计图片。`,
-        });
+        ], genshinGachaContext(view));
       } catch (error) {
-        await sendGenshinError(nativeFeatureChat, session, command, text, error);
+        return genshinFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'unbind') {
       try {
         const identity = resolveOwnerIdentity(session);
         await service.unbind(identity);
-        await sendGenshinReply(nativeFeatureChat, session, command, text, '原神绑定已解除。', {
-          summary: '原神绑定已解除。',
-        });
+        return '原神绑定已解除。';
       } catch (error) {
-        await sendGenshinError(nativeFeatureChat, session, command, text, error);
+        return genshinFailure(command, error);
       }
     }
+    return unhandledFeatureCommand(command);
   });
   return commands
     .add('原神', '原神功能菜单', () => ({ kind: 'menu' }))
@@ -609,56 +579,20 @@ type GenshinCommand =
   | { kind: 'gacha_records' }
   | { kind: 'unbind' };
 
-interface GenshinHistoryReplyOptions {
-  summary: string;
-  success?: boolean;
-  includeReplyPayload?: boolean;
-}
-
 function genshinHistoryUserText(command: GenshinCommand, text: string): string {
   if (command.kind === 'confirm') return '原神确认 <确认码已隐藏>';
   return text;
 }
-
-async function sendGenshinReply(
-  nativeFeatureChat: NativeFeatureChatServiceLike,
-  session: Session,
-  command: GenshinCommand,
-  text: string,
-  reply: Fragment,
-  options: GenshinHistoryReplyOptions,
-): Promise<void> {
-  await nativeFeatureChat.sendReply(session, {
-    featureId: 'genshin',
-    commandId: command.kind,
-    userText: genshinHistoryUserText(command, text),
-    reply,
-    summary: options.summary,
-    success: options.success ?? true,
-    includeReplyPayload: options.includeReplyPayload ?? true,
-  });
-}
-
-async function sendGenshinError(
-  nativeFeatureChat: NativeFeatureChatServiceLike,
-  session: Session,
-  command: GenshinCommand,
-  text: string,
-  error: unknown,
-): Promise<void> {
+function genshinFailure(command: GenshinCommand, error: unknown): NativeFeatureReply {
   const message = toUserMessage(error);
   const sensitiveValue = command.kind === 'confirm' ? command.confirmCode : null;
   const historyMessage = sensitiveValue
     ? message.replaceAll(sensitiveValue, '<确认码已隐藏>')
     : message;
   const isStatusVerificationLink = error instanceof GenshinStatusVerificationLinkError;
-  await sendGenshinReply(nativeFeatureChat, session, command, text, message, {
-    summary: isStatusVerificationLink
+  return featureFailure(featureReply(message, isStatusVerificationLink
       ? '原神状态查询需要完成米游社人机验证；一次性链接未写入历史。'
-      : `原神功能未完成：${historyMessage}`,
-    success: false,
-    includeReplyPayload: sensitiveValue == null && !isStatusVerificationLink,
-  });
+      : `原神功能未完成：${historyMessage}`));
 }
 
 export function buildGenshinCapabilityReference(enabled: boolean): string {
@@ -674,16 +608,6 @@ export function buildGenshinCapabilityReference(enabled: boolean): string {
       ? '- 用户写成自然语言或格式错误时，纠正并给出最贴近意图的上述准确命令。'
       : '- 当前群未开启原神功能；说明不可用，不要引导用户反复尝试。',
   ].join('\n');
-}
-
-const GENSHIN_USAGE_TOPIC_PATTERN = /(?:原神(?:功能|机器人|绑定|确认|确定|解绑|状态|签到|兑换|抽卡记录)|抽卡记录|绑定原神)/;
-const GENSHIN_USAGE_INTENT_PATTERN = /(?:(?:怎么|如何|怎样|咋).{0,4}(?:查|看|用|绑定|签到|兑换|同步)|命令|格式|入口|菜单|查询|查看|同步|使用|发送|输入|失败|报错)/;
-
-export function shouldExposeGenshinCapabilityReference(session: Session): boolean {
-  const text = commandText(session);
-  if (!text) return false;
-  if (/^原神(?:确认|确定)\d{6}$/.test(text)) return true;
-  return GENSHIN_USAGE_TOPIC_PATTERN.test(text) && GENSHIN_USAGE_INTENT_PATTERN.test(text);
 }
 
 function resolveOwnerIdentity(session: Session): OwnerIdentity {

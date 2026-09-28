@@ -1,8 +1,10 @@
+import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
+import { featureReply, featureViewText } from '../shared/feature-reply.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { h, type Fragment } from 'koishi';
+import { h } from 'koishi';
 import {
   formatAcademicFallbackNotice,
   hbuJwDatabaseFallbackPolicy,
@@ -125,7 +127,7 @@ export class HbuJwTermScoresService {
     private readonly academicCache?: Pick<HbuJwAcademicCache, 'getThisTermScores' | 'getAllPassingScores' | 'getAllPassingScoresPreferDatabase' | 'getSubitemScoreDetails'>,
   ) {}
 
-  async queryTermScores(identity: OwnerIdentity, mode: HbuJwTermScoresMode = 'full', semesterIndex?: number): Promise<Fragment> {
+  async queryTermScores(identity: OwnerIdentity, mode: HbuJwTermScoresMode = 'full', semesterIndex?: number): Promise<NativeFeatureReply> {
     const auth = await this.authService.ensureAuthenticated(identity);
     if (auth.kind !== 'authenticated') {
       throw new HbuJwUserError(auth.reason);
@@ -144,7 +146,7 @@ export class HbuJwTermScoresService {
         ? await this.buildFullView(identity, auth, queryResults)
         : await this.buildAnonymousView(identity, auth, queryResults);
     const notice = formatAcademicFallbackNotice(queryResults);
-    return [h.at(identity.qqUserId), h.text(notice ? `\n${notice}\n` : '\n'), await renderHbuJwTermScoresImage(this.puppeteer, view)];
+    return featureReply([h.at(identity.qqUserId), h.text(notice ? `\n${notice}\n` : '\n'), await renderHbuJwTermScoresImage(this.puppeteer, view)], [featureViewText(view.title, view), notice].filter(Boolean).join('\n'));
   }
 
   private async buildHistoricalView(

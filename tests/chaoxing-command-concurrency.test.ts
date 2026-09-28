@@ -17,17 +17,17 @@ describe('chaoxing command availability', () => {
     let started!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     const entered = new Promise<void>(resolve => { started = resolve; });
-    const replies: Array<{commandId:string;reply:unknown}> = [];
+    const replies: Array<{commandId:string;reply:unknown;contextText:string}> = [];
     const binding = vi.spyOn(ChaoxingAuthService.prototype, 'startBinding').mockImplementation(async () => {
       started();
       await gate;
       return {link:'https://example.test/bind',expiresAt:Date.now()+60000} as any;
     });
-    const menu = vi.spyOn(ChaoxingMenuService.prototype, 'queryMenu').mockResolvedValue('功能菜单');
+    const menu = vi.spyOn(ChaoxingMenuService.prototype, 'queryMenu').mockResolvedValue({ reply: '功能菜单', contextText: '功能菜单' });
     const jobs = vi.spyOn(ChaoxingTaskStore.prototype, 'listJobs').mockResolvedValue([
       { id: 3, type: 'study', courseId: 'course', classId: 'class', updatedAt: 1 } as any,
     ]);
-    const progress = vi.spyOn(progressCard, 'renderStudyProgressImage').mockResolvedValue('进度卡片');
+    const progress = vi.spyOn(progressCard, 'renderStudyProgressImage').mockResolvedValue({ reply: '进度卡片', contextText: '进度卡片' });
     const deletion = vi.spyOn(ChaoxingTaskStore.prototype, 'deleteJob').mockImplementation(async (_owner, id) => id !== 5);
     const cancel = vi.spyOn(ChaoxingTaskStore.prototype, 'cancelJobs').mockResolvedValue(undefined);
     const ctx = commandContext({
@@ -49,7 +49,7 @@ describe('chaoxing command availability', () => {
       expect(replies.map(r=>r.commandId)).toEqual(['menu','study_status','study_stop','job_delete']);
       expect(progress).toHaveBeenCalledOnce();
       expect(deletion.mock.calls.map(call => call.slice(0, 2))).toEqual([['onebot:100',3],['onebot:100',5],['onebot:100',8]]);
-      const reply = replies.find(item => item.commandId === 'job_delete')!.reply;
+      const reply = String(replies.find(item => item.commandId === 'job_delete')!.reply);
       expect(reply).toContain('已删除学习通任务 #3、#8');
       expect(reply).toContain('未找到任务 #5');
       expect(cancel).toHaveBeenCalledWith('onebot:100','study',expect.any(Number));

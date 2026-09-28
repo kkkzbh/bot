@@ -12,5 +12,6 @@ QQBot 提供 QQ 附件导入、群文件、文件发送、实时群聊窗口和 
 - QQBot 按 Agent / 自动任务链路、全局、群及私聊范围收紧可调用集合。
 - 执行中交互与 `task` 子代理工具受 QQBot 产品策略限制。
 - 教务选课工具由对应命令流程授权。
+- `qqbot_feature_help` 提供插件功能与准确命令的只读查询，使用当前 session 计算功能可用范围，详见 [命令上下文](native-feature-context.md)。
 
 工具和技能的原生配置在官方 Agent 页面编辑。QQBot 额外的范围覆盖通过 `GET/PATCH /api/admin/v1/agent/tools/policy` 读取和修改；它管理 QQBot 自身的策略数据。权限限制的交集会应用于模型实际取得的工具集合。

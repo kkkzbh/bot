@@ -1,14 +1,18 @@
 import { Context, Schema, h } from 'koishi';
 import { CodeforcesProvider, type ContestQueryMode } from './provider.js';
 import type { FeatureMenuPuppeteerLike } from '../shared/feature-menu.js';
-import { renderCodeforcesMenu } from './menu.js';
+import { buildCodeforcesMenuView, renderCodeforcesMenu } from './menu.js';
 import { renderCodeforcesProfileCard, renderCodeforcesRatingChart } from './render.js';
 
+import { featureMenuContext } from '../shared/feature-menu.js';
+import { featureReply, featureText, featureViewText, resolveFeatureReply } from '../shared/feature-reply.js';
+import { FeatureCommands } from '../shared/feature-commands.js';
+import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
 import { CodeforcesStore, ensureCodeforcesTables } from './store.js';
 import { renderCodeforcesRank } from './rank.js';
 
 export const name = 'oj-tools';
-export const inject = ['puppeteer', 'database'] as const;
+export const inject = ['puppeteer', 'database', 'nativeFeatureChat'] as const;
 
 export interface Config {
   cacheTtlMs?: number;
@@ -86,30 +90,35 @@ export function apply(ctx: Context, config: Config = {}): void {
   const { puppeteer } = ctx as unknown as { puppeteer: FeatureMenuPuppeteerLike };
   const provider = new CodeforcesProvider(runtime);
   const logger = ctx.logger('codeforces');
-  async function query(operation: string, run: () => Promise<string | h[]>): Promise<string | h[]> {
+  async function query(operation: string, run: () => Promise<string | NativeFeatureReply>) {
     try {
       const result = await run();
-      return typeof result === 'string' ? [h.text(result)] : result;
+      return { ...resolveFeatureReply(result), success: true };
     } catch (error) {
       logger.warn('%s失败：%s', operation, error);
-      return [h.text(`${operation}失败：${error instanceof Error ? error.message : String(error)}`)];
+      return { ...featureText(`${operation}失败：${error instanceof Error ? error.message : String(error)}`), success: false };
     }
   }
 
   async function execute(command: CodeforcesCommand) {
-    if (command.kind === 'invalid') return command.message;
-    if (command.kind === 'menu') return query('Codeforces 菜单生成', async () => [await renderCodeforcesMenu(puppeteer)]);
+    if (command.kind === 'invalid') return { ...featureText(command.message), success: false };
+    if (command.kind === 'menu') return query('Codeforces 菜单生成', async () => featureReply([await renderCodeforcesMenu(puppeteer)], featureMenuContext(buildCodeforcesMenuView())));
     if (command.kind === 'rank') return query('Codeforces 排行榜生成', async () => {
       const ranking = await store.ranking(command.page);
       const details = await provider.getRankingDetails(ranking.entries.map(entry => entry.handle));
-      return [await renderCodeforcesRank(puppeteer, ranking, details)];
+      return featureReply([await renderCodeforcesRank(puppeteer, ranking, details)], featureViewText('Codeforces 排行榜', {
+        ...ranking, entries: ranking.entries.map(entry => ({ ...entry, 最近提交: timestamp(details.get(entry.handle.toLowerCase())!.lastSubmittedAt) })),
+      }));
     });
     if (command.kind === 'profile') {
       return query('Codeforces 用户资料查询', async () => {
         const profile = await provider.getUserProfile(command.handle);
         await store.record('profile', profile.handle, profile.rating, profile);
         const card = await renderCodeforcesProfileCard(profile);
-        return [h.image(card.buffer, 'image/png')];
+        return featureReply([h.image(card.buffer, 'image/png')], featureViewText('Codeforces 用户资料', {
+          用户名: profile.displayName, rating: profile.rating, 等级: profile.rank, 最高分: profile.maxRating,
+          stars: profile.stars, 解题总数: profile.solvedTotal, 分段解题数: profile.solvedBuckets,
+        }));
       });
     }
     if (command.kind === 'rating') {
@@ -117,7 +126,10 @@ export function apply(ctx: Context, config: Config = {}): void {
         const history = await provider.getUserRatingHistory(command.handle);
         await store.record('rating', history.handle, history.currentRating, history);
         const chart = await renderCodeforcesRatingChart(history, { width: runtime.ratingChartWidth, height: runtime.ratingChartHeight });
-        return [h.image(chart.buffer, 'image/png')];
+        return featureReply([h.image(chart.buffer, 'image/png')], featureViewText('Codeforces Rating 历史', {
+          用户名: history.displayName, 当前分数: history.currentRating, 最高分: history.maxRating,
+          历史: history.points.map(point => ({ 时间: timestamp(point.timestamp), rating: point.newRating })),
+        }));
       });
     }
     if (command.kind === 'submissions') {
@@ -142,9 +154,16 @@ export function apply(ctx: Context, config: Config = {}): void {
     }
   }
 
+  const commands = new FeatureCommands<CodeforcesCommand>(ctx, {
+    id: 'oj-tools', title: 'Codeforces', description: 'Codeforces 资料、Rating 曲线、提交、赛程和已收录用户排名。',
+    commandId: command => command.kind,
+    reference: () => 'cf：菜单；cf tourist：用户资料；rating tourist：Rating 历史；sub tourist：最近提交。ct 默认即将开始，也支持 ct 进行中、ct 已结束。rank 默认第一页，rank 2 翻页；排行榜来自已查询收录的用户。',
+  }, async (_session, command) => {
+    const result = await execute(command);
+    if (!result) throw new Error('Unknown Codeforces command.');
+    return result;
+  });
   for (const [name, description] of [['cf', 'Codeforces 资料与菜单'], ['rating', 'Codeforces Rating 曲线'], ['sub', 'Codeforces 最近提交'], ['ct', 'Codeforces 比赛'], ['rank', 'Codeforces 排行榜']] as const) {
-    ctx.command(`${name} [input:text]`, description)
-      .check(({ options = {} }) => Object.keys(options).length ? `试试：${name}${name === 'rank' || name === 'ct' ? '' : ' tourist'}` : undefined)
-      .action((_, input = '') => execute(parseCodeforcesCommand(name, input)));
+    commands.add(`${name} [input:text]`, description, input => parseCodeforcesCommand(name, input));
   }
 }

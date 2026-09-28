@@ -132,7 +132,7 @@ describe('campus feature HTML menus', () => {
     ['二课', new HbuSecondClassMenuService(createPuppeteerHarness().puppeteer)],
     ['学习通', new ChaoxingMenuService(createPuppeteerHarness().puppeteer)],
   ] as const)('returns an @ mention with the %s menu image', async (_keyword, service) => {
-    const reply = await service.queryMenu('1405359129');
+    const { reply } = await service.queryMenu('1405359129');
 
     expect(extractAtIds(reply)).toEqual(['1405359129']);
     expect(renderMessageContent(reply)).toContain('image/png');
@@ -143,7 +143,7 @@ describe('top-level feature menu command', () => {
   function createMenuHarness() {
     const renderHarness = createPuppeteerHarness();
     const sendReply = vi.fn(async (_session: unknown, _input: { reply: unknown }) => null);
-    const ctx = commandContext({ puppeteer: renderHarness.puppeteer, nativeFeatureChat: { sendReply } });
+    const ctx = commandContext({ puppeteer: renderHarness.puppeteer, nativeFeatureChat: { sendReply, registerCapability: () => () => {} } });
     applyFeatureMenu(ctx as never);
     return { renderHarness, sendReply, handler: commandHandler(ctx) };
   }
@@ -167,9 +167,8 @@ describe('top-level feature menu command', () => {
       featureId: 'feature-menu',
       commandId: 'menu',
       userText: '功能',
-      summary: '机器人返回了顶级功能菜单图片。',
+      contextText: expect.stringContaining('教务'),
       success: true,
-      includeReplyPayload: true,
     }));
     const input = sendReply.mock.calls[0]?.[1];
     expect(extractAtIds(input?.reply)).toEqual(['1405359129']);

@@ -1,10 +1,12 @@
+import { featureReply, featureFailure } from '../shared/feature-reply.js';
+import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
 import { renderStudyProgressImage } from './progress-card.js';
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { Context, Logger, Schema, type Fragment, type Session } from 'koishi';
 import type { NativeFeatureChatServiceLike } from '../../types/native-feature-chat.js';
 import '../../types/native-feature-chat.js';
-import { commandText, FeatureCommands } from '../shared/feature-commands.js';
+import { FeatureCommands } from '../shared/feature-commands.js';
 import { ChaoxingAnswerService, formatAnswerDraft, formatWrongAnswers } from './answer-service.js';
 import { ChaoxingAuthService } from './auth-service.js';
 import { ChaoxingCatalogService } from './catalog-service.js';
@@ -187,13 +189,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const services: Services = { auth, catalog, deadline, sign, signAction, answer, store, worker, coordinator, lifetime, menu, puppeteer: serviceCtx.puppeteer };
 
   registerWebRoutes(serviceCtx, auth, signAction, runtime, lifetime);
-  const commands = registerCommands(ctx, serviceCtx.nativeFeatureChat, services);
-  const unregister = serviceCtx.nativeFeatureChat.registerCapability({
-    id: 'chaoxing',
-    isRelevant: (session) => commands.mentions(commandText(session)) || shouldExposeChaoxingCapabilityReference(session),
-    buildReference: (session) => buildChaoxingCapabilityReference(commands.availableIn(session)),
-  });
-  ctx.on('dispose', unregister);
+  registerCommands(ctx, services);
 
   ctx.on('ready', async () => {
     try {
@@ -220,31 +216,34 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   logger.info('Chaoxing bind page registered at %s.', runtime.bindPagePath);
 }
 
-function registerCommands(ctx: Context, nativeFeatureChat: NativeFeatureChatServiceLike, services: Services): FeatureCommands<ChaoxingCommand> {
-  return defineChaoxingCommands(new FeatureCommands<ChaoxingCommand>(ctx, async (session, command) => {
-    const text = commandText(session);
+function registerCommands(ctx: Context, services: Services): FeatureCommands<ChaoxingCommand> {
+  return defineChaoxingCommands(new FeatureCommands<ChaoxingCommand>(ctx, {
+    id: 'chaoxing', title: '学习通', description: '学习通绑定、课程、待办、作业、考试、签到、刷课与答题命令。',
+    commandId: command => command.kind,
+    reference: session => buildChaoxingCapabilityReference(ctx.filter(session)),
+    requestText: (command, text) => command.kind === 'confirm' ? '学习通确认 <确认码已隐藏>' : command.kind === 'sign_execute' && command.code ? `学习通签到 ${command.activityId} <签到信息已隐藏>` : text,
+    contextText: (command, text) => { const code = command.kind === 'confirm' || command.kind === 'sign_execute' ? command.code : undefined; return code ? text.replaceAll(code, '<验证信息已隐藏>') : text; },
+  }, async (session, command) => {
     try {
       const identity = resolveOwnerIdentity(session);
       const operation = () => services.lifetime.run(() => executeCommand(command, identity, services));
       const reply = requiresChaoxingSession(command)
         ? await services.coordinator.run(identity.ownerKey, operation)
         : await operation();
-      await sendReply(nativeFeatureChat, session, command, text, reply, true);
+      return reply;
     } catch (error) {
       const message = toUserMessage(error);
-      await sendReply(nativeFeatureChat, session, command, text, message, false);
+      return featureFailure(message);
     }
   }));
 }
 
-type ChaoxingQueryReply = { reply: Fragment; summary: string };
-
-async function executeCommand(command: ChaoxingCommand, identity: OwnerIdentity, services: Services): Promise<Fragment | ChaoxingQueryReply> {
+async function executeCommand(command: ChaoxingCommand, identity: OwnerIdentity, services: Services): Promise<NativeFeatureReply | string> {
   if (command.kind === 'menu') return services.menu.queryMenu(identity.qqUserId);
   if (command.kind === 'bind') {
     const result = await services.auth.startBinding(identity);
     const validMinutes = Math.max(1, Math.ceil((result.expiresAt - Date.now()) / 60_000));
-    return `请打开链接绑定学习通：\n${result.link}\n链接 ${validMinutes} 分钟内有效。扫码或密码登录成功后，请回到这里发送“学习通确认 <6位确认码>”。`;
+    return featureReply(`请打开链接绑定学习通：\n${result.link}\n链接 ${validMinutes} 分钟内有效。扫码或密码登录成功后，请回到这里发送“学习通确认 <6位确认码>”。`, `已提供学习通绑定入口，有效期 ${validMinutes} 分钟。扫码或密码登录后发送“学习通确认 <6位确认码>”。`);
   }
   if (command.kind === 'confirm_help') return '请发送：学习通确认 <6位确认码>。';
   if (command.kind === 'confirm') {
@@ -258,18 +257,18 @@ async function executeCommand(command: ChaoxingCommand, identity: OwnerIdentity,
   }
   if (command.kind === 'courses') {
     const view = buildCourseCard(await services.catalog.listCourses(identity));
-    return { reply: await renderQueryCardImages(services.puppeteer, view), summary: queryCardText(view) };
+    return featureReply(await renderQueryCardImages(services.puppeteer, view), queryCardText(view));
   }
   if (command.kind === 'chapters') {
     const result = await services.catalog.listChapters(identity, command.courseQuery);
     const view = buildChapterCard(result.course, result.chapters);
-    return { reply: await renderQueryCardImages(services.puppeteer, view), summary: queryCardText(view) };
+    return featureReply(await renderQueryCardImages(services.puppeteer, view), queryCardText(view));
   }
   if (command.kind === 'todo' || command.kind === 'works' || command.kind === 'exams') {
     const kind = command.kind === 'works' ? 'work' : command.kind === 'exams' ? 'exam' : undefined;
     const title = command.kind === 'works' ? '学习通作业' : command.kind === 'exams' ? '学习通考试' : '学习通待办';
     const view = buildTaskCard(await services.deadline.query(identity, kind), title);
-    return { reply: await renderQueryCardImages(services.puppeteer, view), summary: queryCardText(view) };
+    return featureReply(await renderQueryCardImages(services.puppeteer, view), queryCardText(view));
   }
   if (command.kind === 'sign_quick') {
     const signs = (await services.sign.scanOpenSigns(identity)).filter((sign) => sign.attendance.status === 0);
@@ -548,16 +547,6 @@ export function buildChaoxingCapabilityReference(enabled: boolean): string {
   ].join('\n');
 }
 
-const CHAOXING_USAGE_INTENT_PATTERN = /(?:(?:怎么|如何|怎样|咋).{0,4}(?:查|看|用|签到|刷课|答题)|查询|查看|使用|发送|输入|命令|格式|入口|菜单|功能|失败|报错)/;
-
-export function shouldExposeChaoxingCapabilityReference(session: Session): boolean {
-  const text = commandText(session);
-  if (!text) return false;
-  if (/^学习通确认\d{6}$/.test(text)) return true;
-  if (/^学习通(?:章节|签到监听|签到|刷课|答题(?:补充|保存|提交)?)\S+/.test(text)) return true;
-  return text.includes('学习通') && CHAOXING_USAGE_INTENT_PATTERN.test(text);
-}
-
 function createNotifier(ctx: ChaoxingServicesContext): ChaoxingNotifier {
   return {
     async send(identity, message) {
@@ -582,15 +571,18 @@ async function syncDeadlines(store: ChaoxingTaskStore, deadline: ChaoxingDeadlin
   }
 }
 
-function formatSignActionLinks(links: ChaoxingSignActionLink[]): string {
+function formatSignActionLinks(links: ChaoxingSignActionLink[]): NativeFeatureReply {
   const heading = links.length === 1
     ? '已生成这个活动的签到链接。你可以自己打开，也可以转发给现场协助者：'
     : `检测到 ${links.length} 个待签到活动，已分别生成活动级链接；每个链接都可以转发给现场协助者：`;
-  return `${heading}\n${links.map((link) => [
+  const reply = `${heading}\n${links.map((link) => [
     `- ${link.courseName} / ${link.activityTitle}（${signTypeLabel(link.signType)}，活动ID ${link.activityId}）`,
     `  ${link.link}`,
     `  有效至 ${formatSignActionDate(link.expiresAt)}`,
   ].join('\n')).join('\n')}`;
+  return featureReply(reply, [heading, ...links.map(link =>
+    `${link.courseName} / ${link.activityTitle}（${signTypeLabel(link.signType)}，活动ID ${link.activityId}），有效至 ${formatSignActionDate(link.expiresAt)}`
+  )].join('\n'));
 }
 
 function formatSignActionDate(value: number): string {
@@ -617,23 +609,6 @@ async function requireOwnedWaitingAnswerJob(store: ChaoxingTaskStore, ownerKey: 
   if (!job || job.ownerKey !== ownerKey || job.type !== 'answer') throw new ChaoxingUserError(`答题任务 #${jobId} 不存在。`);
   if (job.status !== 'waiting_input') throw new ChaoxingUserError(`答题任务 #${jobId} 当前状态为 ${job.status}，不能执行该操作。`);
   return job;
-}
-
-async function sendReply(nativeFeatureChat: NativeFeatureChatServiceLike, session: Session, command: ChaoxingCommand, text: string, reply: Fragment | ChaoxingQueryReply, success: boolean): Promise<void> {
-  const sensitive = command.kind === 'confirm';
-  const query = typeof reply === 'object' && reply !== null && 'summary' in reply;
-  const result = query ? reply : {
-    reply,
-    summary: success ? '机器人完成学习通功能请求。' : `学习通功能未完成：${String(reply)}`,
-  };
-  await nativeFeatureChat.sendReply(session, {
-    featureId: 'chaoxing',
-    commandId: command.kind,
-    userText: sensitive ? '学习通确认 <确认码已隐藏>' : text,
-    ...result,
-    success,
-    includeReplyPayload: !query && !sensitive && command.kind !== 'bind',
-  });
 }
 
 function resolveOwnerIdentity(session: Session): OwnerIdentity {

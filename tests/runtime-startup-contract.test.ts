@@ -58,7 +58,7 @@ describe('runtime startup contract', () => {
     expect(calls.slice(1)).toEqual(scenario === 'ready' ? ['runtime:exec koishi start koishi.yml:loaded'] : []);
   });
 
-  it.each([false, true])('publishes staged artifacts only after a successful build (failure=%s)', (failBuild) => {
+  it.each(['none', 'ownership', 'compile'])('publishes staged artifacts only after a successful build (failure=%s)', (failure) => {
     const dir = createTempDir();
     for (const path of ['scripts', 'bin', 'dist', 'src/plugins/genshin/assets', 'src/plugins/hbu-jw/assets']) {
       mkdirSync(join(dir, path), { recursive: true });
@@ -72,7 +72,7 @@ describe('runtime startup contract', () => {
     executable('bin/pnpm', `
       test -f "$TEST_ROOT/dist/previous.txt"
       if [[ "$1" == exec ]]; then
-        [[ "$TEST_FAIL_BUILD" == false ]] || exit 33
+        [[ "$TEST_FAIL_BUILD" != compile ]] || exit 33
         if [[ "$*" == *--noEmit* ]]; then exit 0; fi
         while [[ "$1" != --outDir ]]; do shift; done
         mkdir -p "$2"
@@ -84,6 +84,10 @@ describe('runtime startup contract', () => {
     `);
     executable('bin/node', `
       test -f "$TEST_ROOT/dist/previous.txt"
+      if [[ "$1" == scripts/check-feature-command-boundaries.mjs ]]; then
+        [[ "$TEST_FAIL_BUILD" != ownership ]] || exit 34
+        exit 0
+      fi
       if [[ "$1" == ./scripts/package-local-plugins.mjs ]]; then test -f "$2/current.txt"; exit; fi
       while [[ "$1" != --dist ]]; do shift; done
       test -f "$2/current.txt"
@@ -91,11 +95,11 @@ describe('runtime startup contract', () => {
     `);
     const result = spawnSync('bash', [join(dir, 'scripts/build-runtime.sh')], {
       encoding: 'utf8', env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
-        TEST_ROOT: dir, TEST_FAIL_BUILD: String(failBuild) },
+        TEST_ROOT: dir, TEST_FAIL_BUILD: failure },
     });
-    expect(result.status).toBe(failBuild ? 33 : 0);
-    expect(existsSync(join(dir, 'dist/previous.txt'))).toBe(failBuild);
-    if (!failBuild) expect(readFileSync(join(dir, 'dist/current.txt'), 'utf8')).toBe('compiled');
+    expect(result.status).toBe(failure === 'compile' ? 33 : failure === 'ownership' ? 34 : 0);
+    expect(existsSync(join(dir, 'dist/previous.txt'))).toBe(failure !== 'none');
+    if (failure === 'none') expect(readFileSync(join(dir, 'dist/current.txt'), 'utf8')).toBe('compiled');
   });
 
   it('verifies local dist plugin artifacts and Console extension assets', () => {

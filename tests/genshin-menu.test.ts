@@ -1,48 +1,14 @@
 import './genshin-fixture.js';
-import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
-import {
-  buildGenshinCapabilityReference,
-  shouldExposeGenshinCapabilityReference
-} from '../src/plugins/genshin/index.js';
+import { describe, expect, it } from 'vitest';
+import { buildGenshinCapabilityReference } from '../src/plugins/genshin/index.js';
 import {
   buildGenshinMenuView,
   GenshinMenuService,
   renderGenshinMenuImage,
 } from '../src/plugins/genshin/menu.js';
-import { apply, createDatabase, createPuppeteerHarness, createTempDir, extractAtIds } from './genshin-fixture.js';
-import { commandContext } from './koishi-command-fixture.js';
+import { createPuppeteerHarness, extractAtIds } from './genshin-fixture.js';
 
 describe('genshin menu module', () => {
-  it('only exposes command guidance for likely feature usage', () => {
-    const session = (content: string) => ({ content, stripped: { content } }) as never;
-
-    expect(shouldExposeGenshinCapabilityReference(session('你玩原神吗？'))).toBe(false);
-    expect(shouldExposeGenshinCapabilityReference(session('原神最近的剧情怎么样？'))).toBe(false);
-    expect(shouldExposeGenshinCapabilityReference(session('抽卡记录看起来挺有意思'))).toBe(false);
-    expect(shouldExposeGenshinCapabilityReference(session('原神兑换ABCDEF12'))).toBe(false);
-    expect(shouldExposeGenshinCapabilityReference(session('原神确认123456'))).toBe(true);
-    expect(shouldExposeGenshinCapabilityReference(session('抽卡记录怎么查'))).toBe(true);
-    expect(shouldExposeGenshinCapabilityReference(session('原神签到失败了'))).toBe(true);
-  });
-
-  it('treats any registered command name as relevant, including malformed uses', () => {
-    const dir = createTempDir();
-    const registerCapability = vi.fn((_capability: { isRelevant: (session: unknown) => boolean }) => () => undefined);
-    const ctx = commandContext({
-      baseDir: dir, database: createDatabase(), model: { extend: vi.fn() },
-      server: { get: vi.fn(), post: vi.fn() }, on: vi.fn(), puppeteer: createPuppeteerHarness().puppeteer,
-      nativeFeatureChat: { registerCapability, sendReply: vi.fn() },
-    });
-    apply(ctx as never, { publicBaseUrl: 'https://genshin.example', credentialKekPath: join(dir, 'kek.key'), autoSignEnabled: false });
-    const { isRelevant } = registerCapability.mock.calls[0]![0];
-    const relevant = (content: string) => isRelevant({ content, stripped: { content } });
-
-    expect(relevant('原神状态')).toBe(true);
-    expect(relevant('原神兑换码')).toBe(true);
-    expect(relevant('原神确认 12')).toBe(true);
-    expect(relevant('原神最近的剧情怎么样？')).toBe(false);
-  });
 
   it('describes the exact keyword contract for Agent corrections', () => {
     const reference = buildGenshinCapabilityReference(true);
@@ -113,7 +79,7 @@ describe('genshin menu module', () => {
     const { puppeteer } = createPuppeteerHarness();
     const service = new GenshinMenuService(puppeteer);
 
-    const reply = await service.queryMenu('1405359129');
+    const { reply } = await service.queryMenu('1405359129');
 
     expect(extractAtIds(reply)).toEqual(['1405359129']);
     expect(reply).toContainEqual(expect.objectContaining({

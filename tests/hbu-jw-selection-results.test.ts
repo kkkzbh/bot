@@ -320,7 +320,7 @@ describe('hbu-jw selection result module', () => {
       () => Date.UTC(2026, 6, 15),
     );
 
-    const reply = await service.querySelectionResult(identity());
+    const { reply } = await service.querySelectionResult(identity());
 
     expect(contentText(reply)).toContain('<at id="1405359129"/>');
     expect(contentText(reply)).toContain('image/gif');

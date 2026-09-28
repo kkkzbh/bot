@@ -1,8 +1,10 @@
+import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
+import { featureReply, featureViewText } from '../shared/feature-reply.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { h, type Fragment } from 'koishi';
+import { h } from 'koishi';
 import type { ChaoxingMenuPuppeteerLike } from './menu.js';
 import { parseStudyProgress } from './study-runner.js';
 import type { ChaoxingJob, ChaoxingJobStatus } from './types.js';
@@ -61,7 +63,7 @@ ${job.errorMessage ? `<div class="alert">${escape(job.errorMessage)}</div>` : ''
 </article>`;
 }
 
-export async function renderStudyProgressImage(puppeteer: ChaoxingMenuPuppeteerLike, jobs: ChaoxingJob[]): Promise<Fragment> {
+export async function renderStudyProgressImage(puppeteer: ChaoxingMenuPuppeteerLike, jobs: ChaoxingJob[]): Promise<NativeFeatureReply> {
   const page = await puppeteer.page();
   let directory: string | undefined;
   try {
@@ -74,8 +76,24 @@ export async function renderStudyProgressImage(puppeteer: ChaoxingMenuPuppeteerL
     const box = await element?.boundingBox();
     if (!box) throw new Error('学习通进度卡渲染失败：卡片尺寸不可用。');
     const screenshot = await page.screenshot({ type: 'png', clip: { x: 0, y: 0, width: 640, height: Math.ceil(box.height) } });
-    return h.image(Buffer.from(screenshot), 'image/png');
+    return featureReply(h.image(Buffer.from(screenshot), 'image/png'), studyProgressContext(jobs));
   } finally {
     try { await page.close(); } finally { if (directory) await rm(directory, { recursive: true, force: true }); }
   }
+}
+
+export function studyProgressContext(jobs: ChaoxingJob[]): string {
+  return featureViewText('学习通刷课进度', jobs.map(job => {
+    const { progress: p, chapters, groups, total, passed, coverageComplete } = summarizeStudyJob(job);
+    const exercises = groups.find(group => group.type === 'workid')!;
+    const video = p.currentTask === 'video' && p.currentVideoDuration !== undefined && p.currentVideoTime !== undefined;
+    return {
+      任务号: job.id, 课程: p.courseName, 状态: statuses[job.status], 更新时间: date(job.updatedAt),
+      任务点: chapters.length ? `${passed}/${total}` : '—', 习题: chapters.length ? `${exercises.passed}/${exercises.total}` : '—',
+      ...(!coverageComplete ? { 统计范围: `已读取 ${chapters.length}/${p.totalChapters ?? '—'} 章，统计未完整` } : {}),
+      ...(p.phase === 'inventory' ? { 当前: job.status === 'running' ? '正在读取课程任务点' : '课程任务点读取未完成' }
+        : p.currentChapter && job.status !== 'succeeded' ? { 当前章节: p.currentChapter, ...(video ? { 视频已上报: `${time(p.currentVideoTime!)}/${time(p.currentVideoDuration!)}` } : {}) } : {}),
+      ...(job.errorMessage ? { 原因: job.errorMessage } : {}),
+    };
+  }));
 }

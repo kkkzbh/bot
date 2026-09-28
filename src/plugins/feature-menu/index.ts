@@ -1,5 +1,5 @@
 import type { Context, Session } from 'koishi';
-import { commandText, FeatureCommands } from '../shared/feature-commands.js';
+import { FeatureCommands } from '../shared/feature-commands.js';
 import type { NativeFeatureChatServiceLike } from '../../types/native-feature-chat.js';
 import '../../types/native-feature-chat.js';
 import {
@@ -21,18 +21,10 @@ export function apply(ctx: Context, _config: Config = {}): void {
   const services = ctx as unknown as FeatureMenuContext;
   const menuService = new FeatureIndexMenuService(services.puppeteer);
 
-  new FeatureCommands<'menu'>(ctx, async (session) => {
-    const reply = await menuService.queryMenu(requireQqUserId(session));
-    await services.nativeFeatureChat.sendReply(session, {
-      featureId: 'feature-menu',
-      commandId: 'menu',
-      userText: commandText(session),
-      reply,
-      summary: '机器人返回了顶级功能菜单图片。',
-      success: true,
-      includeReplyPayload: true,
-    });
-  }).add('功能', '小祥功能菜单', () => 'menu');
+  new FeatureCommands<'menu'>(ctx, {
+    id: 'feature-menu', title: '功能菜单', description: '查看 bot 的用户功能入口。',
+    commandId: command => command, reference: () => '发送“功能”查看功能菜单。',
+  }, session => menuService.queryMenu(requireQqUserId(session))).add('功能', '小祥功能菜单', () => 'menu');
 }
 
 function requireQqUserId(session: Session): string {

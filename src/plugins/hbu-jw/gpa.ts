@@ -1,8 +1,10 @@
+import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
+import { featureReply, featureViewText } from '../shared/feature-reply.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { h, type Fragment } from 'koishi';
+import { h } from 'koishi';
 import {
   formatAcademicFallbackNotice,
   hbuJwDatabaseFallbackPolicy,
@@ -172,7 +174,7 @@ export class HbuJwGpaService {
     private readonly academicCache?: Pick<HbuJwAcademicCache, 'getAllPassingScores'>,
   ) {}
 
-  async queryGpa(identity: OwnerIdentity): Promise<Fragment> {
+  async queryGpa(identity: OwnerIdentity): Promise<NativeFeatureReply> {
     const auth = await this.authService.ensureAuthenticated(identity);
     if (auth.kind !== 'authenticated') {
       throw new HbuJwUserError(auth.reason);
@@ -183,7 +185,7 @@ export class HbuJwGpaService {
       : { data: await this.jwClient.getAllPassingScores(auth.cookieJar), source: 'remote' as const, fetchedAt: Date.now() };
     const view = buildHbuJwGpaView(calculateHbuJwGpa(query.data));
     const notice = formatAcademicFallbackNotice([query]);
-    return [h.at(identity.qqUserId), h.text(notice ? `\n${notice}\n` : '\n'), await renderHbuJwGpaImage(this.puppeteer, view)];
+    return featureReply([h.at(identity.qqUserId), h.text(notice ? `\n${notice}\n` : '\n'), await renderHbuJwGpaImage(this.puppeteer, view)], [featureViewText('GPA 查询结果', view), notice].filter(Boolean).join('\n'));
   }
 }
 

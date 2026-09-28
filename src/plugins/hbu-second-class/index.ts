@@ -1,4 +1,5 @@
-import { Context, h, Logger, Schema, type Fragment, type Session } from 'koishi';
+import { featureReply, featureFailure } from '../shared/feature-reply.js';
+import { Context, h, Logger, Schema, type Fragment } from 'koishi';
 import type { CampusAuthServiceLike } from '../../types/campus-auth.js';
 import type { NativeFeatureChatServiceLike } from '../../types/native-feature-chat.js';
 import '../../types/campus-auth.js';
@@ -9,7 +10,7 @@ import {
   CampusAuthUserError,
 } from '../campus-auth-core/index.js';
 import { CampusOwnerError, resolveCampusOwnerIdentity } from '../shared/campus-owner.js';
-import { commandText, FeatureCommands } from '../shared/feature-commands.js';
+import { FeatureCommands, unhandledFeatureCommand } from '../shared/feature-commands.js';
 import { ensureSecondClassCacheTables, SecondClassCache } from './cache.js';
 import { SecondClassHttpClient } from './client.js';
 import { HbuSecondClassMenuService, type HbuSecondClassMenuPuppeteerLike } from './menu.js';
@@ -55,12 +56,7 @@ export function apply(ctx: Context, _config: Config = {}): void {
   const menuService = new HbuSecondClassMenuService(services.puppeteer);
   const unregisterProvider = services.campusAuth.registerProvider(new HbuSecondClassAuthProvider(client));
   const unregisterLocationActions = services.campusAuth.registerLocationActionProvider(service);
-  const commands = registerCommands(ctx, services, service, menuService);
-  const unregisterCapability = services.nativeFeatureChat.registerCapability({
-    id: 'hbu-second-class',
-    isRelevant: (session) => commands.mentions(commandText(session)) || shouldExposeSecondClassCapabilityReference(session),
-    buildReference: (session) => buildCapabilityReference(commands.availableIn(session)),
-  });
+  registerCommands(ctx, services, service, menuService);
   const unregisterLifecycle = services.campusAuth.registerLifecycleListener(async (event) => {
     if (event.providerId === CAMPUS_AUTH_PROVIDER_SECOND_CLASS || event.derivedProviderIds.includes(CAMPUS_AUTH_PROVIDER_SECOND_CLASS)) {
       await cache.clearOwner(event.ownerKey);
@@ -71,7 +67,6 @@ export function apply(ctx: Context, _config: Config = {}): void {
   ctx.on?.('dispose', () => {
     unregisterProvider();
     unregisterLocationActions();
-    unregisterCapability();
     unregisterLifecycle();
   });
 }
@@ -87,72 +82,77 @@ function provideService(ctx: Context, service: HbuSecondClassService): void {
 }
 
 function registerCommands(ctx: Context, services: SecondClassContext, service: HbuSecondClassService, menuService: HbuSecondClassMenuService): FeatureCommands<SecondClassCommand> {
-  const commands = new FeatureCommands<SecondClassCommand>(ctx, async (session, command) => {
-    const text = commandText(session);
+  const commands = new FeatureCommands<SecondClassCommand>(ctx, {
+    id: 'hbu-second-class', title: '二课', description: '河北大学第二课堂学分、成绩单、雷达图、活动与签到。',
+    commandId: command => command.kind,
+    reference: session => buildCapabilityReference(ctx.filter(session)),
+    requestText: (command, text) => command.kind === 'confirm' ? '二课确认 <确认码已隐藏>' : command.kind === 'reauth_submit' ? '二课验证 <验证码已隐藏>' : command.kind === 'sign_in' ? '二课签到 <签到码已隐藏>' : command.kind === 'sign_out' ? '二课签退 <签到码已隐藏>' : text,
+    contextText: (command, text) => 'code' in command ? text.replaceAll(command.code, '<验证码或活动码已隐藏>') : text,
+  }, async (session, command) => {
     try {
       const identity = resolveCampusOwnerIdentity(session);
       if (command.kind === 'menu') {
-        await reply(services.nativeFeatureChat, session, command, text, await menuService.queryMenu(identity.qqUserId), '机器人返回了二课功能菜单图片。');
+        return await menuService.queryMenu(identity.qqUserId);
       } else if (command.kind === 'bind') {
         const result = await services.campusAuth.startBinding(identity, CAMPUS_AUTH_PROVIDER_SECOND_CLASS);
-        await reply(services.nativeFeatureChat, session, command, text, [
+        return featureReply([
           h.at(identity.qqUserId),
           h.text(`\n请打开链接完成二课绑定：\n${result.link}\n链接 10 分钟内有效。\n\n网页验证成功后，请回到这里发送“二课确认 <6位确认码>”。`),
-        ], '机器人提供了二课一次性绑定链接。', true, false);
+        ], '已发送二课绑定链接，10 分钟内有效。网页验证成功后，回到聊天发送：二课确认 <6位确认码>。');
       } else if (command.kind === 'confirm_help') {
-        await reply(services.nativeFeatureChat, session, command, text, '请发送：二课确认 <6位确认码>。', '机器人说明了二课确认命令。');
+        return '请发送：二课确认 <6位确认码>。';
       } else if (command.kind === 'confirm') {
         const result = await services.campusAuth.confirmBinding(identity, CAMPUS_AUTH_PROVIDER_SECOND_CLASS, command.code);
-        await reply(services.nativeFeatureChat, session, command, text, `二课绑定完成。绑定方式：${methodLabel(result.method)}。`, '二课绑定完成。', true, false);
+        return `二课绑定完成。绑定方式：${methodLabel(result.method)}。`;
       } else if (command.kind === 'status') {
         const status = await service.getBindingStatus(identity);
         const details = status.method ? `${status.status}\n绑定方式：${methodLabel(status.method)}` : status.status;
-        await reply(services.nativeFeatureChat, session, command, text, details, '机器人返回了二课绑定状态。', true, false);
+        return details;
       } else if (command.kind === 'unbind') {
         await services.campusAuth.unbind(identity, CAMPUS_AUTH_PROVIDER_SECOND_CLASS);
-        await reply(services.nativeFeatureChat, session, command, text, '二课绑定及二课历史缓存已清理；志愿汇绑定保持不变。', '二课绑定已解除。');
+        return '二课绑定及二课历史缓存已清理；志愿汇绑定保持不变。';
       } else if (command.kind === 'reauth_request') {
         const required = await service.beginReauth(identity);
-        await replyReauthCaptcha(services.nativeFeatureChat, session, command, text, identity.qqUserId, required);
+        return featureFailure(featureReply(buildSecondClassReauthReply(identity.qqUserId, required), '已发送二课续登验证码图片，请在有效期内发送：二课验证 <验证码>。'));
       } else if (command.kind === 'reauth_submit') {
         await service.completeReauth(identity, command.code);
-        await reply(services.nativeFeatureChat, session, command, text, '二课续登成功，请重新发送原查询命令。', '二课验证码验证成功，登录态已续期。', true, false);
+        return featureReply('二课续登成功，请重新发送原查询命令。', '二课验证码验证成功，登录态已续期。');
       } else if (command.kind === 'credits') {
         const result = await service.queryCredits(identity);
         const image = await renderSecondClassCredits(services.puppeteer, result.data);
-        await reply(services.nativeFeatureChat, session, command, text, [image, h.text(cacheNotice(result))], '机器人返回了二课学分明细卡片。');
+        return featureReply([...h.normalize(image.reply), h.text(cacheNotice(result))], [image.contextText, cacheNotice(result)].filter(Boolean).join('\n'));
       } else if (command.kind === 'transcript') {
         const result = await service.queryTranscript(identity, command.semester);
         const image = await renderSecondClassTranscript(services.puppeteer, result.data, command.semester);
-        await reply(services.nativeFeatureChat, session, command, text, [image, h.text(cacheNotice(result))], '机器人返回了二课成绩单。');
+        return featureReply([...h.normalize(image.reply), h.text(cacheNotice(result))], [image.contextText, cacheNotice(result)].filter(Boolean).join('\n'));
       } else if (command.kind === 'radar') {
         const result = await service.queryRadar(identity);
         const image = await renderSecondClassRadar(services.puppeteer, result.data);
-        await reply(services.nativeFeatureChat, session, command, text, [image, h.text(cacheNotice(result))], '机器人返回了二课雷达图。');
+        return featureReply([...h.normalize(image.reply), h.text(cacheNotice(result))], [image.contextText, cacheNotice(result)].filter(Boolean).join('\n'));
       } else if (command.kind === 'activities') {
         const result = await service.queryActivities(identity);
-        await reply(services.nativeFeatureChat, session, command, text, `${formatPage('二课活动', result.data)}${cacheNotice(result)}`, '机器人返回了二课活动。');
+        return `${formatPage('二课活动', result.data)}${cacheNotice(result)}`;
       } else if (command.kind === 'records') {
         const result = await service.queryRecords(identity);
-        await reply(services.nativeFeatureChat, session, command, text, `${formatPage('二课学分记录', result.data)}${cacheNotice(result)}`, '机器人返回了二课学分记录。');
+        return `${formatPage('二课学分记录', result.data)}${cacheNotice(result)}`;
       } else if (command.kind === 'sign_in' || command.kind === 'sign_out') {
         const operation = command.kind === 'sign_in' ? 'sign_in' : 'sign_out';
         const result = await service.signWithCode(identity, operation, command.code);
         const content = result.locationLink
           ? `请打开一次性链接，授权手机定位并确认${operation === 'sign_in' ? '签到' : '签退'}：\n${result.locationLink}\n链接 5 分钟内有效。`
           : result.message ?? '二课操作已完成。';
-        await reply(services.nativeFeatureChat, session, command, text, content, `机器人已处理二课${operation === 'sign_in' ? '签到' : '签退'}。`, true, false);
+        return featureReply(content, `机器人已处理二课${operation === 'sign_in' ? '签到' : '签退'}。`);
       }
     } catch (error) {
       if (error instanceof SecondClassReauthRequiredError) {
         const identity = resolveCampusOwnerIdentity(session);
-        await replyReauthCaptcha(services.nativeFeatureChat, session, command, text, identity.qqUserId, error.prompt);
-        return;
+        return featureFailure(featureReply(buildSecondClassReauthReply(identity.qqUserId, error.prompt), '已发送二课续登验证码图片，请在有效期内发送：二课验证 <验证码>。'));
       }
       const message = error instanceof CampusAuthUserError || error instanceof CampusOwnerError ? error.message : '二课功能处理失败，请稍后重试。';
       if (!(error instanceof CampusAuthUserError) && !(error instanceof CampusOwnerError)) logger.warn('second-class command failed: %s', error instanceof Error ? error.message : String(error));
-      await reply(services.nativeFeatureChat, session, command, text, message, `二课功能未完成：${message}`, false, !['confirm', 'sign_in', 'sign_out'].includes(command.kind));
+      return featureFailure(featureReply(message, `二课功能未完成：${message}`));
     }
+    return unhandledFeatureCommand(command);
   });
   const matching = (pattern: RegExp) => (value?: string) => value && pattern.test(value) ? value : null;
   const sixDigits = matching(/^\d{6}$/);
@@ -251,62 +251,6 @@ function buildCapabilityReference(enabled: boolean): string {
     '- 查询：“二课学分”、“二课成绩单 [学期]”、“二课雷达”、“二课活动”、“二课记录”。',
     '- 签到：“二课签到 <6位签到码>”、“二课签退 <6位签到码>”；私聊和控制台已启用的群聊均可使用，定位活动会返回一次性确认链接。',
   ].join('\n');
-}
-
-const SECOND_CLASS_USAGE_INTENT_PATTERN = /(?:(?:怎么|如何|怎样|咋).{0,4}(?:查|看|用)|查询|查看|使用|发送|输入|命令|格式|入口|菜单|功能|失败|报错)/;
-
-export function shouldExposeSecondClassCapabilityReference(session: Session): boolean {
-  const text = commandText(session);
-  if (!text) return false;
-  if (/^二课(?:确认\d{6}|验证\S+|成绩单\S+)/.test(text)) return true;
-  return text.includes('二课') && SECOND_CLASS_USAGE_INTENT_PATTERN.test(text);
-}
-
-async function reply(
-  nativeFeatureChat: NativeFeatureChatServiceLike,
-  session: Session,
-  command: SecondClassCommand,
-  text: string,
-  content: Fragment,
-  summary: string,
-  success = true,
-  includeReplyPayload = true,
-): Promise<void> {
-  await nativeFeatureChat.sendReply(session, {
-    featureId: 'hbu-second-class',
-    commandId: command.kind,
-    userText: command.kind === 'confirm'
-      ? '二课确认 <确认码已隐藏>'
-      : command.kind === 'reauth_submit'
-        ? '二课验证 <验证码已隐藏>'
-        : command.kind === 'sign_in'
-          ? '二课签到 <签到码已隐藏>'
-          : command.kind === 'sign_out' ? '二课签退 <签到码已隐藏>' : text,
-    reply: content,
-    summary,
-    success,
-    includeReplyPayload,
-  });
-}
-
-async function replyReauthCaptcha(
-  nativeFeatureChat: NativeFeatureChatServiceLike,
-  session: Session,
-  command: SecondClassCommand,
-  text: string,
-  qqUserId: string,
-  prompt: SecondClassReauthPrompt,
-): Promise<void> {
-  await reply(
-    nativeFeatureChat,
-    session,
-    command,
-    text,
-    buildSecondClassReauthReply(qqUserId, prompt),
-    '机器人发送了二课续登验证码图片。',
-    false,
-    false,
-  );
 }
 
 export function buildSecondClassReauthReply(qqUserId: string, prompt: SecondClassReauthPrompt, now = Date.now()): Fragment {

@@ -38,15 +38,10 @@ import {
   collectTranscriptRows,
   renderSecondClassCreditsHtml,
 } from '../src/plugins/hbu-second-class/render.js';
-import {
-  apply as applySecondClass,
-  buildSecondClassReauthReply,
-  secondClassCaptchaImage,
-  shouldExposeSecondClassCapabilityReference,
-} from '../src/plugins/hbu-second-class/index.js';
+import { apply as applySecondClass, buildSecondClassReauthReply, secondClassCaptchaImage } from '../src/plugins/hbu-second-class/index.js';
 import { SecondClassApiError, SecondClassSessionExpiredError } from '../src/plugins/hbu-second-class/types.js';
 import { VersionedJsonCache } from '../src/plugins/shared/versioned-json-cache.js';
-import { apply as applyZyh, shouldExposeZyhCapabilityReference } from '../src/plugins/zyh/index.js';
+import { apply as applyZyh } from '../src/plugins/zyh/index.js';
 import { ZyhHttpClient } from '../src/plugins/zyh/client.js';
 import { ZyhCache } from '../src/plugins/zyh/cache.js';
 import { ZyhService } from '../src/plugins/zyh/service.js';
@@ -636,14 +631,6 @@ describe('versioned cache and user-facing parsers', () => {
     expect(reply[0]?.attrs.id).toBe('10001');
     expect(reply[2]?.attrs.mime).toBe('image/png');
     expect(reply[3]?.attrs.content).toContain('5 分钟内回复：二课验证 <验证码>');
-  });
-
-  it('exposes capability guidance only for current-message command intent', () => {
-    const session = (content: string) => ({ content, stripped: { content } }) as never;
-    expect(shouldExposeZyhCapabilityReference(session('志愿汇绑定失败了'))).toBe(true);
-    expect(shouldExposeZyhCapabilityReference(session('今天参加了志愿服务'))).toBe(false);
-    expect(shouldExposeSecondClassCapabilityReference(session('二课学分怎么查'))).toBe(true);
-    expect(shouldExposeSecondClassCapabilityReference(session('第二课堂活动挺丰富'))).toBe(false);
   });
 
   it('normalizes transcript and radar payloads for image rendering', () => {

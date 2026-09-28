@@ -1,8 +1,10 @@
+import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
+import { featureReply, featureViewText } from '../shared/feature-reply.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { h, type Fragment } from 'koishi';
+import { h } from 'koishi';
 import {
   formatAcademicFallbackNotice,
   hbuJwDatabaseFallbackPolicy,
@@ -23,6 +25,8 @@ import {
   type OwnerIdentity,
   type SerializedCookieJar,
 } from './types.js';
+
+const COURSE_QUERY_HELP = '课程查询 <课程名关键词或课程号> [课序偏移]；命令名后需要空格。查询本学期课程分项成绩。省略课序偏移时查询本人已选课序，0 表示课序 01，1 表示课序 02，依此类推。多门匹配时使用课程号或更完整课程名。例：课程查询 高等数学 0。';
 
 const COURSE_QUERY_WIDTH = 1280;
 const COURSE_QUERY_PAGE_SIZE = 100;
@@ -132,11 +136,11 @@ export class HbuJwCourseQueryService {
     private readonly academicCache?: Pick<HbuJwAcademicCache, 'getAllPassingScores' | 'getThisTermScores' | 'getSubitemScoreTerms' | 'getSubitemScoreDetails'>,
   ) {}
 
-  async queryHelp(qqUserId: string): Promise<Fragment> {
-    return [h.at(qqUserId), h.text('\n'), await renderHbuJwCourseQueryHelpImage(this.puppeteer)];
+  async queryHelp(qqUserId: string): Promise<NativeFeatureReply> {
+    return featureReply([h.at(qqUserId), h.text('\n'), await renderHbuJwCourseQueryHelpImage(this.puppeteer)], COURSE_QUERY_HELP);
   }
 
-  async queryCourse(identity: OwnerIdentity, input: HbuJwCourseQueryCommandInput): Promise<Fragment> {
+  async queryCourse(identity: OwnerIdentity, input: HbuJwCourseQueryCommandInput): Promise<NativeFeatureReply> {
     const auth = await this.authService.ensureAuthenticated(identity);
     if (auth.kind !== 'authenticated') {
       throw new HbuJwUserError(auth.reason);
@@ -169,10 +173,10 @@ export class HbuJwCourseQueryService {
     const pages = buildHbuJwCourseQueryResultViews(course, result.data.rows);
     const images = await Promise.all(pages.map((page) => renderHbuJwCourseQueryResultImage(this.puppeteer, page)));
     const notice = formatAcademicFallbackNotice(queryResults);
-    return [h.at(identity.qqUserId), h.text(notice ? `\n${notice}\n` : '\n'), ...interleaveImages(images)];
+    return featureReply([h.at(identity.qqUserId), h.text(notice ? `\n${notice}\n` : '\n'), ...interleaveImages(images)], featureViewText('课程分项成绩', pages.map(({ course: { params: _params, ...course }, ...page }) => ({ ...page, course })), notice));
   }
 
-  async queryOwnCourseScore(identity: OwnerIdentity, courseQuery: string): Promise<Fragment> {
+  async queryOwnCourseScore(identity: OwnerIdentity, courseQuery: string): Promise<NativeFeatureReply> {
     const auth = await this.authService.ensureAuthenticated(identity);
     if (auth.kind !== 'authenticated') {
       throw new HbuJwUserError(auth.reason);
@@ -192,11 +196,11 @@ export class HbuJwCourseQueryService {
     const views = sortOwnCourseScoreCandidates(matched).map(buildHbuJwOwnCourseScoreView);
     const images = await Promise.all(views.map((view) => renderHbuJwOwnCourseScoreImage(this.puppeteer, view)));
     const notice = formatAcademicFallbackNotice([result]);
-    return [
+    return featureReply([
       h.at(identity.qqUserId),
       h.text(notice ? `\n${notice}\n` : '\n'),
       ...interleaveImages(images),
-    ];
+    ], featureViewText('本人历史课程成绩', views, notice));
   }
 
   private async loadThisTermCandidates(

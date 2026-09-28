@@ -94,3 +94,18 @@ export async function renderMemoryCardImage(puppeteer: Pick<Puppeteer, 'page'>, 
     await page.close();
   }
 }
+
+/** Model text is derived exclusively from the same visibility-filtered card view. */
+export function memoryCardContext(view: MemoryCardView): string {
+  return [
+    `我的记忆 · ${view.displayName} · ${view.isDirect ? '私聊 · 全部记忆' : '群聊 · 公开记忆'}`,
+    `关于你：${view.profile || (view.profilePending ? '画像正在等待整理。' : '尚未形成画像。')}${view.profile && view.profilePending ? '（待更新）' : ''}`,
+    view.relationship ? `我们的近期互动：${view.relationship}` : '',
+    `记住的事：${view.visibleCount} 条${view.isDirect ? '' : '公开记忆'}，第 ${view.page} / ${view.pages} 页`,
+    view.facts.length ? view.facts.map(fact => `F${fact.id} ${fact.content}`).join('\n')
+      : view.hiddenCount ? '目前没有可在群里展示的记忆。' : '还没有记住关于你的事情。',
+    view.hiddenCount ? `另有 ${view.hiddenCount} 条私聊或敏感记忆，请私聊查看。` : '',
+    `私聊内容在群内使用：${view.privateOpen ? '已开放（敏感内容除外）' : '已关闭'}`,
+    '群内卡片只展示公开内容。记忆 开放私聊 / 记忆 关闭私聊：修改使用范围；忘记 F编号：删除一条；忘掉我：删除全部。',
+  ].filter(Boolean).join('\n');
+}

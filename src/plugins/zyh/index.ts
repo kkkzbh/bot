@@ -1,4 +1,5 @@
-import { Context, h, Logger, Schema, type Fragment, type Session } from 'koishi';
+import { featureReply, featureFailure } from '../shared/feature-reply.js';
+import { Context, h, Logger, Schema } from 'koishi';
 import type { CampusAuthServiceLike } from '../../types/campus-auth.js';
 import type { NativeFeatureChatServiceLike } from '../../types/native-feature-chat.js';
 import '../../types/campus-auth.js';
@@ -6,7 +7,7 @@ import '../../types/native-feature-chat.js';
 import '../../types/zyh.js';
 import { CAMPUS_AUTH_PROVIDER_ZYH, CampusAuthUserError } from '../campus-auth-core/index.js';
 import { CampusOwnerError, resolveCampusOwnerIdentity } from '../shared/campus-owner.js';
-import { commandText, FeatureCommands } from '../shared/feature-commands.js';
+import { FeatureCommands, unhandledFeatureCommand } from '../shared/feature-commands.js';
 import { ZyhHttpClient } from './client.js';
 import { ensureZyhCacheTables, ZyhCache } from './cache.js';
 import { ZyhMenuService, type ZyhMenuPuppeteerLike } from './menu.js';
@@ -38,12 +39,7 @@ export function apply(ctx: Context, _config: Config = {}): void {
   const menuService = new ZyhMenuService(serviceCtx.puppeteer);
   const unregisterProvider = serviceCtx.campusAuth.registerProvider(new ZyhAuthProvider(client));
   const unregisterLocationActions = serviceCtx.campusAuth.registerLocationActionProvider(service);
-  const commands = registerCommands(ctx, serviceCtx, service, menuService);
-  const unregisterCapability = serviceCtx.nativeFeatureChat.registerCapability({
-    id: 'zyh',
-    isRelevant: (session) => commands.mentions(commandText(session)) || shouldExposeZyhCapabilityReference(session),
-    buildReference: (session) => buildZyhCapabilityReference(commands.availableIn(session)),
-  });
+  registerCommands(ctx, serviceCtx, service, menuService);
   const unregisterLifecycle = serviceCtx.campusAuth.registerLifecycleListener(async (event) => {
     if (event.providerId === CAMPUS_AUTH_PROVIDER_ZYH) await cache.clearOwner(event.ownerKey);
   });
@@ -51,7 +47,6 @@ export function apply(ctx: Context, _config: Config = {}): void {
   ctx.on?.('dispose', () => {
     unregisterProvider();
     unregisterLocationActions();
-    unregisterCapability();
     unregisterLifecycle();
   });
 }
@@ -67,65 +62,69 @@ function provideZyhService(ctx: Context, service: ZyhService): void {
 }
 
 function registerCommands(ctx: Context, services: ZyhContext, service: ZyhService, menuService: ZyhMenuService): FeatureCommands<ZyhCommand> {
-  const commands = new FeatureCommands<ZyhCommand>(ctx, async (session, command) => {
-    const text = commandText(session);
+  const commands = new FeatureCommands<ZyhCommand>(ctx, {
+    id: 'zyh', title: '志愿汇', description: '志愿时长、志愿记录、活动查询与定位签到。',
+    commandId: command => command.kind,
+    reference: session => buildZyhCapabilityReference(ctx.filter(session)),
+    requestText: (command, text) => command.kind === 'confirm' ? '志愿汇确认 <确认码已隐藏>' : command.kind === 'sign_in' ? '志愿汇签到 <活动码已隐藏>' : command.kind === 'sign_out' ? '志愿汇签退 <活动码已隐藏>' : text,
+    contextText: (command, text) => 'code' in command ? text.replaceAll(command.code, '<验证码或活动码已隐藏>') : text,
+  }, async (session, command) => {
     try {
       const identity = resolveCampusOwnerIdentity(session);
       if (command.kind === 'menu') {
-        await reply(services.nativeFeatureChat, session, command, text, await menuService.queryMenu(identity.qqUserId), '机器人返回了志愿汇功能菜单图片。');
+        return await menuService.queryMenu(identity.qqUserId);
       } else if (command.kind === 'bind') {
         const result = await services.campusAuth.startBinding(identity, CAMPUS_AUTH_PROVIDER_ZYH);
-        await reply(services.nativeFeatureChat, session, command, text, [
+        return featureReply([
           h.at(identity.qqUserId),
           h.text(`\n请打开链接完成志愿汇绑定：\n${result.link}\n链接 10 分钟内有效。\n\n网页验证成功后，请回到这里发送“志愿汇确认 <6位确认码>”。`),
-        ], '机器人提供了志愿汇一次性绑定链接。', true, false);
+        ], '已发送志愿汇绑定链接，10 分钟内有效。网页验证成功后，回到聊天发送：志愿汇确认 <6位确认码>。');
       } else if (command.kind === 'confirm_help') {
-        await reply(services.nativeFeatureChat, session, command, text, '请发送：志愿汇确认 <6位确认码>。', '机器人说明了志愿汇确认命令。');
+        return '请发送：志愿汇确认 <6位确认码>。';
       } else if (command.kind === 'confirm') {
         const result = await services.campusAuth.confirmBinding(identity, CAMPUS_AUTH_PROVIDER_ZYH, command.code);
-        await reply(services.nativeFeatureChat, session, command, text, `志愿汇绑定完成。绑定方式：${methodLabel(result.method)}。`, '志愿汇绑定完成。', true, false);
+        return `志愿汇绑定完成。绑定方式：${methodLabel(result.method)}。`;
       } else if (command.kind === 'status') {
         const status = await services.campusAuth.getStatus(identity.ownerKey, CAMPUS_AUTH_PROVIDER_ZYH);
         const details = status.method ? `${status.status}\n绑定方式：${methodLabel(status.method)}` : status.status;
-        await reply(services.nativeFeatureChat, session, command, text, details, '机器人返回了志愿汇绑定状态。', true, false);
+        return details;
       } else if (command.kind === 'unbind') {
         await services.campusAuth.unbind(identity, CAMPUS_AUTH_PROVIDER_ZYH);
-        await reply(services.nativeFeatureChat, session, command, text, '志愿汇绑定已解除；二课绑定保持不变。', '志愿汇绑定已解除。');
+        return '志愿汇绑定已解除；二课绑定保持不变。';
       } else if (command.kind === 'hours') {
         const result = await service.queryHours(identity);
         const profile = result.data;
         const name = profile.info.nickname || profile.info.real_name || '志愿者';
-        await reply(services.nativeFeatureChat, session, command, text, [
+        return [
           `${name}的志愿时长`,
           `信用时数：${formatNumber(profile.hoursSystem)} 小时`,
           `荣誉时数：${formatNumber(profile.hoursHistory)} 小时`,
           `合计：${formatNumber(profile.hoursTotal)} 小时`,
           `公益益币：${formatNumber(profile.points)}`,
           cacheNotice(result),
-        ].filter(Boolean).join('\n'), '机器人返回了志愿时长。');
+        ].filter(Boolean).join('\n');
       } else if (command.kind === 'activities') {
         const result = await service.queryActivities(identity, 1, command.keyword);
-        await reply(services.nativeFeatureChat, session, command, text, `${formatActivities('志愿活动', result.data)}${cacheNotice(result, '\n')}`, '机器人返回了志愿活动列表。');
+        return `${formatActivities('志愿活动', result.data)}${cacheNotice(result, '\n')}`;
       } else if (command.kind === 'my_activities') {
         const result = await service.queryMyActivities(identity, command.page);
-        await reply(services.nativeFeatureChat, session, command, text, `${formatActivities(`我的志愿活动（第 ${command.page} 页）`, result.data)}${cacheNotice(result, '\n')}`, '机器人返回了我的志愿活动。');
+        return `${formatActivities(`我的志愿活动（第 ${command.page} 页）`, result.data)}${cacheNotice(result, '\n')}`;
       } else if (command.kind === 'records') {
         const result = await service.queryRecords(identity, command.page);
-        await reply(services.nativeFeatureChat, session, command, text, `${formatActivities(`志愿记录（第 ${command.page} 页）`, result.data)}${cacheNotice(result, '\n')}`, '机器人返回了已完成志愿活动记录。');
+        return `${formatActivities(`志愿记录（第 ${command.page} 页）`, result.data)}${cacheNotice(result, '\n')}`;
       } else if (command.kind === 'sign_in' || command.kind === 'sign_out') {
         const operation = command.kind === 'sign_in' ? 'sign_in' : 'sign_out';
         const result = await service.startSignAction(identity, operation, command.code);
-        await reply(services.nativeFeatureChat, session, command, text,
-          `请打开一次性链接，授权手机精确定位并确认${operation === 'sign_in' ? '签到' : '签退'}：\n${result.link}\n链接 5 分钟内有效。`,
-          `机器人提供了志愿汇${operation === 'sign_in' ? '签到' : '签退'}定位确认链接。`, true, false);
+        return featureReply(`请打开一次性链接，授权手机精确定位并确认${operation === 'sign_in' ? '签到' : '签退'}：\n${result.link}\n链接 5 分钟内有效。`, `机器人提供了志愿汇${operation === 'sign_in' ? '签到' : '签退'}定位确认链接。`);
       } else if (command.kind === 'sign_out_help') {
-        await reply(services.nativeFeatureChat, session, command, text, '请发送：志愿汇签退 <签到时使用的6位活动码>。', '机器人说明了志愿汇签退命令。');
+        return '请发送：志愿汇签退 <签到时使用的6位活动码>。';
       }
     } catch (error) {
       const message = error instanceof CampusAuthUserError || error instanceof CampusOwnerError ? error.message : '志愿汇功能处理失败，请稍后重试。';
       if (!(error instanceof CampusAuthUserError) && !(error instanceof CampusOwnerError)) logger.warn('zyh command failed: %s', error instanceof Error ? error.message : String(error));
-      await reply(services.nativeFeatureChat, session, command, text, message, `志愿汇功能未完成：${message}`, false, !['confirm', 'sign_in', 'sign_out'].includes(command.kind));
+      return featureFailure(featureReply(message, `志愿汇功能未完成：${message}`));
     }
+    return unhandledFeatureCommand(command);
   });
   const code = (pattern: RegExp) => (value?: string) => value && pattern.test(value) ? value : null;
   const confirmCode = code(/^\d{6}$/);
@@ -214,41 +213,6 @@ function buildZyhCapabilityReference(enabled: boolean): string {
     '- 查询：“志愿时长”、“志愿记录 [页码]”、“志愿活动 [关键词]”、“我的志愿活动 [页码]”。',
     '- 签到：“志愿汇签到 <6位活动码>”、“志愿汇签退 <同一活动码>”；私聊和控制台已启用的群聊均可使用，通过手机定位校验活动范围。',
   ].join('\n');
-}
-
-const ZYH_USAGE_TOPIC_PATTERN = /(?:志愿汇|志愿时长|志愿记录|志愿活动|我的志愿活动)/;
-const ZYH_USAGE_INTENT_PATTERN = /(?:(?:怎么|如何|怎样|咋).{0,4}(?:查|看|用)|查询|查看|使用|发送|输入|命令|格式|入口|菜单|功能|失败|报错)/;
-
-export function shouldExposeZyhCapabilityReference(session: Session): boolean {
-  const text = commandText(session);
-  if (!text) return false;
-  if (/^志愿汇确认\d{6}$/.test(text)) return true;
-  return ZYH_USAGE_TOPIC_PATTERN.test(text) && ZYH_USAGE_INTENT_PATTERN.test(text);
-}
-
-async function reply(
-  nativeFeatureChat: NativeFeatureChatServiceLike,
-  session: Session,
-  command: ZyhCommand,
-  text: string,
-  content: Fragment,
-  summary: string,
-  success = true,
-  includeReplyPayload = true,
-): Promise<void> {
-  await nativeFeatureChat.sendReply(session, {
-    featureId: 'zyh',
-    commandId: command.kind,
-    userText: command.kind === 'confirm'
-      ? '志愿汇确认 <确认码已隐藏>'
-      : command.kind === 'sign_in'
-        ? '志愿汇签到 <活动码已隐藏>'
-        : command.kind === 'sign_out' ? '志愿汇签退 <活动码已隐藏>' : text,
-    reply: content,
-    summary,
-    success,
-    includeReplyPayload,
-  });
 }
 
 export { ZyhService } from './service.js';

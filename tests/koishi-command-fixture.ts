@@ -52,9 +52,9 @@ export async function resolveFeatureCommand<T>(
   define: (commands: FeatureCommands<T>) => unknown,
   content: string,
 ): Promise<T | null> {
-  const ctx = new Context();
+  const ctx = commandContext({ nativeFeatureChat: { registerCapability: () => () => {}, sendReply: async () => null } });
   let resolved: T | null = null;
-  define(new FeatureCommands<T>(ctx, async (_session, command) => { resolved = command; }));
+  define(new FeatureCommands<T>(ctx, { id: 'parser-test', title: '测试', description: '解析器', commandId: () => 'test', reference: () => '' }, async (_session, command) => { resolved = command; return '已解析'; }));
   await commandHandler(ctx)({ isDirect: true, content });
   return resolved;
 }

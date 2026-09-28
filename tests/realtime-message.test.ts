@@ -88,6 +88,7 @@ function harness(voiceOverrides: Record<string, unknown> = {}) {
   let enabled = true;
   const tools = new Map<string, any>();
   const ctx: any = {
+    nativeFeatureChat: { isCommandRequest: (input: { messageId: string }) => input.messageId === 'secret' },
     qqbotVoice: {
       inputEnabled: true,
       asrBaseUrl: 'http://127.0.0.1:8081',
@@ -113,6 +114,12 @@ afterEach(() => { realtimeMessageCache.clear(); vi.unstubAllGlobals(); vi.unstub
 
 function createSession(overrides: Record<string, unknown>) { return session(String(overrides.messageId ?? 'msg'), String(overrides.content ?? ''), overrides); }
 describe('group realtime collection', () => {
+  it('keeps raw command codes out of the realtime window', async () => {
+    const { capture } = harness();
+    await capture(session('secret', '教务确认 secret-code'));
+    expect(realtimeMessageCache.get('onebot:bot-1:group:100')).toEqual([]);
+  });
+
   it.each([1, 60])('applies the active voice duration limit (%s seconds)', async (inputMaxSeconds) => {
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);

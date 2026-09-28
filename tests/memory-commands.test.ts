@@ -9,6 +9,7 @@ import { registerMemoryCommands } from '../src/plugins/memory/commands.js';
 import { EmbeddingClient, toVectorBuffer } from '../src/plugins/memory/embedding-client.js';
 import { ensureMemoryTables, TABLES } from '../src/plugins/memory/schema.js';
 import { MemoryStore } from '../src/plugins/memory/store.js';
+import { installFeatureHistory } from './native-feature-fixture.js';
 import { commandHandler } from './koishi-command-fixture.js';
 
 vi.mock('koishi', async () => (await import('node:module')).createRequire(import.meta.url)('koishi'));
@@ -21,6 +22,8 @@ const renderCard = vi.fn(async (_view: MemoryCardView) => h.image(Buffer.from('c
 let directory: string;
 let ctx: Context;
 let store: MemoryStore;
+let native: Awaited<ReturnType<typeof installFeatureHistory>>;
+let sequence = 0;
 let handle: ReturnType<typeof commandHandler>;
 
 async function fact(content: string, sensitivity: MemorySensitivity) {
@@ -34,9 +37,9 @@ async function fact(content: string, sensitivity: MemorySensitivity) {
 
 /** Sends one message and returns what the bot replied. */
 async function say(content: string, direct = false): Promise<string> {
-  const send = vi.fn();
+  const send = vi.fn(async (_content: unknown) => ['receipt']);
   await handle({
-    platform: 'onebot', bot: { selfId: '300' }, userId: '200', isDirect: direct,
+    platform: 'onebot', selfId: '300', messageId: String(++sequence), username: '小雨', bot: { selfId: '300' }, userId: '200', isDirect: direct,
     channelId: direct ? 'private:200' : '100', guildId: direct ? undefined : '100',
     content, stripped: { content, atSelf: !direct }, send,
   });
@@ -51,6 +54,7 @@ beforeEach(async () => {
   ensureMemoryTables(ctx);
   await ctx.start();
   await ctx.model.prepared();
+  native = await installFeatureHistory(ctx);
   const embeddings = new EmbeddingClient({ baseUrl: '', apiKey: '', model: 'test' });
   store = new MemoryStore(ctx.database, embeddings, embeddings);
   renderCard.mockClear();
@@ -80,16 +84,29 @@ it.each([false, true])('renders only the owner’s visible facts and profile, pr
   expect(group.facts).toEqual([{ id: open.id, content: '喜欢吃辣', sensitivity: 'open' }]);
   const groupHtml = renderMemoryCardHtml(group);
   expect(groupHtml).toContain('另有 2 条私聊或敏感记忆');
-  for (const hidden of ['胃不好', '正在找新工作', '其他人的记忆', '面试']) expect(groupHtml).not.toContain(hidden);
+  const groupHistory = JSON.stringify(await native.history());
+  expect(groupHistory).toContain('喜欢吃辣');
+  expect(groupHistory).toContain('recipient=200');
+  for (const hidden of ['胃不好', '正在找新工作', '其他人的记忆', '面试']) {
+    expect(groupHtml).not.toContain(hidden);
+    expect(groupHistory).not.toContain(hidden);
+  }
 
   expect(await say('记忆', true)).toContain('<img');
   const direct = renderCard.mock.calls.at(-1)![0];
   expect(direct).toMatchObject({ relationship: '最近一起聊过面试', visibleCount: 3, hiddenCount: 0 });
   expect(direct.facts.map((item) => item.id)).toEqual([privateFact.id, secret.id, open.id]);
+  const privateHistory = JSON.stringify(await native.history('private'));
+  for (const visible of ['胃不好', '正在找新工作', '面试']) expect(privateHistory).toContain(visible);
 });
 
 it('shows an empty card and preserves a profile or relationship with no active facts', async () => {
-  await say('记忆');
+  expect(await say('记忆')).toMatch(/^<img[^>]+\/>$/u);
+  const messages = await native.history();
+  expect(messages).toHaveLength(2);
+  expect(messages[1].content).toContain('尚未形成画像');
+  expect(messages[1].content).toContain('还没有记住关于你的事情');
+  expect(messages[1].content).toContain('recipient=200');
   expect(renderMemoryCardHtml(renderCard.mock.calls.at(-1)![0])).toContain('还没有记住关于你的事情');
   await ctx.database.create(TABLES.profile, {
     userKey: ME, displayName: '小雨', profile: '爱听音乐', relationship: '一起讨论了演出', dirty: false, updatedAt: 1,

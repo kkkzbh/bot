@@ -3,7 +3,6 @@ import { Schema, type Context, type Session } from 'koishi';
 import type { ChatLunaService } from 'koishi-plugin-chatluna/services/chat';
 import type { ModelRuntimeClient } from '../model-config/index.js';
 import { resolveChatLunaRoomLike, type QqbotChatLunaContextOptionsLike } from '../shared/chatluna-conversation.js';
-import { commandText } from '../shared/feature-commands.js';
 import { registerPromptFragment } from '../shared/prompt-context/index.js';
 import type { MemoryConfig } from '../../types/memory.js';
 import type { MemoryAdminServiceLike } from '../../admin/contracts/memory.js';
@@ -79,17 +78,19 @@ export function apply(ctx: Context, config: Config): void {
   const store = new MemoryStore(ctx.database, new EmbeddingClient({
     baseUrl: config.embeddingBaseUrl, apiKey: config.embeddingApiKey, model: config.embeddingModel, timeoutMs: RECALL_EMBEDDING_TIMEOUT_MS,
   }), embeddings);
-  const commands = registerMemoryCommands(ctx, store, (view) => {
-    if (!ctx.puppeteer) throw new Error('记忆卡片渲染服务尚未就绪，请稍后重试。');
-    return renderMemoryCardImage(ctx.puppeteer, view);
+  ctx.inject(['nativeFeatureChat'], scoped => {
+    registerMemoryCommands(scoped, store, view => {
+      if (!ctx.puppeteer) throw new Error('记忆卡片渲染服务尚未就绪，请稍后重试。');
+      return renderMemoryCardImage(ctx.puppeteer, view);
+    });
   });
   const consolidator = new MemoryConsolidator(ctx.database, config, modelRuntime ?? null, embeddings, logger);
   ctx.provide('qqbotMemory');
   ctx.set('qqbotMemory', new MemoryAdminService(ctx.database, config, store, segmenter, consolidator, () => worker?.wake()));
 
   ctx.middleware(async (session, next) => {
-    // Memory commands carry nothing worth remembering.
-    try { if (!commands.mentions(commandText(session))) await log.captureIncoming(session); }
+    // Command requests are represented by the feature bridge, including its redaction rules.
+    try { if (!ctx.get('nativeFeatureChat')?.isCommandRequest(session)) await log.captureIncoming(session); }
     catch (error) {
       logger.warn('raw message capture failed: conversation=%s message=%s error=%s', session.channelId, session.messageId, describe(error));
     }

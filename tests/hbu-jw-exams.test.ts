@@ -68,7 +68,7 @@ describe('hbu-jw exam schedule module', () => {
       () => new Date('2026-07-01T12:00:00+08:00'),
     );
 
-    const reply = await service.queryExamSchedule(identity());
+    const { reply } = await service.queryExamSchedule(identity());
 
     expect(extractAtIds(reply)).toEqual(['1405359129']);
     expect(reply).toContainEqual(expect.objectContaining({

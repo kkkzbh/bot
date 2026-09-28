@@ -313,7 +313,7 @@ describe('hbu-jw term scores module', () => {
       puppeteer,
     );
 
-    const reply = await service.queryTermScores(identity());
+    const { reply } = await service.queryTermScores(identity());
 
     expect(extractAtIds(reply)).toEqual(['1405359129']);
     expect(reply).toContainEqual(expect.objectContaining({
@@ -352,8 +352,8 @@ describe('hbu-jw term scores module', () => {
     const { puppeteer, getNavigatedHtml } = createPuppeteerHarness();
     const service = new HbuJwTermScoresService({ ensureAuthenticated }, client, puppeteer, cache);
 
-    const firstReply = await service.queryTermScores(identity(), 'full', 0);
-    const secondReply = await service.queryTermScores(identity(), 'full', 0);
+    const { reply: firstReply } = await service.queryTermScores(identity(), 'full', 0);
+    const { reply: secondReply } = await service.queryTermScores(identity(), 'full', 0);
 
     expect(renderMessageContent(firstReply)).not.toContain('实时查询失败');
     expect(renderMessageContent(secondReply)).not.toContain('实时查询失败');
@@ -415,7 +415,7 @@ describe('hbu-jw term scores module', () => {
       fallbackCache,
     );
 
-    const reply = await service.queryTermScores(identity());
+    const { reply } = await service.queryTermScores(identity());
 
     expect(renderMessageContent(reply)).toContain('实时查询失败，以下为数据库记录');
     expect(getNavigatedHtml()).toContain('缓存软件工程');
@@ -696,7 +696,11 @@ describe('hbu-jw term scores module', () => {
       puppeteer,
     );
 
-    const reply = await service.queryTermScores(identity(), 'anonymous');
+    const { reply, contextText } = await service.queryTermScores(identity(), 'anonymous');
+    const semantic = JSON.parse(contextText.split('\n')[1]!);
+    expect(semantic.rows).toEqual(expect.arrayContaining([expect.objectContaining({ scoreText: '*', gradePointText: '*', rankText: '*', averageText: '88.2' })]));
+    expect(contextText).not.toContain('20231202051');
+    expect(contextText).not.toContain('3/78');
 
     expect(extractAtIds(reply)).toEqual(['1405359129']);
     expect(reply).toContainEqual(expect.objectContaining({

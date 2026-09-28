@@ -72,23 +72,7 @@ function createDatabase(seed: Record<string, Row[]> = {}) {
 function createHarness(seed: Record<string, Row[]> = {}, config = Config({})) {
   const database = createDatabase(seed);
   const extend = vi.fn();
-  let clearAction: ((argv: { session?: Record<string, any> }) => Promise<string>) | null = null;
-  const ctx: {
-    database: ReturnType<typeof createDatabase>;
-    model: { extend: ReturnType<typeof vi.fn> };
-    command: ReturnType<typeof vi.fn>;
-    featurePolicy: any;
-  } = {
-    database,
-    model: { extend },
-    command: vi.fn(() => ({
-      action(fn: (argv: { session?: Record<string, any> }) => Promise<string>) {
-        clearAction = fn;
-        return this;
-      },
-    })),
-    featurePolicy: undefined,
-  };
+  const ctx = { database, model: { extend }, inject: vi.fn(), featurePolicy: undefined as any };
 
   apply(ctx as any, config);
 
@@ -96,10 +80,7 @@ function createHarness(seed: Record<string, Row[]> = {}, config = Config({})) {
     ctx,
     database,
     extend,
-    getClearAction() {
-      if (!clearAction) throw new Error('clear action not registered');
-      return clearAction;
-    },
+
   };
 }
 
@@ -273,16 +254,5 @@ describe('feature policy service', () => {
     await expect(service.deleteConversationRoom({ roomId: 1, conversationId: 'conv-other' })).rejects.toThrow('会话标识不匹配');
   });
 
-  it('registers a private-only /clear command', async () => {
-    const { getClearAction } = createHarness({
-      chathub_user: [{ userId: 'u1', defaultRoomId: 11, groupId: '0' }],
-      chathub_room: [{ roomId: 11, roomName: '我的私聊', conversationId: 'conv-private', visibility: 'private', updatedTime: 100 }],
-      chatluna_conversation: [{ id: 'conv-private', latestMessageId: 'msg-private', updatedAt: 1 }],
-      chatluna_message: [{ id: 'msg-private', conversationId: 'conv-private' }],
-    });
 
-    const clear = getClearAction();
-    await expect(clear({ session: { isDirect: false, userId: 'u1' } as any })).resolves.toContain('只能在私聊');
-    await expect(clear({ session: { isDirect: true, userId: 'u1' } as any })).resolves.toContain('已清除当前私聊会话上下文');
-  });
 });

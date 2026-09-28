@@ -453,7 +453,7 @@ describe('hbu-jw plugin integration / routes', () => {
       send,
     }, next);
 
-    expect(send).toHaveBeenCalledWith('请发送完整确认命令：教务确认 <6位确认码>。确认码会在网页登录成功后的页面上显示。');
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'text', attrs: { content: '请发送完整确认命令：教务确认 <6位确认码>。确认码会在网页登录成功后的页面上显示。' } }));
     expect(next).not.toHaveBeenCalled();
   });
 

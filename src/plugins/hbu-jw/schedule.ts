@@ -1,9 +1,11 @@
+import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
+import { featureReply, featureViewText } from '../shared/feature-reply.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createCanvas, GifDisposal, GifEncoder, loadImage } from '@napi-rs/canvas';
-import { h, type Fragment } from 'koishi';
+import { h } from 'koishi';
 import {
   formatAcademicFallbackNotice,
   hbuJwDatabaseFallbackPolicy,
@@ -171,7 +173,7 @@ export class HbuJwScheduleService {
   async querySchedule(
     identity: OwnerIdentity,
     mode: HbuJwScheduleMode,
-  ): Promise<Fragment> {
+  ): Promise<NativeFeatureReply> {
     const auth = await this.authService.ensureAuthenticated(identity);
     if (auth.kind !== 'authenticated') {
       throw new HbuJwUserError(auth.reason);
@@ -183,7 +185,7 @@ export class HbuJwScheduleService {
     const view = buildHbuJwScheduleView(query.data, mode, this.now());
     const format: HbuJwScheduleRenderFormat = mode === 'full-semester' ? 'gif' : 'png';
     const notice = formatAcademicFallbackNotice([query]);
-    return [h.at(identity.qqUserId), h.text(notice ? `\n${notice}\n` : '\n'), await renderHbuJwScheduleImage(this.puppeteer, view, format)];
+    return featureReply([h.at(identity.qqUserId), h.text(notice ? `\n${notice}\n` : '\n'), await renderHbuJwScheduleImage(this.puppeteer, view, format)], [buildHbuJwScheduleContext(view), notice].filter(Boolean).join('\n'));
   }
 }
 
@@ -900,4 +902,18 @@ function escapeHtml(value: unknown): string {
 
 function formatNumber(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/0+$/g, '').replace(/\.$/g, '');
+}
+
+export function buildHbuJwScheduleContext(view: HbuJwScheduleView): string {
+  return featureViewText(view.title, {
+    学期: view.termLabel, 周次: view.currentWeek, 日期范围: view.weekRangeText,
+    说明: view.subtitle, 学分: view.totalUnits, 课程数: view.renderedCourseCount,
+    未排课数: view.unarrangedCourseCount,
+    课程: view.cells.flatMap(cell => cell.entries.map(entry => ({
+      星期: DAY_NAMES[entry.classDay - 1], 课程: entry.courseName, 课程号: entry.courseNumber,
+      课序: entry.sequenceNumber, 教师: entry.teacherName, 周数: entry.weekDescription,
+      节次: entry.sectionText, 地点: entry.placeText,
+      时间: `${SECTION_TIMES[entry.startSection - 1]?.[0]}–${SECTION_TIMES[entry.startSection + entry.continuingSession - 2]?.[1]}`,
+    }))),
+  });
 }

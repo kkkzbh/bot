@@ -533,3 +533,15 @@ describe('tool policy service', () => {
     ]);
   });
 });
+
+
+it('allows registered feature help in normal chat and honors explicit tool disabling', async () => {
+  const { ctx, toolRegistry } = createHarness();
+  toolRegistry.qqbot_feature_help = { name: 'qqbot_feature_help' };
+  const session = { isDirect: true, userId: 'u1', channelId: 'private-1' };
+  const options = { session, routeProfile: 'agent' as const, toolNames: ['qqbot_feature_help'], room: { roomId: 7, conversationId: 'conv-private' } };
+  expect(await ctx.toolPolicy.resolveAllowedTools(options)).toEqual({ allowed: ['qqbot_feature_help'], unknown: [] });
+  expect(await ctx.toolPolicy.resolveAllowedTools({ ...options, routeProfile: 'automation' })).toEqual({ allowed: [], unknown: [] });
+  await ctx.toolPolicy.saveToolOverrides([{ toolName: 'qqbot_feature_help', routeProfile: 'agent', scopeKind: 'global_default', scopeId: GLOBAL_DEFAULT_SCOPE_ID, enabled: false }]);
+  expect(await ctx.toolPolicy.resolveAllowedTools(options)).toEqual({ allowed: [], unknown: [] });
+});

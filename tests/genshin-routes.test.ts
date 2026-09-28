@@ -164,12 +164,8 @@ describe('genshin plugin routes and commands', () => {
     expect(reply).toContain('2. 欢迎来到至冬');
     expect(reply).toContain('3. 冰中雪影奥黛塔');
     expect(reply).toContain('来源：米游社官方前瞻直播');
-    expect(send.mock.calls.map(([message]) => renderMessageContent(message))).toEqual([
-      reply,
-      '无神怜爱的雪国',
-      '欢迎来到至冬',
-      '冰中雪影奥黛塔',
-    ]);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(ctx.nativeFeatureChat!.sendReply).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ textCopies: previewCodeInfo().codes.map(item => item.code) }));
     expect(queryLatest).toHaveBeenCalledTimes(1);
     expect(next).not.toHaveBeenCalled();
   });
@@ -533,8 +529,7 @@ describe('genshin plugin routes and commands', () => {
     const token = new URL(replyText.match(/https:\/\/genshin\.example\/\S+/)?.[0] ?? '').searchParams.get('token') ?? '';
     expect(token).not.toBe('');
     expect(sendReply.mock.calls[0]?.[1]).toMatchObject({
-      includeReplyPayload: false,
-      summary: '原神状态查询需要完成米游社人机验证；一次性链接未写入历史。',
+      contextText: '原神状态查询需要完成米游社人机验证；一次性链接未写入历史。',
     });
     expect(String(sendReply.mock.calls[0]?.[1]?.summary)).not.toContain(token);
   });

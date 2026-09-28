@@ -116,7 +116,7 @@ describe('hbu-jw GPA calculation', () => {
     const { puppeteer } = createPuppeteerHarness();
     const service = new HbuJwGpaService({ ensureAuthenticated }, { getAllPassingScores }, puppeteer);
 
-    const reply = await service.queryGpa(identity());
+    const { reply } = await service.queryGpa(identity());
 
     expect(reply).toContainEqual(expect.objectContaining({
       type: 'img', attrs: expect.objectContaining({ src: expect.stringMatching(/^data:image\/png;base64,/) }),
@@ -193,7 +193,7 @@ describe('hbu-jw GPA calculation', () => {
       failingCache,
     );
 
-    const reply = await service.queryGpa(identity());
+    const { reply } = await service.queryGpa(identity());
 
     expect(renderMessageContent(reply)).toContain('实时查询失败，以下为数据库记录');
     expect(renderMessageContent(reply)).toContain('失败原因：学校 WebVPN 访问教务身份页失败（HTTP 502），请稍后重试。');

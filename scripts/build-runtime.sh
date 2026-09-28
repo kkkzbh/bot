@@ -28,6 +28,8 @@ trap cleanup EXIT
 
 cd "$ROOT_DIR"
 
+node scripts/check-feature-command-boundaries.mjs
+
 # Type-check published declarations as shipped, then emit Node CommonJS.
 pnpm exec tsc -p config/tsconfig.build.json --noEmit
 pnpm exec tsc -p config/tsconfig.build.json --module NodeNext --moduleResolution NodeNext --noCheck --outDir "$STAGE_DIST"

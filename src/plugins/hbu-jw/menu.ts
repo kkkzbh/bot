@@ -1,8 +1,11 @@
+import { featureReply } from '../shared/feature-reply.js';
+import { featureMenuContext } from '../shared/feature-menu.js';
+import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { h, type Fragment } from 'koishi';
+import { h } from 'koishi';
 
 const MENU_WIDTH = 1494;
 
@@ -86,8 +89,9 @@ const MENU_SECTIONS: HbuJwMenuSectionView[] = [
 export class HbuJwMenuService {
   constructor(private readonly puppeteer: HbuJwMenuPuppeteerLike) {}
 
-  async queryMenu(qqUserId: string): Promise<Fragment> {
-    return [h.at(qqUserId), h.text('\n'), await renderHbuJwMenuImage(this.puppeteer, buildHbuJwMenuView())];
+  async queryMenu(qqUserId: string): Promise<NativeFeatureReply> {
+    const view = buildHbuJwMenuView();
+    return featureReply([h.at(qqUserId), h.text('\n'), await renderHbuJwMenuImage(this.puppeteer, view)], featureMenuContext(view));
   }
 }
 

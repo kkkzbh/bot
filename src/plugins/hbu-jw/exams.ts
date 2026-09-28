@@ -1,8 +1,10 @@
+import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
+import { featureReply, featureViewText } from '../shared/feature-reply.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { h, type Fragment } from 'koishi';
+import { h } from 'koishi';
 import {
   formatAcademicFallbackNotice,
   hbuJwDatabaseFallbackPolicy,
@@ -77,7 +79,7 @@ export class HbuJwExamScheduleService {
     private readonly academicCache?: Pick<HbuJwAcademicCache, 'getExamSchedule'>,
   ) {}
 
-  async queryExamSchedule(identity: OwnerIdentity): Promise<Fragment> {
+  async queryExamSchedule(identity: OwnerIdentity): Promise<NativeFeatureReply> {
     const auth = await this.authService.ensureAuthenticated(identity);
     if (auth.kind !== 'authenticated') {
       throw new HbuJwUserError(auth.reason);
@@ -88,7 +90,7 @@ export class HbuJwExamScheduleService {
       : { data: await this.jwClient.getExamSchedule(auth.cookieJar), source: 'remote' as const, fetchedAt: this.now().getTime() };
     const view = buildHbuJwExamScheduleView(query.data, this.now());
     const notice = formatAcademicFallbackNotice([query]);
-    return [h.at(identity.qqUserId), h.text(notice ? `\n${notice}\n` : '\n'), await renderHbuJwExamScheduleImage(this.puppeteer, view)];
+    return featureReply([h.at(identity.qqUserId), h.text(notice ? `\n${notice}\n` : '\n'), await renderHbuJwExamScheduleImage(this.puppeteer, view)], [featureViewText(view.title, view), notice].filter(Boolean).join('\n'));
   }
 }
 

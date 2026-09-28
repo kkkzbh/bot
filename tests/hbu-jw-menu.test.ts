@@ -1,11 +1,7 @@
 import './hbu-jw-fixture.js';
 import { describe, expect, it, vi } from 'vitest';
 import { HbuJwCourseQueryService } from '../src/plugins/hbu-jw/course-query.js';
-import {
-  buildHbuJwCapabilityReference,
-  parseCourseQueryCommand,
-  shouldExposeHbuJwCapabilityReference
-} from '../src/plugins/hbu-jw/index.js';
+import { buildHbuJwCapabilityReference, parseCourseQueryCommand } from '../src/plugins/hbu-jw/index.js';
 import { HbuJwTermScoresService } from '../src/plugins/hbu-jw/term-scores.js';
 import {
   HbuJwMenuService,
@@ -15,18 +11,6 @@ import {
 import { createCommandHarness, createPuppeteerHarness, extractAtIds, privateMessage } from './hbu-jw-fixture.js';
 
 describe('hbu-jw menu module', () => {
-  it('only exposes command guidance for likely feature usage', () => {
-    const session = (content: string) => ({ content, stripped: { content } }) as never;
-
-    expect(shouldExposeHbuJwCapabilityReference(session('在'))).toBe(false);
-    expect(shouldExposeHbuJwCapabilityReference(session('我的成绩有点差，安慰一下我'))).toBe(false);
-    expect(shouldExposeHbuJwCapabilityReference(session('你觉得 GPA 重要吗？'))).toBe(false);
-    expect(shouldExposeHbuJwCapabilityReference(session('我去教务处拿材料'))).toBe(false);
-    expect(shouldExposeHbuJwCapabilityReference(session('课程查询模式识别'))).toBe(true);
-    expect(shouldExposeHbuJwCapabilityReference(session('课程查询 软件工程 1'))).toBe(true);
-    expect(shouldExposeHbuJwCapabilityReference(session('GPA 怎么查'))).toBe(true);
-    expect(shouldExposeHbuJwCapabilityReference(session('教务功能怎么用'))).toBe(true);
-  });
 
   it('describes the exact course query contract for Agent corrections', () => {
     const reference = buildHbuJwCapabilityReference({
@@ -66,7 +50,7 @@ describe('hbu-jw menu module', () => {
   });
 
   it('parses the trailing course query argument as a sequence offset', async () => {
-    const query = vi.spyOn(HbuJwCourseQueryService.prototype, 'queryCourse').mockResolvedValue('课程成绩');
+    const query = vi.spyOn(HbuJwCourseQueryService.prototype, 'queryCourse').mockResolvedValue({ reply: '课程成绩', contextText: '课程成绩' });
     const { handler } = createCommandHarness();
     for (const content of ['课程查询 软件工程', '课程查询 软件工程 0', '课程查询 软件 工程 1']) {
       await handler(privateMessage(content), vi.fn());
@@ -84,7 +68,7 @@ describe('hbu-jw menu module', () => {
   });
 
   it('parses an optional zero-based semester index for score queries', async () => {
-    const scores = vi.spyOn(HbuJwTermScoresService.prototype, 'queryTermScores').mockResolvedValue('成绩');
+    const scores = vi.spyOn(HbuJwTermScoresService.prototype, 'queryTermScores').mockResolvedValue({ reply: '成绩', contextText: '成绩' });
     const { handler } = createCommandHarness();
     for (const content of ['成绩', '成绩 0', '成绩 5']) await handler(privateMessage(content), vi.fn());
     expect(scores.mock.calls.map(([, mode, index]) => [mode, index])).toEqual([['full', undefined], ['full', 0], ['full', 5]]);
@@ -98,7 +82,7 @@ describe('hbu-jw menu module', () => {
   });
 
   it('parses a course name or course number as an own score detail query', async () => {
-    const detail = vi.spyOn(HbuJwCourseQueryService.prototype, 'queryOwnCourseScore').mockResolvedValue('课程详情');
+    const detail = vi.spyOn(HbuJwCourseQueryService.prototype, 'queryOwnCourseScore').mockResolvedValue({ reply: '课程详情', contextText: '课程详情' });
     const { handler } = createCommandHarness();
     for (const content of ['成绩 软件工程', '成绩 模式识别 与 机器学习', '成绩 2023S01003']) {
       await handler(privateMessage(content), vi.fn());
@@ -172,7 +156,7 @@ describe('hbu-jw menu module', () => {
     const { puppeteer } = createPuppeteerHarness();
     const service = new HbuJwMenuService(puppeteer);
 
-    const reply = await service.queryMenu('1405359129');
+    const { reply } = await service.queryMenu('1405359129');
 
     expect(extractAtIds(reply)).toEqual(['1405359129']);
     expect(reply).toContainEqual(expect.objectContaining({

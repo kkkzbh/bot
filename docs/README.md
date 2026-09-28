@@ -8,6 +8,7 @@
 | Agent 权限与能力归属 | [能力架构](agent-capability-architecture.md) |
 | 附件、工作区和文件交付 | [文件能力](agent-file-capabilities.md) |
 | OAuth 模型传输 | [桥接契约](codex-bridge-contract.md) |
+| 命令卡片的模型上下文、插件知识查询 | [命令上下文](native-feature-context.md) |
 | 原生功能和自动任务的 ChatLuna 历史写入 | [历史一致性](reply-history-reconciliation.md) |
 | 志愿汇与二课 | [校园模块](campus-modules.md) |
 | 群聊总结命令、消息池和模型窗口 | [群聊总结](group-summary.md) |

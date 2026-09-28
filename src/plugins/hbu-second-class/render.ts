@@ -1,3 +1,5 @@
+import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
+import { featureReply, featureViewText } from '../shared/feature-reply.js';
 import { h } from 'koishi';
 
 export interface SecondClassPuppeteerLike {
@@ -42,8 +44,9 @@ export interface SecondClassCreditsView {
   categories: SecondClassCreditCategoryView[];
 }
 
-export async function renderSecondClassCredits(puppeteer: SecondClassPuppeteerLike, data: unknown): Promise<ReturnType<typeof h.image>> {
-  return renderCard(puppeteer, renderSecondClassCreditsHtml(buildSecondClassCreditsView(data)));
+export async function renderSecondClassCredits(puppeteer: SecondClassPuppeteerLike, data: unknown): Promise<NativeFeatureReply> {
+  const view = buildSecondClassCreditsView(data);
+  return featureReply(await renderCard(puppeteer, renderSecondClassCreditsHtml(view)), featureViewText('二课学分明细', view));
 }
 
 export function buildSecondClassCreditsView(data: unknown): SecondClassCreditsView {
@@ -103,21 +106,21 @@ export function renderSecondClassCreditsHtml(view: SecondClassCreditsView): stri
 </html>`;
 }
 
-export async function renderSecondClassTranscript(puppeteer: SecondClassPuppeteerLike, data: unknown, semester?: string): Promise<ReturnType<typeof h.image>> {
+export async function renderSecondClassTranscript(puppeteer: SecondClassPuppeteerLike, data: unknown, semester?: string): Promise<NativeFeatureReply> {
   const rows = collectTranscriptRows(data);
   const title = semester ? `二课成绩单 · ${semester}` : '二课成绩单';
   const body = rows.length
     ? `<table><thead><tr><th>项目</th><th>学期</th><th>类别</th><th>学分</th><th>成绩</th></tr></thead><tbody>${rows.map((row) => `<tr><td>${escapeHtml(row.name)}</td><td>${escapeHtml(row.semester)}</td><td>${escapeHtml(row.category)}</td><td>${escapeHtml(row.credit)}</td><td>${escapeHtml(row.score)}</td></tr>`).join('')}</tbody></table>`
     : '<div class="empty">暂无成绩单记录</div>';
-  return renderCard(puppeteer, cardHtml(title, `${rows.length} 条记录`, body));
+  return featureReply(await renderCard(puppeteer, cardHtml(title, `${rows.length} 条记录`, body)), featureViewText(title, rows));
 }
 
-export async function renderSecondClassRadar(puppeteer: SecondClassPuppeteerLike, data: unknown): Promise<ReturnType<typeof h.image>> {
+export async function renderSecondClassRadar(puppeteer: SecondClassPuppeteerLike, data: unknown): Promise<NativeFeatureReply> {
   const points = collectRadarPoints(data).slice(0, 12);
   const body = points.length >= 3
     ? `<div class="radar-wrap">${radarSvg(points)}<div class="radar-list">${points.map((point) => `<div><span>${escapeHtml(point.name)}</span><strong>${formatNumber(point.value)}</strong></div>`).join('')}</div></div>`
     : '<div class="empty">暂无雷达图数据</div>';
-  return renderCard(puppeteer, cardHtml('二课学分雷达', `${points.length} 个维度`, body));
+  return featureReply(await renderCard(puppeteer, cardHtml('二课学分雷达', `${points.length} 个维度`, body)), points.length >= 3 ? featureViewText('二课学分雷达', points) : '暂无雷达图数据');
 }
 
 export function collectTranscriptRows(data: unknown): TranscriptRow[] {

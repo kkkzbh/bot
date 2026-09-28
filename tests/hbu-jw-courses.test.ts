@@ -123,7 +123,7 @@ describe('hbu-jw course query module', () => {
       puppeteer,
     );
 
-    const reply = await service.queryCourse(identity(), { courseQuery: '模式识别' });
+    const { reply } = await service.queryCourse(identity(), { courseQuery: '模式识别' });
 
     expect(extractAtIds(reply)).toEqual(['1405359129']);
     expect(reply).toContainEqual(expect.objectContaining({
@@ -176,7 +176,7 @@ describe('hbu-jw course query module', () => {
       puppeteer,
     );
 
-    const reply = await service.queryOwnCourseScore(identity(), '软件工程');
+    const { reply } = await service.queryOwnCourseScore(identity(), '软件工程');
     const html = getNavigatedHtml();
 
     expect(extractAtIds(reply)).toEqual(['1405359129']);

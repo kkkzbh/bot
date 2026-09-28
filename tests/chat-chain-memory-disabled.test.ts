@@ -54,7 +54,7 @@ describe('ChatLuna chain without optional memory middleware', () => {
       chatluna: undefined as unknown,
     } as any;
     const chain = new ChatChain(context, {} as any);
-    context.chatluna = { chatChain: chain };
+    context.chatluna = { chatChain: chain, platform: { registerTool: () => () => {} } };
 
     chain.middleware('qqbot_turn_context', async () => 2);
     chain.middleware('qqbot_reply_transport_policy', async () => 2);

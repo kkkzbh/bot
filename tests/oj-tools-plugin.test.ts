@@ -18,8 +18,10 @@ vi.mock('../src/plugins/oj-tools/render.js', () => ({
   renderCodeforcesProfileCard: renders.profile,
   renderCodeforcesRatingChart: renders.rating,
 }));
-vi.mock('../src/plugins/oj-tools/menu.js', () => ({ renderCodeforcesMenu: renders.menu }));
+vi.mock('../src/plugins/oj-tools/menu.js', async importOriginal => ({ ...await importOriginal<object>(), renderCodeforcesMenu: renders.menu }));
 vi.mock('../src/plugins/oj-tools/rank.js', () => ({ renderCodeforcesRank: renders.rank }));
+import { commandHandler } from './koishi-command-fixture.js';
+import type { NativeFeatureReplyInput } from '../src/types/native-feature-chat.js';
 import { apply } from '../src/plugins/oj-tools/index.js';
 
 function harness() {
@@ -27,11 +29,12 @@ function harness() {
   Object.defineProperty(ctx, 'puppeteer', { value: {} });
   Object.defineProperty(ctx, 'database', { value: database });
   Object.defineProperty(ctx, 'model', { value: { extend: vi.fn() } });
+  let result: NativeFeatureReplyInput;
+  Object.defineProperty(ctx, 'nativeFeatureChat', { value: { registerCapability: () => () => {}, sendReply: async (_session: unknown, input: NativeFeatureReplyInput) => { result = input; } } });
   apply(ctx, { cacheTtlMs: 300000, requestIntervalMs: 2100, ratingChartWidth: 1789, ratingChartHeight: 838 });
-  return (input = 'cf') => {
-    const [name, ...args] = input.split(/\s+/u);
-    const command = ctx.$commander.get(name)!;
-    return command.execute(command.parse(args.join(' ')));
+  return async (input = 'cf') => {
+    await commandHandler(ctx)({ isDirect: true, userId: 'user', content: input });
+    return result!.reply;
   };
 }
 

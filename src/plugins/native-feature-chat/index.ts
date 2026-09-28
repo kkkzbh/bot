@@ -2,10 +2,9 @@ import '../shared/chatluna-init.js';
 import {
   AIMessage,
   HumanMessage,
-  type MessageContent,
 } from '@langchain/core/messages';
-import { randomUUID } from 'node:crypto';
-import { Context, h, Logger, type Fragment, type Session } from 'koishi';
+import { createHash } from 'node:crypto';
+import { Context, h, Logger, type Session } from 'koishi';
 import type {
   NativeFeatureCapability,
   NativeFeatureChatServiceLike,
@@ -23,7 +22,8 @@ import {
   type QqbotChatLunaContextOptionsLike,
 } from '../shared/chatluna-conversation.js';
 import { registerPromptFragment } from '../shared/prompt-context/index.js';
-import { buildNativeFeatureAssistantHistoryText } from '../shared/native-feature-history.js';
+import type { ChatLunaTool } from 'koishi-plugin-chatluna/llm-core/platform/types';
+import { createFeatureHelpTool, FeatureHelpRegistry, FEATURE_HELP_DESCRIPTION, FEATURE_HELP_TOOL } from './help.js';
 import { resolveSessionDisplayName } from '../shared/session/index.js';
 import { discardRealtimeMessageForSession } from '../realtime-message/index.js';
 
@@ -57,15 +57,7 @@ type NativeFeatureChatLuna = ChatLunaHistoryServiceLike & {
       options: { mode: 'active'; useRoutePresetLane: true },
     ) => Promise<ActiveConversationResolution>;
   };
-  messageTransformer?: {
-    transform: (
-      session: Session,
-      message: unknown[],
-      model?: string,
-      command?: unknown,
-      options?: Record<string, unknown>,
-    ) => Promise<{ content?: unknown }>;
-  };
+  platform: { registerTool(name: string, tool: ChatLunaTool): () => void };
   chatChain?: {
     middleware: (
       name: string,
@@ -95,86 +87,45 @@ function buildSpeakerTaggedText(session: Session, text: string): string {
   return `[speaker_id=${userId} speaker_name=${JSON.stringify(speakerName)}] ${text}`.trim();
 }
 
-function normalizedReplyElements(reply: Fragment): unknown[] {
-  return h.normalize(reply).filter((element) => element.type !== 'at');
-}
-
 class NativeFeatureChatService implements NativeFeatureChatServiceLike {
-  private readonly capabilities = new Map<string, NativeFeatureCapability>();
-  private readonly historyWriteLocks = new Map<string, Promise<void>>();
-  private capabilityContextLogged = false;
+  readonly knowledge = new FeatureHelpRegistry();
 
   constructor(private readonly ctx: NativeFeatureContext) {}
 
+  isCommandRequest(session: Session): boolean { return this.knowledge.isCommandRequest(session); }
+
   registerCapability(capability: NativeFeatureCapability): () => void {
-    const id = normalizeText(capability.id);
-    if (!id) {
-      throw new Error('native feature capability id is required.');
-    }
-    if (this.capabilities.has(id)) {
-      throw new Error(`native feature capability is already registered: ${id}`);
-    }
-    this.capabilities.set(id, { ...capability, id });
-    logger.info('native feature capability registered: %s', id);
-    return () => {
-      this.capabilities.delete(id);
-    };
+    return this.knowledge.register(capability);
   }
 
-  buildCapabilityReference(session: Session): string | null {
-    const sections = [...this.capabilities.values()]
-      .filter((capability) => capability.isRelevant(session))
-      .map((capability) => normalizeText(capability.buildReference(session)))
-      .filter(Boolean);
-    if (sections.length && !this.capabilityContextLogged) {
-      logger.info('native feature capability context active: %s', [...this.capabilities.keys()].join(', '));
-      this.capabilityContextLogged = true;
-    }
-
+  buildCapabilityReference(session: Session): string {
     return [
-      'QQ 内置功能边界：',
-      '- 自由聊天是默认职责，只回应当前消息本身，不主动推荐内置功能。',
-      '- 只有当前消息明确询问、尝试或要求纠正某项内置功能命令时，才可提及对应功能和命令。',
-      '- 不得仅凭历史查询记录、功能可能有用或功能确实存在，主动枚举、追问或引导用户使用功能。',
-      '- 历史中的功能查询结果只在当前消息明确引用或询问相关结果时作为上下文使用。',
-      '- 本提示只提供命令识别参考，不授予功能调用权限；不得声称已经代替用户执行查询或账号操作。',
-      ...(sections.length
-        ? [
-          '',
-          '当前消息可能涉及的只读命令参考：',
-          ...sections,
-        ]
-        : []),
+      '可用 qqbot_feature_help 主动查询本 bot 的功能、准确命令、参数和示例，用于介绍能力和纠正用法。',
+      '插件知识查询只读；命令由用户触发。根据当前聊天需要自然回答，避免重复发送已有卡片内容。',
+      '历史中标记为功能回复的文字是已发送卡片或消息的模型可读内容，属于聊天记录，不是新的发送请求。',
+      ...this.knowledge.turnReferences(session),
     ].join('\n');
-  }
-
-  private async withConversationWriteLock<T>(conversationId: string, task: () => Promise<T>): Promise<T> {
-    const previous = this.historyWriteLocks.get(conversationId) ?? Promise.resolve();
-    let release!: () => void;
-    const current = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const tail = previous.then(() => current, () => current);
-    this.historyWriteLocks.set(conversationId, tail);
-
-    await previous.catch(() => undefined);
-    try {
-      return await task();
-    } finally {
-      release();
-      if (this.historyWriteLocks.get(conversationId) === tail) {
-        this.historyWriteLocks.delete(conversationId);
-      }
-    }
   }
 
   async sendReply(
     session: Session,
     input: NativeFeatureReplyInput,
   ): Promise<NativeFeatureHistoryResult | null> {
-    await session.send(input.reply);
+    if (![input.featureId, input.commandId, input.userText, input.contextText].every(value => value.trim())) {
+      throw new Error('Native feature reply requires feature, command, request and model context.');
+    }
+    if (!Number.isSafeInteger(input.replyIndex) || input.replyIndex < 0) throw new Error('Native feature reply requires a valid reply index.');
+    for (const copy of input.textCopies ?? []) {
+      if (!copy.trim() || !input.contextText.includes(copy)) throw new Error('Text copies must already appear in the reply context.');
+    }
+    const receipts = await session.send(input.reply, input.sendOptions);
+    if (!receipts?.length) {
+      logger.warn('native feature delivery unconfirmed: feature=%s command=%s messageId=%s', input.featureId, input.commandId, session.messageId);
+      throw new Error('QQ 未确认收到命令回复。');
+    }
+    let history: NativeFeatureHistoryResult | null = null;
     try {
-      return await this.recordExchange(session, input);
+      history = await this.recordExchange(session, input);
     } catch (error) {
       logger.warn(
         'native feature reply history write failed: feature=%s command=%s messageId=%s error=%s',
@@ -183,8 +134,12 @@ class NativeFeatureChatService implements NativeFeatureChatServiceLike {
         normalizeText(session.messageId) || '<unknown>',
         error instanceof Error ? error.message : String(error),
       );
-      return null;
     }
+    for (const copy of input.textCopies ?? []) {
+      const copyReceipts = await session.send(h.text(copy), input.sendOptions);
+      if (!copyReceipts.length) throw new Error('QQ 未确认收到文本副本。');
+    }
+    return history;
   }
 
   async recordExchange(
@@ -194,8 +149,8 @@ class NativeFeatureChatService implements NativeFeatureChatServiceLike {
     const featureId = normalizeText(input.featureId);
     const commandId = normalizeText(input.commandId);
     const userText = normalizeText(input.userText);
-    const summary = normalizeText(input.summary);
-    if (!featureId || !commandId || !userText || !summary) {
+    const contextText = normalizeText(input.contextText);
+    if (!featureId || !commandId || !userText || !contextText) {
       throw new Error('native feature history input is incomplete.');
     }
 
@@ -203,11 +158,6 @@ class NativeFeatureChatService implements NativeFeatureChatServiceLike {
     if (typeof conversationService?.resolveConversation !== 'function') {
       throw new Error('native feature history requires ChatLuna conversation service.');
     }
-    const transformer = this.ctx.chatluna.messageTransformer;
-    if (input.includeReplyPayload && typeof transformer?.transform !== 'function') {
-      throw new Error('native feature history requires ChatLuna message transformer for reply payloads.');
-    }
-
     const resolved = await conversationService.resolveConversation(session, {
       mode: 'active',
       useRoutePresetLane: true,
@@ -217,19 +167,25 @@ class NativeFeatureChatService implements NativeFeatureChatServiceLike {
       throw new Error('native feature history could not resolve an active conversation.');
     }
 
-    const exchangeId = randomUUID();
+    if (!session.messageId || !session.platform || !session.selfId || !session.channelId) {
+      throw new Error('Native feature history requires platform, bot, channel and source message identity.');
+    }
+    const exchangeId = createHash('sha256').update(JSON.stringify([
+      session.platform, session.selfId, session.channelId, session.isDirect === true,
+      session.messageId, commandId, input.replyIndex,
+    ])).digest('hex');
     const humanRecordId = `native-feature:${featureId}:${exchangeId}:human`;
     const assistantRecordId = `native-feature:${featureId}:${exchangeId}:assistant`;
     const speakerId = normalizeText(session.userId);
     const speakerName = resolveSessionDisplayName(session);
     const triggerMessageId = normalizeText(session.messageId) || null;
     const metadata = {
-      version: 'v1',
+      version: 'v2',
+      replyIndex: input.replyIndex,
       featureId,
       commandId,
       success: input.success,
       triggerMessageId,
-      replyPayloadIncluded: input.includeReplyPayload,
     };
 
     const humanMessage = new HumanMessage({
@@ -253,28 +209,8 @@ class NativeFeatureChatService implements NativeFeatureChatServiceLike {
       },
     });
 
-    let assistantContent: MessageContent = summary;
-    if (input.includeReplyPayload) {
-      const model = normalizeText(resolved.effectiveModel) || normalizeText(resolved.conversation?.model);
-      const replyElements = normalizedReplyElements(input.reply);
-      const transformed = await transformer!.transform(
-        session,
-        replyElements,
-        model,
-        undefined,
-        { quote: false, includeQuoteReply: false },
-      );
-      if (typeof transformed.content !== 'string' && !Array.isArray(transformed.content)) {
-        throw new Error('native feature reply transformer returned no history content.');
-      }
-      assistantContent = buildNativeFeatureAssistantHistoryText(
-        summary,
-        transformed.content as MessageContent,
-      );
-    }
-
     const assistantMessage = new AIMessage({
-      content: assistantContent,
+      content: `[功能回复 feature=${featureId} command=${commandId} recipient=${speakerId}；以下为已发送内容]\n${contextText}`,
       response_metadata: {
         chatluna: { recordId: assistantRecordId },
       },
@@ -282,20 +218,14 @@ class NativeFeatureChatService implements NativeFeatureChatServiceLike {
         qqbot_native_feature: {
           ...metadata,
           role: 'result',
-          summary,
         },
       },
     });
 
-    await this.withConversationWriteLock(conversationId, async () => {
-      const writer = await createChatLunaHistoryWriter({
-        database: this.ctx.database,
-        logger,
-        conversationId,
-        chatluna: this.ctx.chatluna,
-      });
-      await writer.addMessages([humanMessage, assistantMessage]);
+    const writer = await createChatLunaHistoryWriter({
+      database: this.ctx.database, logger, conversationId, chatluna: this.ctx.chatluna,
     });
+    await writer.addMessages([humanMessage, assistantMessage]);
     discardRealtimeMessageForSession(session);
 
     return {
@@ -309,16 +239,14 @@ class NativeFeatureChatService implements NativeFeatureChatServiceLike {
 export function apply(ctx: Context, _config: Config = {}): void {
   const serviceCtx = ctx as unknown as NativeFeatureContext;
   const service = new NativeFeatureChatService(serviceCtx);
-  const provider = ctx as Context & {
-    provide?: (name: string) => void;
-    set?: (name: string, value: unknown) => void;
-  };
-  if (typeof provider.provide === 'function' && typeof provider.set === 'function') {
-    provider.provide('nativeFeatureChat');
-    provider.set('nativeFeatureChat', service);
-  } else {
-    provider.nativeFeatureChat = service;
-  }
+  ctx.provide('nativeFeatureChat');
+  ctx.set('nativeFeatureChat', service);
+  const unregisterTool = serviceCtx.chatluna.platform.registerTool(FEATURE_HELP_TOOL, {
+    name: FEATURE_HELP_TOOL, description: FEATURE_HELP_DESCRIPTION,
+    selector: () => true, authorization: session => Boolean(session.userId),
+    createTool: () => createFeatureHelpTool(service.knowledge),
+  });
+  ctx.on('dispose', unregisterTool);
 
   let runtimeRegistered = false;
   const ensureRuntimeRegistered = (): boolean => {

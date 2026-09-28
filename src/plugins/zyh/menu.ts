@@ -1,4 +1,4 @@
-import type { Fragment } from 'koishi';
+import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
 import {
   buildFeatureMenuReply,
   renderFeatureMenuHtml,
@@ -12,7 +12,7 @@ export type ZyhMenuPuppeteerLike = FeatureMenuPuppeteerLike;
 export class ZyhMenuService {
   constructor(private readonly puppeteer: ZyhMenuPuppeteerLike) {}
 
-  async queryMenu(qqUserId: string): Promise<Fragment> {
+  async queryMenu(qqUserId: string): Promise<NativeFeatureReply> {
     return buildFeatureMenuReply(this.puppeteer, qqUserId, buildZyhMenuView());
   }
 }

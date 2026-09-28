@@ -1,4 +1,6 @@
-import { h, type Fragment } from 'koishi';
+import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
+import { featureReply } from '../shared/feature-reply.js';
+import { h } from 'koishi';
 import {
   formatAcademicFallbackNotice,
   hbuJwDatabaseFallbackPolicy,
@@ -7,6 +9,7 @@ import {
 import type { HbuJwHttpClient } from './jw-client.js';
 import {
   buildHbuJwScheduleView,
+  buildHbuJwScheduleContext,
   renderHbuJwScheduleImage,
   type HbuJwSchedulePuppeteerLike,
 } from './schedule.js';
@@ -36,7 +39,7 @@ export class HbuJwSelectionResultService {
     private readonly now: () => number = () => Date.now(),
   ) {}
 
-  async querySelectionResult(identity: OwnerIdentity): Promise<Fragment> {
+  async querySelectionResult(identity: OwnerIdentity): Promise<NativeFeatureReply> {
     const auth = await this.authService.ensureAuthenticated(identity);
     if (auth.kind !== 'authenticated') throw new HbuJwUserError(auth.reason);
 
@@ -46,11 +49,11 @@ export class HbuJwSelectionResultService {
     const schedule = buildHbuJwSelectionSchedule(query.data);
     const view = buildHbuJwScheduleView(schedule, 'full-semester', this.now());
     const notice = formatAcademicFallbackNotice([query]);
-    return [
+    return featureReply([
       h.at(identity.qqUserId),
       h.text(notice ? `\n${notice}\n` : '\n'),
       await renderHbuJwScheduleImage(this.puppeteer, view, 'gif'),
-    ];
+    ], [buildHbuJwScheduleContext(view), notice].filter(Boolean).join('\n'));
   }
 }
 

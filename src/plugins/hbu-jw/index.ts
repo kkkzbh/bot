@@ -1,3 +1,5 @@
+import { featureReply, featureFailure } from '../shared/feature-reply.js';
+import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
 import '../shared/chatluna-init.js';
 import { registerChatAdmission } from '../shared/chat-admission.js';
 import { createReadStream, readFileSync, statSync } from 'node:fs';
@@ -5,7 +7,7 @@ import { join } from 'node:path';
 import { Context, h, Logger, Schema, type Fragment, type Session } from 'koishi';
 import type { NativeFeatureChatServiceLike } from '../../types/native-feature-chat.js';
 import '../../types/native-feature-chat.js';
-import { commandText, FeatureCommands } from '../shared/feature-commands.js';
+import { commandText, FeatureCommands, commandHandoff, unhandledFeatureCommand } from '../shared/feature-commands.js';
 import { HbuJwAcademicCache } from './academic-cache.js';
 import { HbuJwCourseQueryService } from './course-query.js';
 import { HbuJwCourseGuidanceService, type HbuJwGuidanceStorageLike } from './course-guidance.js';
@@ -163,7 +165,7 @@ export function apply(ctx: Context, config: Config): void {
   });
 
   registerWebRoutes(hbuCtx, service, runtime);
-  const commands = registerCommands(
+  registerCommands(
     ctx,
     service,
     gpaService,
@@ -175,22 +177,9 @@ export function apply(ctx: Context, config: Config): void {
     menuService,
     guidanceService,
     guidanceRuns,
-    hbuCtx.nativeFeatureChat,
     hbuCtx.chatluna,
     runtime,
   );
-  const unregisterCapability = hbuCtx.nativeFeatureChat.registerCapability({
-    id: 'hbu-jw',
-    isRelevant: (session) => guidanceRuns.isActive(session)
-      || commands.mentions(commandText(session))
-      || shouldExposeHbuJwCapabilityReference(session),
-    buildReference: (session) => buildHbuJwCapabilityReference(
-      session,
-      commands.availableIn(session),
-      guidanceRuns.isActive(session),
-    ),
-  });
-  ctx.on?.('dispose', unregisterCapability);
   registerKeepAlive(ctx, service, runtime);
 
   ctx.on?.('ready', async () => {
@@ -400,12 +389,16 @@ function registerCommands(
   menuService: HbuJwMenuService,
   guidanceService: HbuJwCourseGuidanceService,
   guidanceRuns: GuidanceRunRegistry,
-  nativeFeatureChat: NativeFeatureChatServiceLike,
   chatluna: HbuJwServicesLike['chatluna'],
   runtime: RuntimeConfig,
 ): FeatureCommands<HbuJwCommand> {
-  const commands = new FeatureCommands<HbuJwCommand>(ctx, async (session, command) => {
-    const text = commandText(session);
+  const commands = new FeatureCommands<HbuJwCommand>(ctx, {
+    id: 'hbu-jw', title: '教务', description: '河北大学课表、成绩、GPA、课程分项成绩、考试安排与选课指导。',
+    commandId: command => command.kind,
+    reference: session => buildHbuJwCapabilityReference(session, ctx.filter(session), true),
+    requestText: hbuJwHistoryUserText,
+    turnReference: session => guidanceRuns.isActive(session) ? buildHbuJwCapabilityReference(session, ctx.filter(session), true) : null,
+  }, async (session, command) => {
     if (command.kind === 'course_guidance') {
       try {
         const identity = resolveOwnerIdentity(session);
@@ -413,38 +406,29 @@ function registerCommands(
         guidanceRuns.activate(session);
         // The guidance agent answers this message through the chat chain.
         if (!chatluna.chatChain) throw new Error('ChatLuna chat chain is not ready.');
-        await chatluna.chatChain.receiveMessage(session, ctx);
-        return;
+        return commandHandoff(() => chatluna.chatChain!.receiveMessage(session, ctx), error => hbuJwFailure(command, error));
       } catch (error) {
-        await sendHbuJwError(nativeFeatureChat, session, command, text, error);
-        return;
+        return hbuJwFailure(command, error);
       }
     }
 
     if (command.kind === 'menu') {
       try {
         const identity = resolveOwnerIdentity(session);
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, await menuService.queryMenu(identity.qqUserId), {
-          summary: '机器人返回了教务功能菜单图片。',
-        });
+        return await menuService.queryMenu(identity.qqUserId);
       } catch (error) {
-        await sendHbuJwError(nativeFeatureChat, session, command, text, error);
+        return hbuJwFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'bind') {
       try {
         const identity = resolveOwnerIdentity(session);
         const result = await service.startBinding(identity);
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, createMentionedReply(identity.qqUserId, `请打开链接完成教务绑定：\n${result.link}\n链接 10 分钟内有效。\n\n请在网页内完成 CAS 登录，并直接在网页输入收到的短信验证码。验证通过后按页面提示继续。\n\n网页登录成功后，页面会显示 6 位确认码。请回到这里发送：\n教务确认 <确认码>\n完成绑定。`), {
-          summary: '机器人提供了教务绑定流程；一次性绑定链接未写入历史。',
-          includeReplyPayload: false,
-        });
+        return featureReply(createMentionedReply(identity.qqUserId, `请打开链接完成教务绑定：\n${result.link}\n链接 10 分钟内有效。\n\n请在网页内完成 CAS 登录，并直接在网页输入收到的短信验证码。验证通过后按页面提示继续。\n\n网页登录成功后，页面会显示 6 位确认码。请回到这里发送：\n教务确认 <确认码>\n完成绑定。`), '已发送教务绑定链接，10 分钟内有效。在网页完成 CAS 登录和短信验证，成功后回到聊天发送：教务确认 <6位确认码>。');
       } catch (error) {
-        await sendHbuJwError(nativeFeatureChat, session, command, text, error);
+        return hbuJwFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'automation') {
@@ -453,142 +437,101 @@ function registerCommands(
         const tokens = await service.getSmsAutomationTokens(identity.ownerKey);
         const iosLink = `${runtime.publicBaseUrl}${runtime.automationIosPath}#token=${encodeURIComponent(tokens.ios)}`;
         const androidLink = `${runtime.publicBaseUrl}${runtime.automationAndroidPath}#token=${encodeURIComponent(tokens.android)}`;
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, createMentionedReply(
+        return featureReply(createMentionedReply(
           identity.qqUserId,
           `请选择手机平台并按网页步骤配置：\niOS：${iosLink}\nAndroid：${androidLink}\n\n链接包含专属设备 Token，请勿转发。`,
-        ), {
-          summary: '机器人提供了 iOS 和 Android 教务验证码自动转发配置链接；设备 Token 未写入历史。',
-          includeReplyPayload: false,
-        });
+        ), '机器人提供了 iOS 和 Android 教务验证码自动转发配置链接；设备 Token 未写入历史。');
       } catch (error) {
-        await sendHbuJwError(nativeFeatureChat, session, command, text, error);
+        return hbuJwFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'confirm_help') {
-      await sendHbuJwReply(nativeFeatureChat, session, command, text, '请发送完整确认命令：教务确认 <6位确认码>。确认码会在网页登录成功后的页面上显示。', {
-        summary: '机器人说明教务确认码必须是 6 位数字。',
-      });
-      return;
+      return '请发送完整确认命令：教务确认 <6位确认码>。确认码会在网页登录成功后的页面上显示。';
     }
 
     if (command.kind === 'confirm') {
       try {
         const identity = resolveOwnerIdentity(session);
         await service.confirmBinding(identity, command.confirmCode);
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, createMentionedReply(identity.qqUserId, '教务绑定完成。', 'space'), {
-          summary: '教务绑定完成。',
-        });
+        return featureReply(createMentionedReply(identity.qqUserId, '教务绑定完成。', 'space'), '教务绑定完成。');
       } catch (error) {
-        await sendHbuJwError(nativeFeatureChat, session, command, text, error);
+        return hbuJwFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'status') {
       try {
         const identity = resolveOwnerIdentity(session);
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, await service.getStatus(identity), {
-          summary: '机器人返回了教务绑定状态；详细账号信息未写入历史。',
-          includeReplyPayload: false,
-        });
+        return await service.getStatus(identity);
       } catch (error) {
-        await sendHbuJwError(nativeFeatureChat, session, command, text, error);
+        return hbuJwFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'unbind') {
       try {
         const identity = resolveOwnerIdentity(session);
         await service.unbind(identity);
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, '教务绑定已解除。', {
-          summary: '教务绑定已解除。',
-        });
+        return '教务绑定已解除。';
       } catch (error) {
-        await sendHbuJwError(nativeFeatureChat, session, command, text, error);
+        return hbuJwFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'gpa') {
       try {
         const identity = resolveOwnerIdentity(session);
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, await gpaService.queryGpa(identity), {
-          summary: '机器人返回了 GPA 查询结果。',
-        });
+        return await gpaService.queryGpa(identity);
       } catch (error) {
-        await sendHbuJwError(nativeFeatureChat, session, command, text, error);
+        return hbuJwFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'schedule') {
       try {
         const identity = resolveOwnerIdentity(session);
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, await scheduleService.querySchedule(identity, command.mode), {
-          summary: command.mode === 'current-week'
-            ? '机器人返回了本周课表查询结果图片。'
-            : '机器人返回了本学期完整动态课表。',
-        });
+        return await scheduleService.querySchedule(identity, command.mode);
       } catch (error) {
-        await sendHbuJwError(nativeFeatureChat, session, command, text, error);
+        return hbuJwFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'selection_result') {
       try {
         const identity = resolveOwnerIdentity(session);
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, await selectionResultService.querySelectionResult(identity), {
-          summary: '机器人返回了本学期选课结果图片。',
-        });
+        return await selectionResultService.querySelectionResult(identity);
       } catch (error) {
-        await sendHbuJwError(nativeFeatureChat, session, command, text, error);
+        return hbuJwFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'term_scores') {
       try {
         const identity = resolveOwnerIdentity(session);
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, await termScoresService.queryTermScores(identity, command.mode, command.semesterIndex), {
-          summary: command.mode === 'full'
-            ? command.semesterIndex == null
-              ? '机器人返回了本学期成绩查询结果图片。'
-              : `机器人返回了第 ${command.semesterIndex + 1} 学期成绩查询结果图片。`
-            : '机器人返回了本学期匿名成绩查询结果图片。',
-        });
+        return await termScoresService.queryTermScores(identity, command.mode, command.semesterIndex);
       } catch (error) {
-        await sendHbuJwError(nativeFeatureChat, session, command, text, error);
+        return hbuJwFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'course_score_detail') {
       try {
         const identity = resolveOwnerIdentity(session);
         const reply = await courseQueryService.queryOwnCourseScore(identity, command.courseQuery);
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, reply, {
-          summary: `机器人返回了本人“${command.courseQuery}”的历史课程成绩详情图片。`,
-        });
+        return reply;
       } catch (error) {
-        await sendHbuJwError(nativeFeatureChat, session, command, text, error);
+        return hbuJwFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'course_query_help') {
       try {
         const identity = resolveOwnerIdentity(session);
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, await courseQueryService.queryHelp(identity.qqUserId), {
-          summary: '机器人返回了课程查询命令格式、课程匹配和课序偏移说明图片。',
-        });
+        return await courseQueryService.queryHelp(identity.qqUserId);
       } catch (error) {
-        await sendHbuJwError(nativeFeatureChat, session, command, text, error);
+        return hbuJwFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'course_query') {
@@ -598,25 +541,21 @@ function registerCommands(
           courseQuery: command.courseQuery,
           sequenceOffsetInput: command.sequenceOffsetInput,
         });
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, reply, {
-          summary: `机器人返回了“${command.courseQuery}”的课程分项成绩查询结果图片（课序偏移：${command.sequenceOffsetInput ?? '本人已选课序'}）。`,
-        });
+        return reply;
       } catch (error) {
-        await sendHbuJwError(nativeFeatureChat, session, command, text, error);
+        return hbuJwFailure(command, error);
       }
-      return;
     }
 
     if (command.kind === 'exam_schedule') {
       try {
         const identity = resolveOwnerIdentity(session);
-        await sendHbuJwReply(nativeFeatureChat, session, command, text, await examScheduleService.queryExamSchedule(identity), {
-          summary: '机器人返回了本学期考试安排查询结果图片。',
-        });
+        return await examScheduleService.queryExamSchedule(identity);
       } catch (error) {
-        await sendHbuJwError(nativeFeatureChat, session, command, text, error);
+        return hbuJwFailure(command, error);
       }
     }
+    return unhandledFeatureCommand(command);
   });
   return commands
     .add('选课指导', 'AI 选课指导', () => ({ kind: 'course_guidance' }))
@@ -715,43 +654,11 @@ type HbuJwCommand =
   | { kind: 'exam_schedule' }
   | { kind: 'course_guidance' };
 
-interface HbuJwHistoryReplyOptions {
-  summary: string;
-  success?: boolean;
-  includeReplyPayload?: boolean;
-}
-
 function hbuJwHistoryUserText(command: HbuJwCommand, text: string): string {
   if (command.kind === 'confirm') return '教务确认 <确认码已隐藏>';
   return text;
 }
-
-async function sendHbuJwReply(
-  nativeFeatureChat: NativeFeatureChatServiceLike,
-  session: Session,
-  command: HbuJwCommand,
-  text: string,
-  reply: Fragment,
-  options: HbuJwHistoryReplyOptions,
-): Promise<void> {
-  await nativeFeatureChat.sendReply(session, {
-    featureId: 'hbu-jw',
-    commandId: command.kind,
-    userText: hbuJwHistoryUserText(command, text),
-    reply,
-    summary: options.summary,
-    success: options.success ?? true,
-    includeReplyPayload: options.includeReplyPayload ?? true,
-  });
-}
-
-async function sendHbuJwError(
-  nativeFeatureChat: NativeFeatureChatServiceLike,
-  session: Session,
-  command: HbuJwCommand,
-  text: string,
-  error: unknown,
-): Promise<void> {
+function hbuJwFailure(command: HbuJwCommand, error: unknown): NativeFeatureReply {
   const message = toUserMessage(error);
   const sensitive = command.kind === 'confirm';
   const sensitiveCode = command.kind === 'confirm'
@@ -761,11 +668,7 @@ async function sendHbuJwError(
   const historyMessage = sensitive
     ? message.replaceAll(sensitiveCode ?? '', sensitiveLabel)
     : message;
-  await sendHbuJwReply(nativeFeatureChat, session, command, text, message, {
-    summary: `教务功能未完成：${historyMessage}`,
-    success: false,
-    includeReplyPayload: !sensitive,
-  });
+  return featureFailure(featureReply(message, `教务功能未完成：${historyMessage}`));
 }
 
 export function buildHbuJwCapabilityReference(
@@ -797,16 +700,6 @@ export function buildHbuJwCapabilityReference(
       ? '- 用户写成自然语言或格式错误时，纠正并给出最贴近意图的上述准确命令。'
       : '- 当前群未开启教务功能；说明不可用，不要引导用户反复尝试。',
   ].join('\n');
-}
-
-const HBU_JW_USAGE_TOPIC_PATTERN = /(?:教务(?!处)|GPA|成绩|课程查询|课表|考试安排|选课结果|选课指导)/i;
-const HBU_JW_USAGE_INTENT_PATTERN = /(?:(?:怎么|如何|怎样|咋).{0,4}(?:查|看|用)|查(?:询)?|查看|使用|发送|输入|命令|格式|入口|菜单|功能)/;
-
-export function shouldExposeHbuJwCapabilityReference(session: Session): boolean {
-  const text = commandText(session);
-  if (!text) return false;
-  if (/^(?:课程查询|教务(?:绑定|确认|确定|状态|解绑))/.test(text)) return true;
-  return HBU_JW_USAGE_TOPIC_PATTERN.test(text) && HBU_JW_USAGE_INTENT_PATTERN.test(text);
 }
 
 export function parseCourseQueryCommand(text: string): HbuJwCommand | null {

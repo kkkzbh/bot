@@ -27,7 +27,7 @@ export { buildGroupScopeKey, discardRealtimeMessageForSession, realtimeMessageCa
 const logger = new Logger('realtime-message');
 
 export const name = 'realtime-message';
-export const inject = { required: ['chatluna', 'featurePolicy'] } as const;
+export const inject = { required: ['chatluna', 'featurePolicy', 'nativeFeatureChat'] } as const;
 
 export interface Config {
   tokenBudget?: number;
@@ -157,6 +157,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         return next();
       }
 
+      if (ctx.nativeFeatureChat!.isCommandRequest(session)) return next();
       const entry = await captureRealtimeEntry(session, voiceCtx.qqbotVoice);
       if (entry) {
         realtimeMessageCache.append(groupScopeKey, entry);
