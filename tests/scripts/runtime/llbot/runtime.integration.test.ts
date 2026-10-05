@@ -14,7 +14,7 @@ const {
   prepareRuntimeVersion,
   resolvePmhqQqConfigMountSource,
   resolveRequiredPmhqQqConfigMountSource,
-} = require('../../../../scripts/lib/llbot-runtime.cjs');
+} = require('../../../../scripts/runtime/llbot/llbot-runtime.cjs');
 
 const tempDirs: string[] = [];
 
@@ -85,7 +85,7 @@ async function runLlbotHostLauncher(env: NodeJS.ProcessEnv): Promise<{
   stderr: string;
 }> {
   return new Promise((resolve, reject) => {
-    const child = spawn('bash', ['scripts/run-llbot-host.sh'], {
+    const child = spawn('bash', ['scripts/runtime/llbot/run-llbot-host.sh'], {
       cwd: process.cwd(),
       env: {
         ...process.env,

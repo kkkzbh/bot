@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 
-const script = resolve(process.cwd(), 'scripts/validate-admin-config.mjs');
+const script = resolve(process.cwd(), 'scripts/deploy/validation/validate-admin-config.mjs');
 
 function validate(overrides: NodeJS.ProcessEnv = {}) {
   return spawnSync(process.execPath, [script], {

@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-const { buildTriggerDefinition } = createRequire(import.meta.url)('../../../../scripts/migrate-native-triggers.cjs');
+const { buildTriggerDefinition } = createRequire(import.meta.url)('../../../../scripts/deploy/migrations/migrate-native-triggers.cjs');
 
 const conversation = { id: 'source', status: 'active', preset: 'sakiko', model: 'provider/model' };
 const job = {

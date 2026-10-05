@@ -1,5 +1,5 @@
 # 桥接验收记录
 
-当前契约见 [Codex 桥接](../codex-bridge-contract.md)。
+当前契约见 [Codex 桥接](../architecture/codex-bridge-contract.md)。
 
 2026-09-14 验证结果：31 项桥接测试、全量 1388 项测试、`pnpm typecheck` 和 `pnpm build` 通过，部署至 km6。隔离群聊探针使用配置版本 12 的 `gpt-5.6-luna` / `low` 连续三轮：普通聊天、追问雨伞颜色、搜索河北大学官网，均得到确认发送结果。搜索完成工具续轮，三轮无超时或协议错误；发送被探针拦截，未向真实群聊发送，临时会话清理完成。

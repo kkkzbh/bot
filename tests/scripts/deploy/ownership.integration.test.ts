@@ -60,7 +60,7 @@ if (command === 'install') {
     file(join(shared, '.env.server'), Object.entries(keys).map(([key, path]) => `${key}='${path}'`).join('\n'));
     const result = spawnSync('bash', ['-c',
       'set -euo pipefail; source "$1"; prepare_runtime_ownership "$2" "$3" "$4" "$5"',
-      'ownership-test', resolve('deploy/runtime-ownership.sh'), data, shared,
+      'ownership-test', resolve('scripts/deploy/lib/runtime-ownership.sh'), data, shared,
       join(shared, '.env.server'), join(shared, '.env.runtime'),
     ], {
       encoding: 'utf8', timeout: 5000,

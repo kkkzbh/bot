@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { checkFeatureCommandSource, checkFeatureCommandTree } from '../../scripts/check-feature-command-boundaries.mjs';
+import { checkFeatureCommandSource, checkFeatureCommandTree } from '../../scripts/build/check-feature-command-boundaries.mjs';
 
 it('rejects registrations, sends and history wiring outside their owner', () => {
   const violations = checkFeatureCommandSource('src/plugins/example/index.ts', `

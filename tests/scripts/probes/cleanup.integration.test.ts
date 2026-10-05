@@ -54,7 +54,7 @@ insert into reply_delivery_checkpoint values ('reply-real', 'previous-conversati
       { encoding: 'utf8' },
     );
 
-    execFileSync('bash', [resolve(process.cwd(), 'scripts/cleanup-probe-chat-state.sh'), journalPath], {
+    execFileSync('bash', [resolve(process.cwd(), 'scripts/probes/cleanup-probe-chat-state.sh'), journalPath], {
       cwd: process.cwd(),
       encoding: 'utf8',
       env: {
@@ -110,7 +110,7 @@ insert into chatluna_message values ('legacy-message', 'legacy-probe-conversatio
 
     const result = spawnSync(
       'bash',
-      [resolve(process.cwd(), 'scripts/cleanup-probe-chat-state.sh'), journalPath],
+      [resolve(process.cwd(), 'scripts/probes/cleanup-probe-chat-state.sh'), journalPath],
       {
         cwd: process.cwd(),
         encoding: 'utf8',
@@ -144,7 +144,7 @@ insert into chatluna_binding values ('${bindingKey}', 'probe-conversation', null
 insert into chatluna_conversation values ('probe-conversation', '${bindingKey}', 'probe', '${OWNED_USER_ID}', '{"qqbotProbe":{"token":"somebody-else"}}', null, 0);
     `);
 
-    expect(() => execFileSync('bash', [resolve(process.cwd(), 'scripts/cleanup-probe-chat-state.sh'), journalPath], {
+    expect(() => execFileSync('bash', [resolve(process.cwd(), 'scripts/probes/cleanup-probe-chat-state.sh'), journalPath], {
       cwd: process.cwd(),
       encoding: 'utf8',
       env: {
@@ -181,7 +181,7 @@ insert into chatluna_binding values ('${bindingKey}', 'foreign-conversation', nu
 insert into chatluna_conversation values ('probe-conversation', '${bindingKey}', 'probe', '${OWNED_USER_ID}', '${marker}', null, 0);
     `);
 
-    const result = spawnSync('bash', [resolve(process.cwd(), 'scripts/cleanup-probe-chat-state.sh'), journalPath], {
+    const result = spawnSync('bash', [resolve(process.cwd(), 'scripts/probes/cleanup-probe-chat-state.sh'), journalPath], {
       cwd: process.cwd(),
       encoding: 'utf8',
       env: {
@@ -228,7 +228,7 @@ end;
 
     const result = spawnSync(
       'bash',
-      [resolve(process.cwd(), 'scripts/cleanup-probe-chat-state.sh'), journalPath],
+      [resolve(process.cwd(), 'scripts/probes/cleanup-probe-chat-state.sh'), journalPath],
       {
         cwd: process.cwd(),
         encoding: 'utf8',
@@ -272,7 +272,7 @@ insert into chatluna_conversation values ('probe-conversation', '${bindingKey}',
 insert into chatluna_message values ('message-1', 'probe-conversation');
     `);
 
-    execFileSync('bash', [resolve(process.cwd(), 'scripts/cleanup-probe-chat-state.sh'), journalPath], {
+    execFileSync('bash', [resolve(process.cwd(), 'scripts/probes/cleanup-probe-chat-state.sh'), journalPath], {
       cwd: process.cwd(),
       encoding: 'utf8',
       env: {
@@ -299,7 +299,7 @@ insert into chatluna_message values ('message-1', 'probe-conversation');
       conversationId: null,
       previousBinding: null,
     });
-    const result = spawnSync('bash', [resolve(process.cwd(), 'scripts/cleanup-probe-chat-state.sh'), journalPath], {
+    const result = spawnSync('bash', [resolve(process.cwd(), 'scripts/probes/cleanup-probe-chat-state.sh'), journalPath], {
       cwd: process.cwd(),
       encoding: 'utf8',
       env: {

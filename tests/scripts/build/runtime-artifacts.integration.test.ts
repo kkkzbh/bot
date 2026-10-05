@@ -32,9 +32,9 @@ function createTempDir(): string {
 describe('runtime startup contract', () => {
   it.each(['ready', 'artifacts-failed'])('starts only after artifact verification: %s', (scenario) => {
     const dir = createTempDir();
-    mkdirSync(join(dir, 'scripts'), { recursive: true });
+    mkdirSync(join(dir, 'scripts/runtime/koishi'), { recursive: true });
     mkdirSync(join(dir, 'bin'));
-    copyFileSync(resolve('scripts/run-koishi-with-env.sh'), join(dir, 'scripts/run-koishi-with-env.sh'));
+    copyFileSync(resolve('scripts/runtime/koishi/run-koishi-with-env.sh'), join(dir, 'scripts/runtime/koishi/run-koishi-with-env.sh'));
     writeFileSync(join(dir, '.env.local'), 'QQBOT_TEST_SETTING=loaded\n');
     const executable = (file: string, content: string) => {
       writeFileSync(join(dir, file), `#!/usr/bin/env bash\nset -eu\n${content}\n`);
@@ -51,20 +51,22 @@ describe('runtime startup contract', () => {
     const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
       TEST_TRACE: trace, TEST_SCENARIO: scenario };
     for (const key of ['QQBOT_ENV_FILE', 'QQBOT_ENV_BASE_FILE', 'QQBOT_ENV_OVERRIDE_FILE']) delete env[key];
-    const result = spawnSync('bash', [join(dir, 'scripts/run-koishi-with-env.sh')], { env, encoding: 'utf8' });
+    const result = spawnSync('bash', [join(dir, 'scripts/runtime/koishi/run-koishi-with-env.sh')], {
+      cwd: join(dir, 'bin'), env, encoding: 'utf8',
+    });
     const calls = readFileSync(trace, 'utf8').trim().split('\n');
-    expect(calls[0]).toBe('artifacts:./scripts/verify-runtime-artifacts.mjs --config koishi.yml');
+    expect(calls[0]).toBe('artifacts:./scripts/build/verify-runtime-artifacts.mjs --config koishi.yml');
     expect(result.status).toBe(scenario === 'ready' ? 0 : 32);
     expect(calls.slice(1)).toEqual(scenario === 'ready' ? ['runtime:exec koishi start koishi.yml:loaded'] : []);
   });
 
   it.each(['none', 'ownership', 'compile'])('publishes staged artifacts only after a successful build (failure=%s)', (failure) => {
     const dir = createTempDir();
-    for (const path of ['scripts', 'bin', 'dist', 'src/plugins/genshin/assets', 'src/plugins/hbu-jw/assets']) {
+    for (const path of ['scripts/build', 'bin', 'dist', 'src/plugins/genshin/assets', 'src/plugins/hbu-jw/assets']) {
       mkdirSync(join(dir, path), { recursive: true });
     }
     writeFileSync(join(dir, 'dist/previous.txt'), 'previous build');
-    copyFileSync(resolve('scripts/build-runtime.sh'), join(dir, 'scripts/build-runtime.sh'));
+    copyFileSync(resolve('scripts/build/build-runtime.sh'), join(dir, 'scripts/build/build-runtime.sh'));
     const executable = (file: string, content: string) => {
       writeFileSync(join(dir, file), `#!/usr/bin/env bash\nset -eu\n${content}\n`);
       chmodSync(join(dir, file), 0o755);
@@ -84,17 +86,17 @@ describe('runtime startup contract', () => {
     `);
     executable('bin/node', `
       test -f "$TEST_ROOT/dist/previous.txt"
-      if [[ "$1" == scripts/check-feature-command-boundaries.mjs ]]; then
+      if [[ "$1" == scripts/build/check-feature-command-boundaries.mjs ]]; then
         [[ "$TEST_FAIL_BUILD" != ownership ]] || exit 34
         exit 0
       fi
-      if [[ "$1" == ./scripts/package-local-plugins.mjs ]]; then test -f "$2/current.txt"; exit; fi
+      if [[ "$1" == ./scripts/build/package-local-plugins.mjs ]]; then test -f "$2/current.txt"; exit; fi
       while [[ "$1" != --dist ]]; do shift; done
       test -f "$2/current.txt"
       test -f "$2/plugins/management-console/client/index.js"
     `);
-    const result = spawnSync('bash', [join(dir, 'scripts/build-runtime.sh')], {
-      encoding: 'utf8', env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+    const result = spawnSync('bash', [join(dir, 'scripts/build/build-runtime.sh')], {
+      cwd: join(dir, 'bin'), encoding: 'utf8', env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
         TEST_ROOT: dir, TEST_FAIL_BUILD: failure },
     });
     expect(result.status).toBe(failure === 'compile' ? 33 : failure === 'ownership' ? 34 : 0);
@@ -106,7 +108,7 @@ describe('runtime startup contract', () => {
     const dir = createTempDir();
     const configPath = join(dir, 'koishi.yml');
     const distDir = join(dir, 'dist');
-    const scriptPath = resolve(process.cwd(), 'scripts/verify-runtime-artifacts.mjs');
+    const scriptPath = resolve(process.cwd(), 'scripts/build/verify-runtime-artifacts.mjs');
     copyFileSync(resolve('package.json'), join(dir, 'package.json'));
 
     writeFileSync(

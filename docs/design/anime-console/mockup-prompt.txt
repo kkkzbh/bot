@@ -1,1 +1,19 @@
-Use case: ui-mockup. Create a high-fidelity desktop web admin console design concept for a Chinese QQ conversational assistant called 小祥. Landscape 1536x1024. This is a concept mockup, fictitious sample data. Sophisticated anime-inspired utility UI with soft ivory white background, very pale blue surfaces, muted periwinkle primary accent, dark slate readable Chinese typography, fine lavender rules, small rounded corners, crisp consistent rounded outline icons. Restrained Japanese anime art direction. No cyberpunk, no neon, no huge marketing hero, no card mosaic. Render one believable complete natural-trigger configuration page, edge-to-edge app UI, not laptop device mockup. Preserve a Koishi-like NARROW vertical native navigation rail on far left, about 72px, with unique clearly visible icons: compass top, sliders for configuration, bot head for Agent, pulse for status, connector for models, open book for context, message-bubble with sparkle SELECTED for natural triggers, notebook summary, waveform audio, scroll logs. Native rail has tasteful small hover label '自然触发'. To its right a compact 176px secondary navigation for this domain only, brand '小祥' / '管理控制台', sections '对话体验' with rows '自然触发' selected, '上下文', '群聊总结', '语音服务', bottom a tiny original chibi blue-haired mascot head and text '在线'. Main workspace 70% page width. Header breadcrumb '对话体验 / 自然触发', top right outlined moon icon and a restrained rounded lavender action button '保存更改'. Main title '自然触发' large but not oversized, single supporting sentence '设置小祥何时参与群聊。'. Small stamp '示例配置'. Body is a calm two-column layout: majority is a white paper-like editor with section tabs '基础设置', '识别方式', '节流保护'. Active '基础设置'. Use spacious HORIZONTAL FORM ROWS with labels and short descriptions on left and controls on right, separated by thin lines, no individual card per setting. Rows: '参与群聊' purple on toggle; '生效群聊' clean chip selector showing '日常闲聊' and '测试群'; '引用消息' on toggle; '昵称与别名' text chips '小祥' '祥子'; '回复间隔' numeric field '30' and suffix '秒'. Below a second section '识别方式' showing '会话焦点' toggle on and '随机参与' toggle off. On right a narrow side inspector 230px wide with gentle anime original character illustration at top: elegant friendly young adult woman with long pale blue hair, amber eyes, dark navy modest high-neck outfit and periwinkle bow, waist-up, clean Japanese cel shading, holding a notebook, no copied character logos. Illustration only in margin, no text behind it. Below character a small lightweight preview titled '效果预览', small chat-bubble '小祥，今天有什么安排？' and a sample reply '我在，来一起整理一下吧。', muted caption '预览内容'. Footer inside editor '所有更改已保存' with a small green check, muted note '示例界面 · 不连接生产服务'. Use generous white space yet practical information density, perfectly aligned form controls, 15px+ readable text, distinct icons (not repeated grid icons), very faint two small four-point-star decorative motifs in margin only. The interface should feel anime/cute and polished while serious enough for everyday configuration.
+用途：界面概念图。为中文 QQ 对话助手“小祥”制作精细的桌面网页管理控制台设计图，横向画幅 1536×1024，使用虚构示例数据。
+
+整体采用克制的日系动漫视觉：柔和象牙白背景、浅蓝表面、低饱和长春花紫主色、深灰蓝中文文字、细淡紫分隔线、小圆角和清晰统一的圆角线性图标。画面呈现完整的自然触发配置页，应用界面铺满画幅。避开赛博朋克、霓虹、巨大宣传区和卡片拼贴。
+
+最左侧保留类似 Koishi 的窄竖向原生导航栏，宽约 72 像素，各入口使用清晰且不同的图标：顶部指南针、配置滑杆、智能体头像、状态脉冲、模型连接器、上下文书本、带星光的自然触发气泡、总结笔记本、语音波形和日志卷轴。自然触发图标处于选中状态，悬停标签为“自然触发”。
+
+右侧是宽 176 像素的紧凑二级导航，品牌显示“小祥”和“管理控制台”。“对话体验”分组包含“自然触发”“上下文”“群聊总结”“语音服务”，选中“自然触发”。底部放小型原创蓝发吉祥物头像与“在线”文字。
+
+主工作区占页面宽度约 70%。顶部面包屑为“对话体验 / 自然触发”，右上角放线性月亮图标和淡紫圆角“保存更改”按钮。主标题“自然触发”字号较大但克制，说明为“设置小祥何时参与群聊。”，附小型“示例配置”标记。
+
+正文采用安静的双栏布局。左侧主体是白色纸面感编辑区，页签为“基础设置”“识别方式”“节流保护”，选中“基础设置”。表单使用宽松的横向行：左侧标签与短说明，右侧控件，以细线分隔。
+
+表单行包括：“参与群聊”紫色开启开关；“生效群聊”标签选择器，显示“日常闲聊”和“测试群”；“引用消息”开启开关；“昵称与别名”标签“小祥”“祥子”；“回复间隔”数字 30 与单位“秒”。下方“识别方式”区域显示已开启的“会话焦点”和已关闭的“随机参与”。
+
+右侧辅助区域宽约 230 像素，顶部放温和的原创动漫角色插画：年轻成年女性，浅蓝长发、琥珀色眼睛、深海军蓝高领衣装与长春花紫蝴蝶结，半身构图，日系赛璐璐上色，手持笔记本。插画只位于边栏，后方没有文字，采用原创形象与标识。
+
+角色下方是轻量“效果预览”，气泡为“小祥，今天有什么安排？”，示例回复为“我在，来一起整理一下吧。”，附低对比度“预览内容”说明。编辑区底部显示绿色小对勾和“所有更改已保存”，再附“示例界面 · 不连接生产服务”。
+
+留白充足并保持实用信息密度，表单严格对齐，文字至少 15 像素，图标各有辨识度。边缘仅放两个极淡的小四角星装饰。界面应有动漫与可爱气质，同时适合日常配置操作。

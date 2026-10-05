@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import YAML from 'yaml';
-import { migratePluginSettings } from '../../../../scripts/migrate-plugin-settings.mjs';
+import { migratePluginSettings } from '../../../../scripts/deploy/migrations/migrate-plugin-settings.mjs';
 
 const source = [
   '# Operator notes',
@@ -105,7 +105,7 @@ describe('plugin settings migration', () => {
     writeFileSync(next, 'plugins: {}\n');
     writeFileSync(base, 'QQ_VOICE_OUTPUT_MAX_WORDS=90\n');
     writeFileSync(runtime, `QQ_VOICE_OUTPUT_MAX_WORDS=${override}\n`);
-    const result = spawnSync(process.execPath, [resolve('scripts/prepare-console-config.mjs'), previous, next, base, runtime], { encoding: 'utf8' });
+    const result = spawnSync(process.execPath, [resolve('scripts/deploy/migrations/prepare-console-config.mjs'), previous, next, base, runtime], { encoding: 'utf8' });
     expect(result.status, result.stderr).toBe(0);
     expect(voice(readFileSync(next, 'utf8')).outputMaxWords).toBe(override ? 96 : 90);
     expect(readFileSync(previous, 'utf8')).toBe(source);

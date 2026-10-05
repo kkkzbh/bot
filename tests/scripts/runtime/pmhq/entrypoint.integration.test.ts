@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-const entrypoint = resolve('scripts/pmhq-entrypoint.sh');
+const entrypoint = resolve('scripts/runtime/pmhq/pmhq-entrypoint.sh');
 const tempDirs: string[] = [];
 
 afterEach(() => {

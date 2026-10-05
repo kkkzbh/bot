@@ -1,6 +1,6 @@
 # 命令上下文接入的设计依据
 
-日期：2026-09-27。当前契约见 [命令回复上下文与插件知识](../native-feature-context.md)，执行证据见 [验证记录](../validation/command-context-integration-2026-09-27.md)。
+日期：2026-09-27。当前契约见 [命令回复上下文与插件知识](../architecture/native-feature-context.md)，执行证据见 [验证记录](../validation/command-context-integration-2026-09-27.md)。
 
 调研时，本地与 km6 部署提交均为 `db06e3d00946e145db1851be57ac30a514e14633`。只读检查发现生产库保留 77 组功能命令交互，全部位于所属会话的历史父链上；18 条课表结果中有 15 条仅保留图片摘要，5 条学习通菜单结果也全部只有摘要。因此优先补足现有历史桥接的实际内容。
 
@@ -13,6 +13,6 @@
 资料：
 
 - [Koishi 消息 API](https://koishi.chat/en-US/api/platform/message.html)
-- [回复历史与投递确认](../reply-history-reconciliation.md)
-- [Agent 能力架构](../agent-capability-architecture.md)
-- [测试政策](../testing-policy.md)
+- [回复历史与投递确认](../architecture/reply-history-reconciliation.md)
+- [Agent 能力架构](../architecture/agent-capability-architecture.md)
+- [测试政策](../development/testing-policy.md)

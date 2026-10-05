@@ -65,7 +65,7 @@ function runDeploymentFailureScenario(mode: 'offline' | 'runtime'): {
       '-c',
       script,
       'deployment-fault-harness',
-      join(process.cwd(), 'deploy/deployment-transaction.sh'),
+      join(process.cwd(), 'scripts/deploy/lib/deployment-transaction.sh'),
       database,
       snapshot,
       stopped,
@@ -87,7 +87,7 @@ function runDurableRebootScenario(mode: 'offline' | 'runtime'): {
   gates: string;
 } {
   const root = createTempDir();
-  const transaction = join(process.cwd(), 'deploy/deployment-transaction.sh');
+  const transaction = join(process.cwd(), 'scripts/deploy/lib/deployment-transaction.sh');
   const state = join(root, 'deployment.state');
   const database = join(root, 'koishi.db');
   const snapshot = join(root, 'koishi.snapshot.db');
@@ -153,7 +153,7 @@ function runAppSwapKillScenario(
   phase: string;
 } {
   const root = createTempDir();
-  const transaction = join(process.cwd(), 'deploy/deployment-transaction.sh');
+  const transaction = join(process.cwd(), 'scripts/deploy/lib/deployment-transaction.sh');
   const state = join(root, 'deployment.state');
   const appRoot = join(root, 'app');
   const workRoot = join(root, 'work');
@@ -220,7 +220,7 @@ function runDurableSnapshotScenario(): {
   phase: string;
 } {
   const root = createTempDir();
-  const transaction = join(process.cwd(), 'deploy/deployment-transaction.sh');
+  const transaction = join(process.cwd(), 'scripts/deploy/lib/deployment-transaction.sh');
   const state = join(root, 'deployment.state');
   const backup = join(root, 'backup');
   const paths = join(backup, 'paths');
@@ -284,7 +284,7 @@ function runBootOwnershipResumeScenario(): {
   stateAfterResume: boolean;
 } {
   const root = createTempDir();
-  const transaction = join(process.cwd(), 'deploy/deployment-transaction.sh');
+  const transaction = join(process.cwd(), 'scripts/deploy/lib/deployment-transaction.sh');
   const state = join(root, 'deployment.state');
   const backup = join(root, 'backup');
   const enabled = join(root, 'qqbot.target.enabled');
@@ -327,7 +327,7 @@ function runBootOwnershipResumeScenario(): {
 
 function runCorruptSnapshotRestoreScenario(): string {
   const root = createTempDir();
-  const transaction = join(process.cwd(), 'deploy/deployment-transaction.sh');
+  const transaction = join(process.cwd(), 'scripts/deploy/lib/deployment-transaction.sh');
   const paths = join(root, 'backup/paths');
   const database = join(root, 'koishi.db');
   mkdirSync(join(root, 'backup'), { recursive: true });
@@ -451,7 +451,7 @@ describe('server runtime artifact rendering', () => {
     const dataDir = join(root, 'data');
     const sharedDir = join(root, 'shared');
 
-    execFileSync('node', [join(process.cwd(), 'deploy/render-systemd.mjs')], {
+    execFileSync('node', [join(process.cwd(), 'scripts/deploy/systemd/render-systemd.mjs')], {
       env: {
         ...process.env,
         QQBOT_APP_DIR: appDir,
@@ -490,7 +490,7 @@ describe('server runtime artifact rendering', () => {
     expect(properties(tts, 'WorkingDirectory')).toEqual([`${dataDir}/voice/tts-runtime`]);
     expect(properties(tts, 'MemoryMax')).toEqual(['6G']);
     expect(properties(tts, 'MemorySwapMax')).toEqual(['0']);
-    expect(properties(tts, 'ExecStartPost')).toEqual([`/usr/bin/python3 ${appDir}/docker/voice-tts/wait-ready.py`]);
+    expect(properties(tts, 'ExecStartPost')).toEqual([`/usr/bin/python3 ${appDir}/services/voice-tts/wait-ready.py`]);
     expect(properties(koishi, 'After')[0].split(' ')).toContain('qqbot-voice-tts.service');
     const asr = readFileSync(join(systemdDir, 'qqbot-voice-asr.service'), 'utf8');
     expect(properties(asr, 'User')).toEqual(['qqbot']);
@@ -498,8 +498,9 @@ describe('server runtime artifact rendering', () => {
     expect(properties(asr, 'ConditionPathExists')).toEqual([`${sharedDir}/.env.voice-asr`]);
     expect(properties(asr, 'EnvironmentFile')).toEqual([`${sharedDir}/.env.voice-asr`]);
     expect(properties(asr, 'ExecStart')).toEqual([
-      `${dataDir}/voice/asr-runtime/venv/bin/python -m uvicorn app:APP --app-dir ${appDir}/docker/voice-asr --host \${VOICE_ASR_HOST} --port \${VOICE_ASR_PORT}`,
+      `${dataDir}/voice/asr-runtime/venv/bin/python -m uvicorn app:APP --app-dir ${appDir}/services/voice-asr --host \${VOICE_ASR_HOST} --port \${VOICE_ASR_PORT}`,
     ]);
+    expect(properties(asr, 'ExecStartPost')).toEqual([`/usr/bin/python3 ${appDir}/services/voice-asr/wait-ready.py`]);
     expect(properties(asr, 'MemoryMax')).toEqual(['1G']);
     expect(properties(koishi, 'After')[0].split(' ')).toContain('qqbot-voice-asr.service');
     expect(properties(control, 'Environment')).toContain(`QQBOT_VOICE_TTS_ENV_FILE=${sharedDir}/.env.voice-tts`);
@@ -535,7 +536,7 @@ describe('server runtime artifact rendering', () => {
     expect(properties(quadlet, 'RunInit')).toEqual(['true']);
     expect(properties(quadlet, 'StopTimeout')).toEqual(['30']);
     expect(properties(quadlet, 'ExecStartPre')).toContain(
-      `/usr/bin/install -m 0755 ${appDir}/scripts/pmhq-entrypoint.sh ${dataDir}/pmhq/entrypoint.sh`,
+      `/usr/bin/install -m 0755 ${appDir}/scripts/runtime/pmhq/pmhq-entrypoint.sh ${dataDir}/pmhq/entrypoint.sh`,
     );
     expect(quadlet).toContain('Notify=healthy');
     expect(quadlet).toContain('HealthOnFailure=kill');

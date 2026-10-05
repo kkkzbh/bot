@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 const directories: string[] = [];
-const validator = resolve('scripts/validate-server-voice-env.mjs');
+const validator = resolve('scripts/deploy/validation/validate-server-voice-env.mjs');
 afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });

@@ -8,7 +8,7 @@
 #   回复输入先于自然触发和 ChatLuna 装载，工具扩展随后装载。
 # - 服务器配置由 Console 持久维护；模板修改不会覆盖已有配置，升级需显式迁移并保留运维设置。
 # - 修改配置契约时同步 Schema、读取方、管理入口、环境模板和迁移测试，并执行 pnpm build。
-#   部署与迁移规则见 deploy/README.md。
+#   部署与迁移规则见 scripts/deploy/README.md。
 # - 功能命令使用 Koishi 原生指令：群聊需 @机器人，私聊直接发送；可用群聊由插件过滤器决定。
 prefix: []
 plugins:

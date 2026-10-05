@@ -9,7 +9,7 @@ node_modules
 .pnpm-store
 coverage
 backup/
-build/
+/build/
 dist
 .idea
 koishi-runtime.log

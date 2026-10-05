@@ -1,6 +1,6 @@
 # 文件能力验收记录
 
-以下记录限于所列日期和版本。当前行为见 [文件能力](../agent-file-capabilities.md)。
+以下记录限于所列日期和版本。当前行为见 [文件能力](../architecture/agent-file-capabilities.md)。
 
 2026-09-14 部署验收：
 

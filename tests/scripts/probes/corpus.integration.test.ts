@@ -7,7 +7,7 @@ import { probeCorpus } from './fixtures.js';
 describe('chat reply probe corpus', () => {
   it('shares stable triggered prompts across direct and full-pipeline probes', () => {
     const manifest = probeCorpus.loadProbeManifest(
-      resolve(process.cwd(), 'scripts/lib/chat-reply-probe-cases.json'),
+      resolve(process.cwd(), 'scripts/probes/lib/chat-reply-probe-cases.json'),
     );
     const caseIds = manifest.cases.map((probeCase) => probeCase.id);
     const dimensions = new Set(manifest.cases.flatMap((probeCase) => probeCase.dimensions));
@@ -55,7 +55,7 @@ describe('chat reply probe corpus', () => {
 
   it('defines a same-conversation cooldown sequence with aggregate behavior gates', () => {
     const manifest = probeCorpus.loadProbeManifest(
-      resolve(process.cwd(), 'scripts/lib/chat-reply-probe-cases.json'),
+      resolve(process.cwd(), 'scripts/probes/lib/chat-reply-probe-cases.json'),
     );
     const [sequence] = probeCorpus.selectProbeSequences(manifest, 'modality-cooldown');
     const categoryCount = (category: string) => (
@@ -104,7 +104,7 @@ describe('chat reply probe corpus', () => {
 
   it('selects the same ordered case IDs for either runner', () => {
     const manifest = probeCorpus.loadProbeManifest(
-      resolve(process.cwd(), 'scripts/lib/chat-reply-probe-cases.json'),
+      resolve(process.cwd(), 'scripts/probes/lib/chat-reply-probe-cases.json'),
     );
 
     expect(probeCorpus.selectProbeCases(manifest, 'serious-no-sticker,human-casual-chat'))
@@ -116,7 +116,7 @@ describe('chat reply probe corpus', () => {
   });
 
   it('documents the read-only direct runner controls', () => {
-    const output = execFileSync('bash', [resolve(process.cwd(), 'scripts/probe-direct-model.sh'), '--help'], {
+    const output = execFileSync('bash', [resolve(process.cwd(), 'scripts/probes/probe-direct-model.sh'), '--help'], {
       cwd: process.cwd(),
       encoding: 'utf8',
     });
@@ -128,7 +128,7 @@ describe('chat reply probe corpus', () => {
 
     const fullPipelineOutput = execFileSync(
       'bash',
-      [resolve(process.cwd(), 'scripts/smoke-chat-replies.sh'), '--help'],
+      [resolve(process.cwd(), 'scripts/probes/smoke-chat-replies.sh'), '--help'],
       { cwd: process.cwd(), encoding: 'utf8' },
     );
     expect(fullPipelineOutput).toContain('full QQBot pipeline');

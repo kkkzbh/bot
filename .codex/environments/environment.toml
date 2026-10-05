@@ -7,4 +7,4 @@ script = ""
 [[actions]]
 name = "Deploy Server"
 icon = "tool"
-command = "bash ./deploy/deploy.sh km6"
+command = "bash ./scripts/deploy/deploy.sh km6"

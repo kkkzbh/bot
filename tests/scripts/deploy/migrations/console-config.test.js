@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 import { createRequire } from 'node:module';
-import { featureFilter, migrateFeatureCommands } from '../../../../scripts/migrate-feature-commands.mjs';
-import { prepareConsoleConfig } from '../../../../scripts/prepare-console-config.mjs';
+import { featureFilter, migrateFeatureCommands } from '../../../../scripts/deploy/migrations/migrate-feature-commands.mjs';
+import { prepareConsoleConfig } from '../../../../scripts/deploy/migrations/prepare-console-config.mjs';
 const template = 'plugins:\n  group:qqbot:\n    config:native-config: {}\n    "@qqbot/management-console:management-console": {}\n';
 describe('native Console configuration deployment', () => {
   it('adopts the configured template once and preserves subsequent operator edits across deployment', () => {

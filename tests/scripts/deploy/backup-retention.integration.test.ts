@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createTemporaryDirectory } from '../../support/temporary-directory';
 
-const policy = join(process.cwd(), 'deploy/deployment-transaction.sh');
+const policy = join(process.cwd(), 'scripts/deploy/lib/deployment-transaction.sh');
 
 function fixture() {
   const base = createTemporaryDirectory('deployment-retention-');
@@ -46,11 +46,11 @@ describe('deployment backup retention', () => {
       if (mode === 'installed-stopped') writeFileSync(join(base, 'shared/deployment-transaction.state'), 'pending');
 
       const harnessDir = join(base, 'installer');
-      mkdirSync(harnessDir);
+      mkdirSync(join(harnessDir, 'lib'), { recursive: true });
       for (const name of ['deployment-transaction.sh', 'runtime-ownership.sh']) {
-        symlinkSync(join(process.cwd(), 'deploy', name), join(harnessDir, name));
+        symlinkSync(join(process.cwd(), 'scripts/deploy/lib', name), join(harnessDir, 'lib', name));
       }
-      const installer = readFileSync(join(process.cwd(), 'deploy/installer.sh'), 'utf8');
+      const installer = readFileSync(join(process.cwd(), 'scripts/deploy/installer.sh'), 'utf8');
       const boundary = 'trap finish_installation EXIT';
       expect(installer).toContain(boundary);
       const harness = join(harnessDir, 'exit.sh');

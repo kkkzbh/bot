@@ -19,7 +19,7 @@ interface StatefulProbeSequence {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const shared = require('../../../scripts/lib/probe-local-bot-shared.cjs') as {
+const shared = require('../../../scripts/probes/lib/probe-local-bot-shared.cjs') as {
   DEFAULT_PROBE_GROUP_ID: string;
   LIVE_ACCEPTANCE_GROUP_ID: string;
   PROBE_LOCK_FILE: string;
@@ -56,13 +56,13 @@ const shared = require('../../../scripts/lib/probe-local-bot-shared.cjs') as {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const visibleOutput = require('../../../scripts/lib/probe-visible-output.cjs') as {
+const visibleOutput = require('../../../scripts/probes/lib/probe-visible-output.cjs') as {
   INTERNAL_METADATA_TOKENS: readonly string[];
   findInternalMetadataLeak: (value: unknown) => string | null;
 };
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const probeCorpus = require('../../../scripts/lib/chat-reply-probe-corpus.cjs') as {
+const probeCorpus = require('../../../scripts/probes/lib/chat-reply-probe-corpus.cjs') as {
   evaluateStatefulStickerRates: (
     rates: { casual: number; explicit: number; serious: number; informational: number },
     thresholds: StatefulProbeSequence['thresholds'],

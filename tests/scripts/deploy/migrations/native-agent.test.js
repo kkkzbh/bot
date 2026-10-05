@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { migrateNativeAgent } from '../../../../scripts/migrate-native-agent.mjs';
+import { migrateNativeAgent } from '../../../../scripts/deploy/migrations/migrate-native-agent.mjs';
 
 it('migrates the retired backend once while preserving native remote configuration', () => {
   const before = { version: 4, computer: { defaultProvider: 'podman', podman: { enabled: true, commandTimeoutMs: 10000 }, e2b: { enabled: false, apiKey: 'test' } }, skills: { dirs: ['/skills'] } };

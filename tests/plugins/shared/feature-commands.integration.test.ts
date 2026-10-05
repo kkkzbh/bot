@@ -1,7 +1,7 @@
 import '../../support/koishi-command-fixture.js';
 import { App, Bot, h, type Context, type Session } from 'koishi';
 import { afterEach, describe, expect, it } from 'vitest';
-import { featureFilter } from '../../../scripts/migrate-feature-commands.mjs';
+import { featureFilter } from '../../../scripts/deploy/migrations/migrate-feature-commands.mjs';
 import { FeatureHelpRegistry } from '../../../src/plugins/native-feature-chat/help.js';
 import { FeatureCommands } from '../../../src/plugins/shared/feature-commands.js';
 

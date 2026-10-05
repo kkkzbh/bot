@@ -2,7 +2,7 @@
 
 ## 目录与职责
 
-测试按当前源码职责组织，`tests/` 根目录只保留入口说明。插件测试位于 `tests/plugins/<模块>/`；管理共享契约、应用控制、配置和脚本分别拥有对应目录。跨插件协作位于 `tests/integration/`，静态边界位于 `tests/architecture/`，跨业务准备工具位于 `tests/support/`。完整入口见 [测试目录说明](../../tests/README.md)，规则见 [测试政策](../testing-policy.md)。
+测试按当前源码职责组织，`tests/` 根目录只保留入口说明。插件测试位于 `tests/plugins/<模块>/`；管理共享契约、应用控制、配置和脚本分别拥有对应目录。跨插件协作位于 `tests/integration/`，静态边界位于 `tests/architecture/`，跨业务准备工具位于 `tests/support/`。完整入口见 [测试目录说明](../../tests/README.md)，规则见 [测试政策](../development/testing-policy.md)。
 
 文件名表达模块内部的行为。本地集成边界使用 `.integration.test.ts`；单个模块内的集成用例继续靠近该模块。现有递归收集规则与 worker 上限保持有效。
 

@@ -14,7 +14,7 @@ import { createTempDir, OWNED_GROUP_ID, OWNED_USER_ID, shared } from './fixtures
 
 describe('probe-local-bot.sh', () => {
   it('documents group-only probing in controlled temporary identities', () => {
-    const output = execFileSync('bash', [resolve(process.cwd(), 'scripts/probe-local-bot.sh'), '--help'], {
+    const output = execFileSync('bash', [resolve(process.cwd(), 'scripts/probes/probe-local-bot.sh'), '--help'], {
       cwd: process.cwd(),
       encoding: 'utf8',
     });
@@ -35,10 +35,10 @@ describe('probe-local-bot.sh', () => {
     const dir = createTempDir();
     mkdirSync(join(dir, 'scripts/lib'), { recursive: true });
     mkdirSync(join(dir, '.runtime/tmp/probe-runtime'), { recursive: true });
-    cpSync(resolve('scripts/probe-local-bot.sh'), join(dir, 'scripts/probe-local-bot.sh'));
-    cpSync(resolve('scripts/lib/probe-local-bot-shared.cjs'), join(dir, 'scripts/lib/probe-local-bot-shared.cjs'));
+    cpSync(resolve('scripts/probes/probe-local-bot.sh'), join(dir, 'scripts/probes/probe-local-bot.sh'));
+    cpSync(resolve('scripts/probes/lib/probe-local-bot-shared.cjs'), join(dir, 'scripts/probes/lib/probe-local-bot-shared.cjs'));
     const result = spawnSync('bash', ['-c', 'exec 8>"$1"; flock -n 8; bash "$2" "saki test"',
-      'probe-lock-test', join(dir, shared.PROBE_LOCK_FILE), join(dir, 'scripts/probe-local-bot.sh')], {
+      'probe-lock-test', join(dir, shared.PROBE_LOCK_FILE), join(dir, 'scripts/probes/probe-local-bot.sh')], {
       cwd: dir, encoding: 'utf8', timeout: 5000,
       env: { ...process.env, FAKE_USER_ID: OWNED_USER_ID, FAKE_GROUP_ID: OWNED_GROUP_ID },
     });
@@ -49,16 +49,16 @@ describe('probe-local-bot.sh', () => {
 
   it('rejects a symbolic-link lock before opening it', () => {
     const dir = createTempDir();
-    const scriptsDir = join(dir, 'scripts');
+    const scriptsDir = join(dir, 'scripts/probes');
     const libraryDir = join(scriptsDir, 'lib');
     const runtimeDir = join(dir, '.runtime/tmp', 'probe-runtime');
     const lockPath = join(dir, shared.PROBE_LOCK_FILE);
     const targetPath = join(dir, 'must-not-be-truncated.txt');
     mkdirSync(libraryDir, { recursive: true });
     mkdirSync(runtimeDir, { recursive: true });
-    cpSync(resolve(process.cwd(), 'scripts/probe-local-bot.sh'), join(scriptsDir, 'probe-local-bot.sh'));
+    cpSync(resolve(process.cwd(), 'scripts/probes/probe-local-bot.sh'), join(scriptsDir, 'probe-local-bot.sh'));
     cpSync(
-      resolve(process.cwd(), 'scripts/lib/probe-local-bot-shared.cjs'),
+      resolve(process.cwd(), 'scripts/probes/lib/probe-local-bot-shared.cjs'),
       join(libraryDir, 'probe-local-bot-shared.cjs'),
     );
     writeFileSync(targetPath, 'preserve-me');
@@ -80,7 +80,7 @@ describe('probe-local-bot.sh', () => {
   });
 
   it('keeps the inspector runtime function syntactically valid after helper injection', () => {
-    const shell = readFileSync(resolve(process.cwd(), 'scripts/probe-local-bot.sh'), 'utf8');
+    const shell = readFileSync(resolve(process.cwd(), 'scripts/probes/probe-local-bot.sh'), 'utf8');
     const marker = 'functionDeclaration: `async function(input';
     const markerIndex = shell.indexOf(marker);
     const bodyStart = shell.indexOf('`', markerIndex) + 1;
@@ -104,7 +104,7 @@ describe('probe-local-bot.sh', () => {
   });
 
   it('rejects the real acceptance group and uncontrolled identities before runtime access', () => {
-    const script = resolve(process.cwd(), 'scripts/probe-local-bot.sh');
+    const script = resolve(process.cwd(), 'scripts/probes/probe-local-bot.sh');
     const live = spawnSync('bash', [script, 'saki test'], {
       cwd: process.cwd(),
       encoding: 'utf8',
@@ -133,7 +133,7 @@ describe('probe-local-bot.sh', () => {
   it('requires every probe to use its isolated owned conversation', () => {
     const result = spawnSync(
       'bash',
-      [resolve(process.cwd(), 'scripts/probe-local-bot.sh'), 'saki test'],
+      [resolve(process.cwd(), 'scripts/probes/probe-local-bot.sh'), 'saki test'],
       {
         cwd: process.cwd(),
         encoding: 'utf8',
@@ -150,7 +150,7 @@ describe('probe-local-bot.sh', () => {
   it.each(['PROBE_TAB', 'PROBE_ROOM_MODEL'])('rejects the removed %s override before probing', (key) => {
     const result = spawnSync(
       'bash',
-      [resolve(process.cwd(), 'scripts/probe-local-bot.sh'), 'saki test'],
+      [resolve(process.cwd(), 'scripts/probes/probe-local-bot.sh'), 'saki test'],
       {
         cwd: process.cwd(),
         encoding: 'utf8',
@@ -170,7 +170,7 @@ describe('probe-local-bot.sh', () => {
   it('keeps automated full probes off the production acceptance group', () => {
     const result = spawnSync(
       'bash',
-      [resolve(process.cwd(), 'scripts/smoke-chat-replies.sh')],
+      [resolve(process.cwd(), 'scripts/probes/smoke-chat-replies.sh')],
       {
         cwd: process.cwd(),
         encoding: 'utf8',
@@ -190,7 +190,7 @@ describe('probe-local-bot.sh', () => {
   it('fails explicitly when a selected voice acceptance case is not enabled', () => {
     const result = spawnSync(
       'bash',
-      [resolve(process.cwd(), 'scripts/smoke-chat-replies.sh')],
+      [resolve(process.cwd(), 'scripts/probes/smoke-chat-replies.sh')],
       {
         cwd: process.cwd(),
         encoding: 'utf8',

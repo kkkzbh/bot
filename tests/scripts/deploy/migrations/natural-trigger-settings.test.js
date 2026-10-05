@@ -4,7 +4,7 @@ vi.mock('koishi', async () => {
   const { createRequire } = await import('node:module');
   return createRequire(import.meta.url)('koishi');
 });
-import { migrateNaturalTriggerSettings as migrateWith } from '../../../../scripts/migrate-natural-trigger-settings.mjs';
+import { migrateNaturalTriggerSettings as migrateWith } from '../../../../scripts/deploy/migrations/migrate-natural-trigger-settings.mjs';
 import * as naturalTriggerConfig from '../../../../src/plugins/natural-trigger-config/index.js';
 
 const migrateNaturalTriggerSettings = (source, env, baseDir, read) => migrateWith(source, env, baseDir, read, () => naturalTriggerConfig);
