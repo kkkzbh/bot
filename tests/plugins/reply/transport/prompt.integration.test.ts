@@ -6,7 +6,7 @@ import { createPluginConversation, createRawChatReplyV1Response, createSession, 
 
 describe('reply transport / prompt', () => {
   it('compiles QQ reply turns into explicit agent prompt envelopes and requests structured output', async () => {
-    const { ready, getPrepare, getPolicy, getPromptCompiler, bot, inject } = createHarness();
+    const { ready, getTurn, bot, inject } = createHarness();
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -21,9 +21,7 @@ describe('reply transport / prompt', () => {
     await ready();
     await flushMicrotasks();
 
-    const prepare = getPrepare();
-    const policy = getPolicy();
-    const promptCompiler = getPromptCompiler();
+    const turn = getTurn();
     const session = createSession(bot, {
       content: '请发一条语音给我听',
       strippedContent: '请发一条语音给我听',
@@ -46,14 +44,12 @@ describe('reply transport / prompt', () => {
       },
     };
 
-    await prepare?.(session, context);
+    await turn?.(session, context);
     const preparedOptions = context.options as typeof context.options & { messageId?: string };
     expect(promptAssemblyMocks.beginPromptAssemblyTurn).toHaveBeenCalledWith(
       'conv-1',
       { turnId: preparedOptions.messageId },
     );
-    await policy?.(session, context);
-    await promptCompiler?.(session, context);
     expect((context.options.conversation.conversation as any).chatMode).toBe('plugin');
     expect(promptAssemblyMocks.registerPromptFragment).not.toHaveBeenCalledWith(
       'conv-1',
@@ -110,7 +106,7 @@ describe('reply transport / prompt', () => {
 
   it('keeps terminal reply submission rules in the agent system envelope and final response contract', async () => {
     vi.stubEnv('QQ_VOICE_OUTPUT_LANGUAGE', 'ja');
-    const { ready, getPrepare, getPolicy, getPromptCompiler, bot, inject } = createHarness({
+    const { ready, getTurn, bot, inject } = createHarness({
       pluginConfig: { voiceOutputLanguage: 'ja' },
       modelOptions: { mainProtocol: 'chat_reply_v1' },
     });
@@ -119,9 +115,7 @@ describe('reply transport / prompt', () => {
     await ready();
     await flushMicrotasks();
 
-    const prepare = getPrepare();
-    const policy = getPolicy();
-    const promptCompiler = getPromptCompiler();
+    const turn = getTurn();
     const session = createSession(bot, {
       content: '用语音说说我的性格',
       strippedContent: '用语音说说我的性格',
@@ -136,9 +130,7 @@ describe('reply transport / prompt', () => {
       },
     };
 
-    await prepare?.(session, context);
-    await policy?.(session, context);
-    await promptCompiler?.(session, context);
+    await turn?.(session, context);
 
     const injectedEnvelope = inject.mock.calls.find((call) => {
       const payload = call[0] as Record<string, any> | undefined;
@@ -181,7 +173,7 @@ describe('reply transport / prompt', () => {
   });
 
   it('keeps the authorized sticker catalog for the whole reply run', async () => {
-    const { ready, getPrepare, getPolicy, getPromptCompiler, getExecutor, bot } = createHarness({
+    const { ready, getTurn, getExecutor, bot } = createHarness({
       modelOptions: { mainProtocol: 'chat_reply_v1' },
     });
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
@@ -204,9 +196,7 @@ describe('reply transport / prompt', () => {
       },
     };
 
-    await getPrepare()?.(session, context);
-    await getPolicy()?.(session, context);
-    await getPromptCompiler()?.(session, context);
+    await getTurn()?.(session, context);
 
     delete session.state.qqSticker;
     context.options.responseMessage = createRawChatReplyV1Response([
@@ -225,15 +215,13 @@ describe('reply transport / prompt', () => {
   });
 
   it('removes mention modality from the injected schema for private chats', async () => {
-    const { ready, getPrepare, getPolicy, getPromptCompiler, bot } = createHarness();
+    const { ready, getTurn, bot } = createHarness();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
 
     await ready();
     await flushMicrotasks();
 
-    const prepare = getPrepare();
-    const policy = getPolicy();
-    const promptCompiler = getPromptCompiler();
+    const turn = getTurn();
     const session = createSession(bot, {
       isDirect: true,
       channelId: 'private:u1',
@@ -251,9 +239,7 @@ describe('reply transport / prompt', () => {
       },
     };
 
-    await prepare?.(session, context);
-    await policy?.(session, context);
-    await promptCompiler?.(session, context);
+    await turn?.(session, context);
 
     expect(promptAssemblyMocks.registerPromptFragment).not.toHaveBeenCalledWith(
       'conv-private',
@@ -268,15 +254,13 @@ describe('reply transport / prompt', () => {
   });
 
   it('injects explicit group speaker identity rules and current speaker identity into the reply prompt envelope', async () => {
-    const { ready, getPrepare, getPolicy, getPromptCompiler, bot, inject } = createHarness();
+    const { ready, getTurn, bot, inject } = createHarness();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
 
     await ready();
     await flushMicrotasks();
 
-    const prepare = getPrepare();
-    const policy = getPolicy();
-    const promptCompiler = getPromptCompiler();
+    const turn = getTurn();
     const session = createSession(bot, {
       content: '交个朋友怎么样？',
       strippedContent: '交个朋友怎么样？',
@@ -296,9 +280,7 @@ describe('reply transport / prompt', () => {
       },
     };
 
-    await prepare?.(session, context);
-    await policy?.(session, context);
-    await promptCompiler?.(session, context);
+    await turn?.(session, context);
 
     const injectedEnvelope = inject.mock.calls.find((call) => {
       const payload = call[0] as Record<string, any> | undefined;
@@ -327,7 +309,7 @@ describe('reply transport / prompt', () => {
   });
 
   it('rejects non-plugin rooms during prepare before the model runs', async () => {
-    const { ready, getPrepare, getPolicy, getPromptCompiler, bot, inject } = createHarness();
+    const { ready, getTurn, bot, inject } = createHarness();
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
@@ -342,9 +324,7 @@ describe('reply transport / prompt', () => {
     await ready();
     await flushMicrotasks();
 
-    const prepare = getPrepare();
-    const policy = getPolicy();
-    const promptCompiler = getPromptCompiler();
+    const turn = getTurn();
     const session = createSession(bot, {
       content: '查一下苹果说的液态玻璃是什么',
       strippedContent: '查一下苹果说的液态玻璃是什么',
@@ -363,25 +343,23 @@ describe('reply transport / prompt', () => {
       },
     };
 
-    await expect(prepare?.(session, context)).rejects.toThrow('room.chatMode=plugin');
-    expect(policy).toBeDefined();
-    expect(promptCompiler).toBeDefined();
+    await expect(turn?.(session, context)).rejects.toThrow('room.chatMode=plugin');
     expect(inject).not.toHaveBeenCalled();
   });
 
   it('stops the prepare stage early when the turn input is empty', async () => {
-    const { ready, getPrepare, bot } = createHarness();
+    const { ready, getTurn, bot } = createHarness();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
 
     await ready();
     await flushMicrotasks();
 
-    const prepare = getPrepare();
+    const turn = getTurn();
     const session = createSession(bot, {
       content: '   ',
       strippedContent: '   ',
     });
-    const result = await prepare?.(session, {
+    const result = await turn?.(session, {
       options: {
         conversation: createPluginConversation('conv-empty'),
       },
@@ -391,7 +369,7 @@ describe('reply transport / prompt', () => {
   });
 
   it('rejects plugin rooms when the runtime model does not support structured json schema', async () => {
-    const { ready, getPrepare, bot, chatluna } = createHarness({
+    const { ready, getTurn, bot, chatluna } = createHarness({
       mutateModelSnapshot(snapshot) {
         const mainModel = snapshot.models.find((model) => model.id === 'main-chat');
         if (!mainModel) throw new Error('test main model is missing.');
@@ -404,7 +382,7 @@ describe('reply transport / prompt', () => {
     await ready();
     await flushMicrotasks();
 
-    const prepare = getPrepare();
+    const turn = getTurn();
     const session = createSession(bot, {
       content: '查一下液态玻璃是什么',
       strippedContent: '查一下液态玻璃是什么',
@@ -419,7 +397,7 @@ describe('reply transport / prompt', () => {
       },
     };
 
-    await expect(prepare?.(session, context)).rejects.toThrow(
+    await expect(turn?.(session, context)).rejects.toThrow(
       'main.chat requires structuredOutput capability',
     );
     expect(chatluna.createChatModel).not.toHaveBeenCalled();

@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { encodeChatReplyV1 } from '../../../../../src/plugins/reply/pipeline/chat-reply-v1.js';
 import { nativeStructuredReplyContent, type TestStructuredReply } from '../structured-reply-fixture.js';
 
 function createTestWav(durationMs = 100): ArrayBuffer {
@@ -140,6 +141,14 @@ function createChatReplyV1Response(content: string, nonce: string) {
   };
 }
 
+/** The final response of a dialogue turn, encoded the way the reply finalizer tool submits it. */
+function createDialogueFinalResponse(input: string | TestStructuredReply) {
+  const reply = typeof input === 'string'
+    ? { decision: 'reply', outbound_messages: [{ type: 'message', content: input }] }
+    : input;
+  return { content: encodeChatReplyV1(reply as never, 'dialogue0') };
+}
+
 function createRawChatReplyV1Response(lines: string[]) {
   return {
     content: lines.join('\n'),
@@ -218,4 +227,4 @@ function createStickerState(availableCount = 1) {
   };
 }
 
-export { createChatReplyV1Response, createExecutorInputMessage, createPluginConversation, createPluginConversationFromRoom, createPluginRoom, createRawChatReplyV1Response, createRawReplyResponse, createNativeReplyResponse, createSession, createStickerState, createTestWav, extractSentMessagePayloads, extractVisibleMessageText, flushMicrotasks, withExecutorInputContract };
+export { createChatReplyV1Response, createDialogueFinalResponse, createExecutorInputMessage, createPluginConversation, createPluginConversationFromRoom, createPluginRoom, createRawChatReplyV1Response, createRawReplyResponse, createNativeReplyResponse, createSession, createStickerState, createTestWav, extractSentMessagePayloads, extractVisibleMessageText, flushMicrotasks, withExecutorInputContract };

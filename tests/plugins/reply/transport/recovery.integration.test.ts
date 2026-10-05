@@ -5,11 +5,11 @@ import {
 } from '../../../../src/plugins/reply/delivery/checkpoint-store.js';
 import { recoverReplyDeliveryCheckpoints } from '../../../../src/plugins/reply/delivery/recovery.js';
 import { createHarness, createPersistentCheckpointDatabaseOverrides } from './fixtures/harness.js';
-import { createExecutorInputMessage, createPluginConversation, createRawReplyResponse, createNativeReplyResponse, createSession, extractSentMessagePayloads } from './fixtures/messages.js';
+import { createExecutorInputMessage, createPluginConversation, createRawReplyResponse, createDialogueFinalResponse, createSession, extractSentMessagePayloads } from './fixtures/messages.js';
 
 describe('reply transport / recovery', () => {
   it('sends model-authored speech through the active delivery checkpoint', async () => {
-    const { ready, getPrepare, speak, bot } = createHarness();
+    const { ready, getTurn, speak, bot } = createHarness();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
     await ready();
 
@@ -23,7 +23,7 @@ describe('reply transport / recovery', () => {
         inputMessage: { content: '帮我搜一下今天的天气', additional_kwargs: {} },
       },
     };
-    await getPrepare()?.(session, context);
+    await getTurn()?.(session, context);
 
     await speak(session);
 
@@ -34,7 +34,7 @@ describe('reply transport / recovery', () => {
   });
 
   it('does not retry speech after an ambiguous delivery receipt', async () => {
-    const { ready, getPrepare, speak, bot } = createHarness();
+    const { ready, getTurn, speak, bot } = createHarness();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
     await ready();
 
@@ -51,7 +51,7 @@ describe('reply transport / recovery', () => {
         inputMessage: { content: '帮我查一下，再翻翻之前的记录', additional_kwargs: {} },
       },
     };
-    await getPrepare()?.(session, context);
+    await getTurn()?.(session, context);
 
     await expect(speak(session)).rejects.toThrow();
 
@@ -61,7 +61,7 @@ describe('reply transport / recovery', () => {
   it('closes visible progress when the final structured output is invalid', async () => {
     const {
       ready,
-      getPrepare,
+      getTurn,
       getExecutor,
       speak,
       bot,
@@ -82,7 +82,7 @@ describe('reply transport / recovery', () => {
         responseMessage: createRawReplyResponse('没有遵守结构协议'),
       },
     };
-    await getPrepare()?.(session, context);
+    await getTurn()?.(session, context);
     await speak(session);
 
     await getExecutor()?.(session, context);
@@ -102,7 +102,7 @@ describe('reply transport / recovery', () => {
     const persistence = createPersistentCheckpointDatabaseOverrides();
     const {
       ready,
-      getPrepare,
+      getTurn,
       getExecutor,
       speak,
       bot,
@@ -128,7 +128,7 @@ describe('reply transport / recovery', () => {
         responseMessage: createRawReplyResponse('没有遵守结构协议'),
       },
     };
-    await getPrepare()?.(session, context);
+    await getTurn()?.(session, context);
     await speak(session);
 
     await expect(getExecutor()?.(session, context)).rejects.toThrow('history commit interrupted');
@@ -179,14 +179,14 @@ describe('reply transport / recovery', () => {
           options: {
             conversation: createPluginConversation('conv-reconciliation-gate'),
             inputMessage: createExecutorInputMessage(content),
-            responseMessage: createNativeReplyResponse(`回复：${content}`),
+            finalResponseMessage: createDialogueFinalResponse(`回复：${content}`),
           },
         },
       };
     };
 
     const first = createTurn('第一条');
-    await harness.getPrepare()?.(first.session, first.context);
+    await harness.getTurn()?.(first.session, first.context);
     await expect(harness.getExecutor()?.(first.session, first.context)).rejects.toThrow(
       'history database unavailable',
     );
@@ -195,7 +195,7 @@ describe('reply transport / recovery', () => {
     const failedRequestId = [...persistence.rows.keys()][0];
 
     const blocked = createTurn('第二条');
-    await expect(harness.getPrepare()?.(blocked.session, blocked.context)).rejects.toThrow(
+    await expect(harness.getTurn()?.(blocked.session, blocked.context)).rejects.toThrow(
       'history database unavailable',
     );
     expect(harness.bot.sendMessage).toHaveBeenCalledTimes(1);
@@ -203,7 +203,7 @@ describe('reply transport / recovery', () => {
 
     normalizationFails = false;
     const recovered = createTurn('第三条');
-    await harness.getPrepare()?.(recovered.session, recovered.context);
+    await harness.getTurn()?.(recovered.session, recovered.context);
     expect([...persistence.rows.keys()]).not.toContain(failedRequestId);
     await harness.getExecutor()?.(recovered.session, recovered.context);
     expect(harness.bot.sendMessage).toHaveBeenCalledTimes(2);
@@ -213,7 +213,7 @@ describe('reply transport / recovery', () => {
   it('ends silently after a complete conversational utterance', async () => {
     const {
       ready,
-      getPrepare,
+      getTurn,
       getExecutor,
       speak,
       bot,
@@ -230,13 +230,13 @@ describe('reply transport / recovery', () => {
       options: {
         conversation: createPluginConversation('conv-progress-no-reply'),
         inputMessage: createExecutorInputMessage('帮我找找之前有没有提过这件事'),
-        responseMessage: createNativeReplyResponse({
+        finalResponseMessage: createDialogueFinalResponse({
           decision: 'no_reply',
           outbound_messages: null,
         }),
       },
     };
-    await getPrepare()?.(session, context);
+    await getTurn()?.(session, context);
     await speak(session);
 
     await getExecutor()?.(session, context);
@@ -253,7 +253,7 @@ describe('reply transport / recovery', () => {
 
   it('reconciles an empty no-reply tail immediately when no progress was sent', async () => {
     const persistence = createPersistentCheckpointDatabaseOverrides();
-    const { ready, getPrepare, getExecutor, bot, chatluna } = createHarness(persistence);
+    const { ready, getTurn, getExecutor, bot, chatluna } = createHarness(persistence);
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
     await ready();
 
@@ -265,13 +265,13 @@ describe('reply transport / recovery', () => {
       options: {
         conversation: createPluginConversation('conv-no-progress-no-reply'),
         inputMessage: createExecutorInputMessage('先不用回复'),
-        responseMessage: createNativeReplyResponse({
+        finalResponseMessage: createDialogueFinalResponse({
           decision: 'no_reply',
           outbound_messages: null,
         }),
       },
     };
-    await getPrepare()?.(session, context);
+    await getTurn()?.(session, context);
     await getExecutor()?.(session, context);
 
     expect(session.send).not.toHaveBeenCalled();
@@ -286,7 +286,7 @@ describe('reply transport / recovery', () => {
   it('authorizes a trusted image tool artifact only for the active reply run', async () => {
     const {
       ready,
-      getPrepare,
+      getTurn,
       getExecutor,
       getProgressCallbacksProvider,
       bot,
@@ -303,13 +303,13 @@ describe('reply transport / recovery', () => {
       options: {
         conversation: createPluginConversation('conv-trusted-artifact'),
         inputMessage: createExecutorInputMessage('查一下这个 CF 用户'),
-        responseMessage: createNativeReplyResponse({
+        finalResponseMessage: createDialogueFinalResponse({
           decision: 'reply',
           outbound_messages: [{ type: 'image', assetRef, alt: '培养方案卡片' }],
         }),
       },
     };
-    await getPrepare()?.(session, context);
+    await getTurn()?.(session, context);
     const callbacks = await getProgressCallbacksProvider()?.({
       session,
       conversation: { id: 'conv-trusted-artifact' },
@@ -345,9 +345,7 @@ describe('reply transport / recovery', () => {
   it('cleans the active reply run when prompt compilation fails', async () => {
     const {
       ready,
-      getPrepare,
-      getPolicy,
-      getPromptCompiler,
+      getTurn,
       getProgressCallbacksProvider,
       bot,
       inject,
@@ -365,18 +363,15 @@ describe('reply transport / recovery', () => {
         inputMessage: { content: '帮我搜一下今天的天气', additional_kwargs: {} },
       },
     };
-    await getPrepare()?.(session, context);
-    await getPolicy()?.(session, context);
+    inject.mockImplementationOnce(() => {
+      throw new Error('prompt injection failed');
+    });
+    await expect(getTurn()?.(session, context)).rejects.toThrow('prompt injection failed');
     const callbacks = await getProgressCallbacksProvider()?.({
       session,
       conversation: { id: 'conv-prompt-error' },
       requestId: 'chatluna-request-error',
     }) as { handleCustomEvent?: (...args: unknown[]) => Promise<void> } | undefined;
-
-    inject.mockImplementationOnce(() => {
-      throw new Error('prompt injection failed');
-    });
-    await expect(getPromptCompiler()?.(session, context)).rejects.toThrow('prompt injection failed');
 
     await callbacks?.handleCustomEvent?.('chatluna-agent-event', {
       context: { kind: 'main', requestId: 'chatluna-request-error' },

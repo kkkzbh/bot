@@ -6,13 +6,13 @@ import { createExecutorInputMessage, createPluginConversation, createPluginConve
 
 describe('reply transport / queue', () => {
   it('serializes turns instead of interrupting when reply interrupt is disabled', async () => {
-    const { ready, getPrepare, getExecutor, bot } = createHarness({ replyInterruptEnabled: false });
+    const { ready, getTurn, getExecutor, bot } = createHarness({ replyInterruptEnabled: false });
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
 
     await ready();
     await flushMicrotasks();
 
-    const prepare = getPrepare();
+    const turn = getTurn();
     const executor = getExecutor();
     const session1 = createSession(bot, {
       content: '第一条',
@@ -25,10 +25,10 @@ describe('reply transport / queue', () => {
     const prepareContext1 = { options: { conversation: createPluginConversation('conv-serial') } };
     const prepareContext2 = { options: { conversation: createPluginConversation('conv-serial') } };
 
-    await prepare?.(session1, prepareContext1);
+    await turn?.(session1, prepareContext1);
 
     let secondPrepared = false;
-    const prepareSecondPromise = prepare?.(session2, prepareContext2).then(() => {
+    const prepareSecondPromise = turn?.(session2, prepareContext2).then(() => {
       secondPrepared = true;
     });
 
@@ -50,13 +50,13 @@ describe('reply transport / queue', () => {
 
   it('requeues self-interruptions to the group tail while keeping one shared group queue', async () => {
     vi.useFakeTimers();
-    const { ready, getPrepare, getExecutor, bot } = createHarness({ replyInterruptEnabled: true });
+    const { ready, getTurn, getExecutor, bot } = createHarness({ replyInterruptEnabled: true });
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
 
     await ready();
     await flushMicrotasks();
 
-    const prepare = getPrepare();
+    const turn = getTurn();
     const executor = getExecutor();
     const room = createPluginRoom('conv-group-tail');
     const sessionA1 = createSession(bot, {
@@ -96,11 +96,11 @@ describe('reply transport / queue', () => {
       },
     };
 
-    await prepare?.(sessionA1, contextA1);
+    await turn?.(sessionA1, contextA1);
     const firstRequestSignal = (contextA1.options as Record<string, unknown>).requestSignal as AbortSignal;
 
     let bResolved = false;
-    const prepareBPromise = prepare?.(sessionB, contextB).then((result) => {
+    const prepareBPromise = turn?.(sessionB, contextB).then((result) => {
       bResolved = true;
       return result;
     });
@@ -110,7 +110,7 @@ describe('reply transport / queue', () => {
     expect(bResolved).toBe(false);
 
     let a2Resolved = false;
-    const prepareA2Promise = prepare?.(sessionA2, contextA2).then((result) => {
+    const prepareA2Promise = turn?.(sessionA2, contextA2).then((result) => {
       a2Resolved = true;
       return result;
     });
@@ -145,12 +145,12 @@ describe('reply transport / queue', () => {
   });
 
   it('treats ChatLuna ABORTED from an interrupted run as the expected cancellation', async () => {
-    const { ready, getPrepare, bot } = createHarness({ replyInterruptEnabled: true });
+    const { ready, getTurn, bot } = createHarness({ replyInterruptEnabled: true });
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
     await ready();
     await flushMicrotasks();
 
-    const prepare = getPrepare();
+    const turn = getTurn();
     const room = createPluginRoom('conv-interrupt-aborted');
     const createTurn = (content: string) => ({
       session: createSession(bot, { userId: 'u1', content, strippedContent: content, author: { nick: '甲', name: '甲' } }),
@@ -164,9 +164,9 @@ describe('reply transport / queue', () => {
     const first = createTurn('A1');
     const second = createTurn('A2');
 
-    await prepare?.(first.session, first.context);
+    await turn?.(first.session, first.context);
     const firstRequestSignal = (first.context.options as Record<string, unknown>).requestSignal as AbortSignal;
-    const secondPrepared = prepare?.(second.session, second.context);
+    const secondPrepared = turn?.(second.session, second.context);
     await flushMicrotasks();
     expect(firstRequestSignal.aborted).toBe(true);
 
@@ -191,12 +191,12 @@ describe('reply transport / queue', () => {
   });
 
   it('releases a blocked interrupt queue when request_conversation fails and keeps the failure in koishi logs only', async () => {
-    const { ready, getPrepare, bot } = createHarness({ replyInterruptEnabled: true });
+    const { ready, getTurn, bot } = createHarness({ replyInterruptEnabled: true });
 
     await ready();
     await flushMicrotasks();
 
-    const prepare = getPrepare();
+    const turn = getTurn();
     const room = createPluginRoom('conv-request-error');
     const sessionA = createSession(bot, {
       userId: 'u1',
@@ -223,12 +223,12 @@ describe('reply transport / queue', () => {
       },
     };
 
-    await prepare?.(sessionA, contextA);
+    await turn?.(sessionA, contextA);
     expect(sessionA.state.qqReplyTransport.suppressErrorNotice).toBe(true);
     expect(typeof sessionA.state.qqReplyTransport.handleRequestModelError).toBe('function');
 
     let secondPrepared = false;
-    const prepareBPromise = prepare?.(sessionB, contextB).then((result) => {
+    const prepareBPromise = turn?.(sessionB, contextB).then((result) => {
       secondPrepared = true;
       return result;
     });
@@ -255,12 +255,12 @@ describe('reply transport / queue', () => {
   });
 
   it('reports the real Copilot quota error instead of only ChatLuna code 103', async () => {
-    const { ready, getPrepare, bot } = createHarness({ replyInterruptEnabled: true });
+    const { ready, getTurn, bot } = createHarness({ replyInterruptEnabled: true });
 
     await ready();
     await flushMicrotasks();
 
-    const prepare = getPrepare();
+    const turn = getTurn();
     const session = createSession(bot, {
       userId: 'u1',
       content: '继续聊',
@@ -274,7 +274,7 @@ describe('reply transport / queue', () => {
         inputMessage: { content: '继续聊', additional_kwargs: {} },
       },
     };
-    await prepare?.(session, context);
+    await turn?.(session, context);
 
     const origin = Object.assign(new Error(
       'Error when calling responses, Status: 402 Payment Required, Response: {"error":{"message":"You have exceeded your monthly quota","code":"quota_exceeded"}}',
@@ -329,7 +329,7 @@ describe('reply transport / queue', () => {
   it('preserves confirmed speech when the model fails before its final reply', async () => {
     const {
       ready,
-      getPrepare,
+      getTurn,
       speak,
       bot,
       chatluna,
@@ -343,7 +343,7 @@ describe('reply transport / queue', () => {
       strippedContent: '帮我查一下',
     });
     const room = createPluginConversation('conv-terminal-failure');
-    await getPrepare()?.(session, {
+    await getTurn()?.(session, {
       options: {
         conversation: room,
         inputMessage: { content: '帮我查一下', additional_kwargs: {} },
@@ -379,7 +379,7 @@ describe('reply transport / queue', () => {
   });
 
   it('fails request settlement when a persisted history boundary cannot be reconciled', async () => {
-    const { ready, getPrepare, bot } = createHarness({
+    const { ready, getTurn, bot } = createHarness({
       replyInterruptEnabled: true,
       reconcileDeliveredHistoryImpl: async () => ({
         requestBoundaryFound: false,
@@ -392,7 +392,7 @@ describe('reply transport / queue', () => {
       content: '帮我查一下',
       strippedContent: '帮我查一下',
     });
-    await getPrepare()?.(session, {
+    await getTurn()?.(session, {
       options: {
         conversation: createPluginConversation('conv-missing-request-boundary'),
         inputMessage: { content: '帮我查一下', additional_kwargs: {} },
@@ -409,13 +409,13 @@ describe('reply transport / queue', () => {
 
   it('preserves image_url content when prepare rewrites aggregated input text', async () => {
     vi.useFakeTimers();
-    const { ready, getPrepare, bot } = createHarness({ replyInterruptEnabled: true });
+    const { ready, getTurn, bot } = createHarness({ replyInterruptEnabled: true });
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
 
     await ready();
     await flushMicrotasks();
 
-    const prepare = getPrepare();
+    const turn = getTurn();
     const room = createPluginRoom('conv-image-preserve');
     const sessionA1 = createSession(bot, {
       userId: 'u1',
@@ -448,11 +448,11 @@ describe('reply transport / queue', () => {
       },
     };
 
-    await prepare?.(sessionA1, contextA1);
+    await turn?.(sessionA1, contextA1);
     const firstRequestSignal = (contextA1.options as Record<string, unknown>).requestSignal as AbortSignal;
 
     let prepareResolved = false;
-    const pendingPrepare = prepare?.(sessionA2, contextA2).then((result) => {
+    const pendingPrepare = turn?.(sessionA2, contextA2).then((result) => {
       prepareResolved = true;
       return result;
     });
@@ -491,7 +491,7 @@ describe('reply transport / queue', () => {
         },
       },
     };
-    const thirdPrepare = prepare?.(sessionA3, contextA3);
+    const thirdPrepare = turn?.(sessionA3, contextA3);
     await flushMicrotasks();
     const secondRequestSignal = (contextA2.options as Record<string, unknown>).requestSignal as AbortSignal;
     expect(secondRequestSignal.aborted).toBe(true);

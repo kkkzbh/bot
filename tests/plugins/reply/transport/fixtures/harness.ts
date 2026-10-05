@@ -336,9 +336,7 @@ function createHarness(overrides: {
     voiceRuntime: (ctx as unknown as { qqbotVoice: import('../../../../../src/plugins/reply/index.js').RuntimeConfig }).qqbotVoice,
     capabilityMiddleware: middlewares[1],
     ready: (events.get('ready') ?? [])[0],
-    getPrepare: () => chainMiddlewares.get('qqbot_reply_runtime_prepare'),
-    getPolicy: () => chainMiddlewares.get('qqbot_reply_transport_policy'),
-    getPromptCompiler: () => chainMiddlewares.get('qqbot_reply_prompt_compiler'),
+    getTurn: () => chainMiddlewares.get('qqbot_reply_turn'),
     getExecutor: () => chainMiddlewares.get('qqbot_reply_plan_executor'),
     getProgressCallbacksProvider: () => (input: any) => ({
       handleCustomEvent: async (_name: string, payload: any) => {

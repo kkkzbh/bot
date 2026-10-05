@@ -108,16 +108,14 @@ describe('reply transport / config', () => {
     expect(bot.internal.canSendRecord).not.toHaveBeenCalled();
   });
 
-  it('registers policy, prompt compiler, and executor middlewares on ready', async () => {
-    const { ready, getPrepare, getPolicy, getPromptCompiler, getExecutor } = createHarness();
+  it('registers the turn and executor middlewares on ready', async () => {
+    const { ready, getTurn, getExecutor } = createHarness();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
 
     await ready();
     await flushMicrotasks();
 
-    expect(getPrepare()).toBeTypeOf('function');
-    expect(getPolicy()).toBeTypeOf('function');
-    expect(getPromptCompiler()).toBeTypeOf('function');
+    expect(getTurn()).toBeTypeOf('function');
     expect(getExecutor()).toBeTypeOf('function');
   });
 
@@ -146,12 +144,12 @@ describe('reply transport / config', () => {
 
     const readyPromise = harness.ready();
     await flushMicrotasks();
-    expect(harness.getPrepare()).toBeTypeOf('function');
+    expect(harness.getTurn()).toBeTypeOf('function');
     expect(persistence.rows.size).toBe(1);
 
     releaseNormalization({ requestBoundaryFound: true });
     await readyPromise;
-    expect(harness.getPrepare()).toBeTypeOf('function');
+    expect(harness.getTurn()).toBeTypeOf('function');
     expect(persistence.rows.size).toBe(0);
   });
 
@@ -160,9 +158,7 @@ describe('reply transport / config', () => {
       ready,
       chatChainAdded,
       setChatChainAvailable,
-      getPrepare,
-      getPolicy,
-      getPromptCompiler,
+      getTurn,
       getExecutor,
       chatChain,
     } = createHarness({ chatChainInitially: false });
@@ -171,22 +167,18 @@ describe('reply transport / config', () => {
     await ready();
     await flushMicrotasks();
 
-    expect(getPrepare()).toBeUndefined();
-    expect(getPolicy()).toBeUndefined();
-    expect(getPromptCompiler()).toBeUndefined();
+    expect(getTurn()).toBeUndefined();
     expect(getExecutor()).toBeUndefined();
 
     setChatChainAvailable();
     await chatChainAdded?.();
 
-    expect(getPrepare()).toBeTypeOf('function');
-    expect(getPolicy()).toBeTypeOf('function');
-    expect(getPromptCompiler()).toBeTypeOf('function');
+    expect(getTurn()).toBeTypeOf('function');
     expect(getExecutor()).toBeTypeOf('function');
-    expect(chatChain.middleware).toHaveBeenCalledTimes(6);
+    expect(chatChain.middleware).toHaveBeenCalledTimes(2);
 
     await chatChainAdded?.();
-    expect(chatChain.middleware).toHaveBeenCalledTimes(6);
+    expect(chatChain.middleware).toHaveBeenCalledTimes(2);
   });
 
   it('fails fast when ChatLuna exposes a chain without contextManager', async () => {

@@ -10,11 +10,7 @@ const TURN_SEQUENCE = [
   'resolve_conversation',
   'chatluna_model_guard',
   'resolve_model',
-  'qqbot_reply_runtime_prepare',
-  'qqbot_reply_transport_policy',
-  'qqbot_reply_prompt_compiler',
-  'qqbot_reply_request_guard',
-  'qqbot_reply_history_compression',
+  'qqbot_reply_turn',
   'lifecycle-handle_command',
   'request_conversation',
   'qqbot_reply_plan_executor',
@@ -37,7 +33,8 @@ describe('qqbot middlewares on the ChatLuna chat chain', () => {
     for (const [earlier, later] of TURN_SEQUENCE.slice(1).map((name, index) => [TURN_SEQUENCE[index], name])) {
       expect(levelOf(levels, earlier), `${earlier} before ${later}`).toBeLessThan(levelOf(levels, later));
     }
-    expect(levelOf(levels, 'transform_chat_message')).toBeLessThan(levelOf(levels, 'qqbot_reply_runtime_prepare'));
+    expect(levelOf(levels, 'transform_chat_message')).toBeLessThan(levelOf(levels, 'qqbot_reply_turn'));
+    expect(levelOf(levels, 'message_delay')).toBeLessThan(levelOf(levels, 'qqbot_reply_turn'));
     expect(levelOf(levels, 'group-natural-trigger')).toBeLessThan(levelOf(levels, 'allow_reply'));
   });
 
@@ -46,12 +43,8 @@ describe('qqbot middlewares on the ChatLuna chat chain', () => {
     const ours = levels.flat().filter((name) => name.startsWith('qqbot_') || name === 'chatluna_model_guard');
     expect(ours.sort()).toEqual([
       'chatluna_model_guard',
-      'qqbot_reply_history_compression',
       'qqbot_reply_plan_executor',
-      'qqbot_reply_prompt_compiler',
-      'qqbot_reply_request_guard',
-      'qqbot_reply_runtime_prepare',
-      'qqbot_reply_transport_policy',
+      'qqbot_reply_turn',
     ]);
   });
 

@@ -18,7 +18,7 @@ const { ChatChain } = require('koishi-plugin-chatluna/chains');
 
 describe('ChatLuna extension lifecycle', () => {
   it.each([
-    ['reply', reply.apply, 6, []],
+    ['reply', reply.apply, 2, []],
     ['sticker', sticker.apply, 0, ['sticker']],
     ['model-guard', modelGuard.apply, 1, []],
     ['attachment', attachment.apply, 0, ['attachment-archive', 'attachment-context']],

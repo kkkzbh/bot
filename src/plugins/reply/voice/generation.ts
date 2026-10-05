@@ -3069,291 +3069,237 @@ export function apply(ctx: Context, config: Config = {}): void {
       throw new Error('reply runtime requires chatluna.contextManager.');
     }
 
-    const prepareBuilder = chain.middleware('qqbot_reply_runtime_prepare', async (rawSession, rawContext) => {
-        const session = rawSession as SessionWithVoiceState;
-        const context = rawContext as MiddlewareContextLike;
-        const dialogueTurn = resolveDialogueTurn(session, context);
-        if (dialogueTurn) await dialogue.ingest(dialogueTurn);
-        if (!ownsQqReplyTransport(context.options?.invocation)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        if (!isReplyPlanSessionAvailable(session)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        if (!session.userId || session.userId === session.bot?.selfId) {
-          return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        }
-        suppressReplyErrorNotice(session);
-        getReplyTransportState(session).nativeContext = context;
+    const { CONTINUE, STOP } = ChatLunaChains.ChainMiddlewareRunStatus;
 
-        const room = resolveChatLunaRoomLike(context.options) as ReplyRuntimeRoomLike | undefined;
-        const conversationId = room?.conversationId?.trim();
-        const queueKey = resolveReplyQueueKey(session);
-        const actorKey = resolveReplyActorKey(session);
-        if (!room || !conversationId || !queueKey || !actorKey) {
-          return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        }
-        ensureReplyPluginRoom(room);
-        ensureSupportedStructuredReplyModel(resolveMainModelTarget());
-        const turnInput = buildReplyTurnInput(session, room, context.options?.inputMessage);
-        applyReplyTurnInputMetadata(context.options?.inputMessage, turnInput);
-        const routeHint = normalizeReplyRouteHint(normalizeReplyChatMode((room as { chatMode?: unknown }).chatMode));
-        const orchestration = await replyOrchestrator.handle(turnInput, session, {
-          routeHint,
-        });
-        setReplyRouteState(session, orchestration.route);
-        if (orchestration.status === 'no_reply') {
-          return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
-        }
+    /** Queues the reply run and rewrites the input; only QQ reply turns that need an answer get a run. */
+    const startReplyRun = async (session: SessionWithVoiceState, context: MiddlewareContextLike): Promise<number> => {
+      if (!ownsQqReplyTransport(context.options?.invocation)) return CONTINUE;
+      if (!isReplyPlanSessionAvailable(session)) return CONTINUE;
+      if (!session.userId || session.userId === session.bot?.selfId) return CONTINUE;
+      suppressReplyErrorNotice(session);
+      getReplyTransportState(session).nativeContext = context;
 
-        const runMode = await resolveReplyRunMode(session);
-        const runId = `qqreply:${randomUUID()}`;
-        const prepared = await replyRuntime.prepareRun({
+      const room = resolveChatLunaRoomLike(context.options) as ReplyRuntimeRoomLike | undefined;
+      const conversationId = room?.conversationId?.trim();
+      const queueKey = resolveReplyQueueKey(session);
+      const actorKey = resolveReplyActorKey(session);
+      if (!room || !conversationId || !queueKey || !actorKey) return CONTINUE;
+      ensureReplyPluginRoom(room);
+      ensureSupportedStructuredReplyModel(resolveMainModelTarget());
+      const turnInput = buildReplyTurnInput(session, room, context.options?.inputMessage);
+      applyReplyTurnInputMetadata(context.options?.inputMessage, turnInput);
+      const routeHint = normalizeReplyRouteHint(normalizeReplyChatMode((room as { chatMode?: unknown }).chatMode));
+      const orchestration = await replyOrchestrator.handle(turnInput, session, { routeHint });
+      setReplyRouteState(session, orchestration.route);
+      if (orchestration.status === 'no_reply') return STOP;
+
+      const runMode = await resolveReplyRunMode(session);
+      const runId = `qqreply:${randomUUID()}`;
+      const prepared = await replyRuntime.prepareRun({
+        runId,
+        queueKey,
+        actorKey,
+        conversationId,
+        room,
+        mode: runMode,
+        input: turnInput,
+      });
+      if (prepared.action === 'stop') return STOP;
+      try {
+        if (!prepared.run) {
+          throw new Error('reply runtime prepare returned continue without a run.');
+        }
+        await beginReplyDeliveryCheckpoint(session, runId, conversationId);
+        applyPreparedTurnInput(session, context, prepared.run.input, prepared.inputTextSpeakerTagged);
+        applyReplyTurnInputMetadata(context.options?.inputMessage, prepared.run.input);
+        beginPromptAssemblyTurn(conversationId, { turnId: runId });
+        registerReplyTurnStateFragment(conversationId, prepared.continuationContext);
+        setReplyRunId(session, runId);
+        registerReplyRunRequestModelGuard({
+          session,
           runId,
-          queueKey,
-          actorKey,
           conversationId,
-          room,
-          mode: runMode,
-          input: turnInput,
-        });
-        if (prepared.action === 'stop') {
-          return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
-        }
-        try {
-          if (!prepared.run) {
-            throw new Error('reply runtime prepare returned continue without a run.');
-          }
-          await beginReplyDeliveryCheckpoint(session, runId, conversationId);
-          applyPreparedTurnInput(session, context, prepared.run.input, prepared.inputTextSpeakerTagged);
-          applyReplyTurnInputMetadata(context.options?.inputMessage, prepared.run.input);
-          beginPromptAssemblyTurn(conversationId, { turnId: runId });
-          registerReplyTurnStateFragment(conversationId, prepared.continuationContext);
-          setReplyRunId(session, runId);
-          registerReplyRunRequestModelGuard({
-            session,
+          requestSignal: replyRuntime.getRequestSignal(runId),
+          finishRun: (error) => finishReplyRun(session, runId, error),
+          normalizeHistory: (visibleText, allowMissingBoundary) => reconcileReplyDeliveryHistory(
+            room,
             runId,
-            conversationId,
-            requestSignal: replyRuntime.getRequestSignal(runId),
-            finishRun: (error) => finishReplyRun(session, runId, error),
-            normalizeHistory: (visibleText, allowMissingBoundary) => reconcileReplyDeliveryHistory(
-              room,
-              runId,
-              visibleText,
-              allowMissingBoundary,
-            ),
-          });
-          if (context.options) {
-            const requestSignal = replyRuntime.getRequestSignal(runId);
-            if (!requestSignal) {
-              throw new Error(`reply runtime has no request signal for run ${runId}.`);
-            }
-            context.options.messageId = runId;
-            context.options.requestSignal = requestSignal;
+            visibleText,
+            allowMissingBoundary,
+          ),
+        });
+        if (context.options) {
+          const requestSignal = replyRuntime.getRequestSignal(runId);
+          if (!requestSignal) {
+            throw new Error(`reply runtime has no request signal for run ${runId}.`);
           }
-        } catch (error) {
-          finishReplyRun(session, runId);
-          throw error;
+          context.options.messageId = runId;
+          context.options.requestSignal = requestSignal;
         }
-        return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-      }, ctx) as ChatLunaChainBuilderLike;
-    prepareBuilder.after('read_chat_message');
-    prepareBuilder.after('resolve_conversation');
-    prepareBuilder.after('resolve_model');
-    prepareBuilder.after('message_delay');
-    prepareBuilder.before('qqbot_reply_transport_policy');
+      } catch (error) {
+        finishReplyRun(session, runId);
+        throw error;
+      }
+      return CONTINUE;
+    };
 
-    const policyBuilder = chain.middleware('qqbot_reply_transport_policy', async (rawSession, rawContext) => {
-        const session = rawSession as SessionWithVoiceState;
-        const context = rawContext as MiddlewareContextLike;
-        const dialogueTurn = resolveDialogueTurn(session, context);
+    /** Voice and sticker availability the model may plan with this turn. */
+    const resolveTurnCapability = async (session: SessionWithVoiceState): Promise<ReplyCapabilitySnapshot> => {
+      suppressReplyErrorNotice(session);
+      const snapshot =
+        getAuthorizedReplyCapabilitySnapshot(session, replyCapabilitySnapshots) ??
+        (await resolveReplyCapabilitySnapshot({
+          runtime,
+          session,
+          voiceOutputEnabled: runtime.outputEnabled,
+          requireFreshVoiceCapability: isExplicitVoiceRequest(getTextInputContent(session)),
+        }));
+      rememberReplyCapabilitySnapshot(session, snapshot, replyCapabilitySnapshots);
+      return snapshot;
+    };
+
+    /** Compiles the turn's prompt envelope, output contract and native invocation. */
+    const compileReplyPrompt = async (args: {
+      session: SessionWithVoiceState;
+      context: MiddlewareContextLike;
+      room: ReplyRuntimeRoomLike;
+      conversationId: string;
+      runId: string;
+      route: 'agent';
+      capability: ReplyCapabilitySnapshot;
+    }): Promise<void> => {
+      const { session, context, room, conversationId, runId, route, capability } = args;
+      const chatlunaService = resolveChatLunaService();
+      if (!chatlunaService) {
+        throw new Error('reply prompt compiler requires the chatluna service.');
+      }
+      ensureReplyPluginRoom(room);
+      const mainModelTarget = resolveMainModelTarget();
+      ensureSupportedStructuredReplyModel(mainModelTarget);
+
+      const turnInput = buildReplyTurnInput(session, room, context.options?.inputMessage);
+      applyReplyTurnInputMetadata(context.options?.inputMessage, turnInput);
+      const { policy: modalityPolicy, stickerState } = await beginModalityTurn({
+        session,
+        runId,
+        conversationId,
+        turnInput,
+        capability,
+      });
+      const turnCapabilitySnapshot = buildTurnCapabilitySnapshot(
+        session,
+        capability,
+        modalityPolicy,
+        stickerState,
+        artifactRegistry.list(runId),
+      );
+      const schemaCapabilitySnapshot = {
+        canMention: canSessionUseMention(session),
+        canVoice: turnCapabilitySnapshot.canVoice,
+        voiceOutputLanguage: runtime.voiceOutputLanguage,
+        canSticker: turnCapabilitySnapshot.canSticker,
+        stickerIntentHints: turnCapabilitySnapshot.stickerIntentHints ?? [],
+      };
+      const replyOutputContract = buildModelReplyOutputContract({
+        execution: 'dialogue',
+        canonicalModel: mainModelTarget.canonicalModel,
+        model: mainModelTarget.model,
+        canVoice: schemaCapabilitySnapshot.canVoice,
+        canMeme: schemaCapabilitySnapshot.canSticker,
+        stickerIntentHints: schemaCapabilitySnapshot.stickerIntentHints,
+        voiceOutputLanguage: schemaCapabilitySnapshot.voiceOutputLanguage,
+      });
+      injectReplyPromptEnvelope({
+        chatluna: chatlunaService,
+        conversationId,
+        turnContext: {
+          input: turnInput,
+          policySnapshot: {
+            route,
+            toolRouteProfile: route,
+          },
+          capabilitySnapshot: turnCapabilitySnapshot,
+          continuationContext: null,
+        },
+        outputProtocol: replyOutputContract.protocol,
+      });
+      if (context.options) {
+        context.options.invocation = {
+          requestId: runId, delivery: 'capture', source: { kind: 'qqbot' },
+          variables: {}, signal: replyRuntime.getRequestSignal(runId) ?? undefined, persist: true,
+          toolMask: await resolveNativeToolMask(ctx, session, route, { conversationId, chatMode: 'plugin' }),
+        };
+        context.options.messageId = runId;
+      }
+      applyReplyOutputContract(context.options?.inputMessage, {
+        modelTarget: mainModelTarget,
+        capabilitySnapshot: schemaCapabilitySnapshot,
+        replyOutputContract,
+      });
+      await prepareNativeInput(ctx, session, conversationId, context.options!.inputMessage as never, runId);
+    };
+
+    /** Speaker-aware compression before the request; ChatLuna's own compression remains the fallback. */
+    const compressReplyHistory = async (runId: string, conversationId: string): Promise<void> => {
+      try {
+        await compressNativeHistory(ctx, conversationId);
+      } catch (error) {
+        const providerFailure = readReplyProviderHttpFailure(error);
+        logger.warn(
+          'speaker-aware history compression failed: runId=%s conversationId=%s error=%s httpStatus=%s providerCode=%s',
+          runId,
+          conversationId,
+          error instanceof Error ? error.message : String(error ?? 'unknown error'),
+          String(providerFailure?.httpStatus ?? '<none>'),
+          providerFailure?.providerCode ?? '<none>',
+        );
+      }
+    };
+
+    /**
+     * Everything a chat turn does before ChatLuna's native request, in order:
+     * ingest contributors, the reply run, turn metadata and context contributors, then for
+     * agent-routed reply runs the capability, prompt, stale-run check and history compression.
+     */
+    const runReplyTurn = async (session: SessionWithVoiceState, context: MiddlewareContextLike): Promise<number> => {
+      const dialogueTurn = resolveDialogueTurn(session, context);
+      if (dialogueTurn) await dialogue.ingest(dialogueTurn);
+      if (await startReplyRun(session, context) === STOP) return STOP;
+
+      const runId = getReplyRunId(session);
+      try {
         if (dialogueTurn) {
-          try {
-            await registerTurnMetadata(dialogueTurn, { promptFragmentPolicy, presets: services.qqbotPresets });
-            await dialogue.contextualize(dialogueTurn);
-          } catch (error) {
-            const activeRunId = getReplyRunId(session);
-            if (activeRunId) finishReplyRun(session, activeRunId);
-            throw error;
-          }
+          await registerTurnMetadata(dialogueTurn, { promptFragmentPolicy, presets: services.qqbotPresets });
+          await dialogue.contextualize(dialogueTurn);
         }
-        if (!ownsQqReplyTransport(context.options?.invocation)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        if (!isReplyPlanSessionAvailable(session)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        if (!session.userId || session.userId === session.bot?.selfId) {
-          return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        }
-
-        const room = resolveChatLunaRoomLike(context.options);
-        const conversationId = room?.conversationId;
-        if (!conversationId || !room) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        if (getReplyRouteState(session) !== 'agent') {
-          return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        }
-        const runId = getReplyRunId(session);
-        try {
-          suppressReplyErrorNotice(session);
-
-          const snapshot =
-            getAuthorizedReplyCapabilitySnapshot(session, replyCapabilitySnapshots) ??
-            (await resolveReplyCapabilitySnapshot({
-              runtime,
-              session,
-              voiceOutputEnabled: runtime.outputEnabled,
-              requireFreshVoiceCapability: isExplicitVoiceRequest(getTextInputContent(session)),
-            }));
-          rememberReplyCapabilitySnapshot(session, snapshot, replyCapabilitySnapshots);
-          return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        } catch (error) {
-          if (runId) finishReplyRun(session, runId);
-          throw error;
-        }
-      }, ctx) as ChatLunaChainBuilderLike;
-    policyBuilder.before('lifecycle-handle_command');
-
-    const promptCompilerBuilder = chain.middleware('qqbot_reply_prompt_compiler', async (rawSession, rawContext) => {
-        const session = rawSession as SessionWithVoiceState;
-        const context = rawContext as MiddlewareContextLike;
-        if (!ownsQqReplyTransport(context.options?.invocation)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        if (!isReplyPlanSessionAvailable(session)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        if (!session.userId || session.userId === session.bot?.selfId) {
-          return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        }
-
         const route = getReplyRouteState(session);
-        if (route !== 'agent') {
-          return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        }
-
         const room = resolveChatLunaRoomLike(context.options) as ReplyRuntimeRoomLike | undefined;
         const conversationId = room?.conversationId?.trim();
-        const chatlunaService = resolveChatLunaService();
-        if (!room || !conversationId || !chatlunaService) {
-          return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        }
-        const runId = getReplyRunId(session);
-        if (!runId) {
-          throw new Error('reply prompt compiler requires an active reply run.');
-        }
-        try {
-          ensureReplyPluginRoom(room);
-          const mainModelTarget = resolveMainModelTarget();
-          ensureSupportedStructuredReplyModel(mainModelTarget);
+        if (!runId || route !== 'agent' || !room || !conversationId) return CONTINUE;
 
-          const capability = getAuthorizedReplyCapabilitySnapshot(session, replyCapabilitySnapshots);
-          if (!capability) {
-            throw new Error('reply prompt compiler requires an authorized transport capability snapshot.');
-          }
-          const turnInput = buildReplyTurnInput(session, room, context.options?.inputMessage);
-          applyReplyTurnInputMetadata(context.options?.inputMessage, turnInput);
-          const { policy: modalityPolicy, stickerState } = await beginModalityTurn({
-            session,
-            runId,
-            conversationId,
-            turnInput,
-            capability,
-          });
-          const turnCapabilitySnapshot = buildTurnCapabilitySnapshot(
-            session,
-            capability,
-            modalityPolicy,
-            stickerState,
-            artifactRegistry.list(runId),
-          );
-          const schemaCapabilitySnapshot = {
-            canMention: canSessionUseMention(session),
-            canVoice: turnCapabilitySnapshot.canVoice,
-            voiceOutputLanguage: runtime.voiceOutputLanguage,
-            canSticker: turnCapabilitySnapshot.canSticker,
-            stickerIntentHints: turnCapabilitySnapshot.stickerIntentHints ?? [],
-          };
-          const replyOutputContract = buildModelReplyOutputContract({
-            execution: 'dialogue',
-            canonicalModel: mainModelTarget.canonicalModel,
-            model: mainModelTarget.model,
-            canVoice: schemaCapabilitySnapshot.canVoice,
-            canMeme: schemaCapabilitySnapshot.canSticker,
-            stickerIntentHints: schemaCapabilitySnapshot.stickerIntentHints,
-            voiceOutputLanguage: schemaCapabilitySnapshot.voiceOutputLanguage,
-          });
-          injectReplyPromptEnvelope({
-            chatluna: chatlunaService,
-            conversationId,
-            turnContext: {
-              input: turnInput,
-              policySnapshot: {
-                route,
-                toolRouteProfile: route,
-              },
-              capabilitySnapshot: turnCapabilitySnapshot,
-              continuationContext: null,
-            },
-            outputProtocol: replyOutputContract.protocol,
-          });
-          if (context.options) {
-            context.options.invocation = {
-              requestId: runId, delivery: 'capture', source: { kind: 'qqbot' },
-              variables: {}, signal: replyRuntime.getRequestSignal(runId) ?? undefined, persist: true,
-              toolMask: await resolveNativeToolMask(ctx, session, route, { conversationId, chatMode: 'plugin' }),
-            };
-            context.options.messageId = runId;
-          }
-          applyReplyOutputContract(context.options?.inputMessage, {
-            modelTarget: mainModelTarget,
-            capabilitySnapshot: schemaCapabilitySnapshot,
-            replyOutputContract,
-          });
-          await prepareNativeInput(ctx, session, conversationId, context.options!.inputMessage as never, runId);
-          return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        } catch (error) {
+        const capability = await resolveTurnCapability(session);
+        await compileReplyPrompt({ session, context, room, conversationId, runId, route, capability });
+        if (!replyRuntime.isCurrentRun(runId)) {
+          if (context.options) context.options.responseMessage = null;
           finishReplyRun(session, runId);
-          throw error;
+          return STOP;
         }
-      }, ctx) as ChatLunaChainBuilderLike;
-    promptCompilerBuilder.after('qqbot_reply_transport_policy');
-    promptCompilerBuilder.before('lifecycle-handle_command');
+        await compressReplyHistory(runId, conversationId);
+        return CONTINUE;
+      } catch (error) {
+        if (runId) finishReplyRun(session, runId);
+        throw error;
+      }
+    };
 
-    const requestGuardBuilder = chain.middleware('qqbot_reply_request_guard', async (rawSession, rawContext) => {
-        const session = rawSession as SessionWithVoiceState;
-        const context = rawContext as MiddlewareContextLike;
-        if (!ownsQqReplyTransport(context.options?.invocation)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        if (!isReplyPlanSessionAvailable(session)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        if (getReplyRouteState(session) !== 'agent') return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        const runId = getReplyRunId(session);
-        if (!runId) {
-          throw new Error('reply request guard requires an active reply run.');
-        }
-        if (replyRuntime.isCurrentRun(runId)) {
-          return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        }
-        if (context.options) context.options.responseMessage = null;
-        finishReplyRun(session, runId);
-        return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
-      }, ctx) as ChatLunaChainBuilderLike;
-    requestGuardBuilder.after('qqbot_reply_prompt_compiler');
-    requestGuardBuilder.before('lifecycle-request_conversation');
-
-    const historyCompressionBuilder = chain.middleware('qqbot_reply_history_compression', async (rawSession, rawContext) => {
-        const session = rawSession as SessionWithVoiceState;
-        const context = rawContext as MiddlewareContextLike;
-        if (!ownsQqReplyTransport(context.options?.invocation)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        if (!isReplyPlanSessionAvailable(session)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        if (getReplyRouteState(session) !== 'agent') return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        const conversationId = resolveChatLunaRoomLike(context.options)?.conversationId?.trim();
-        if (!conversationId) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        try {
-          await compressNativeHistory(ctx, conversationId);
-        } catch (error) {
-          // ChatLuna's built-in compression still runs inside the request if the history stays over threshold.
-          const providerFailure = readReplyProviderHttpFailure(error);
-          logger.warn(
-            'speaker-aware history compression failed: runId=%s conversationId=%s error=%s httpStatus=%s providerCode=%s',
-            getReplyRunId(session) ?? '<unknown>',
-            conversationId,
-            error instanceof Error ? error.message : String(error ?? 'unknown error'),
-            String(providerFailure?.httpStatus ?? '<none>'),
-            providerFailure?.providerCode ?? '<none>',
-          );
-        }
-        return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-      }, ctx) as ChatLunaChainBuilderLike;
-    historyCompressionBuilder.after('qqbot_reply_request_guard');
-    historyCompressionBuilder.before('lifecycle-request_conversation');
+    const turnBuilder = chain.middleware('qqbot_reply_turn', async (rawSession, rawContext) => (
+      runReplyTurn(rawSession as SessionWithVoiceState, rawContext as MiddlewareContextLike)
+    ), ctx) as ChatLunaChainBuilderLike;
+    turnBuilder.after('read_chat_message');
+    turnBuilder.after('resolve_conversation');
+    turnBuilder.after('resolve_model');
+    turnBuilder.after('message_delay');
+    turnBuilder.before('lifecycle-handle_command');
 
     const executorBuilder = chain.middleware('qqbot_reply_plan_executor', async (rawSession, rawContext) => {
         const session = rawSession as SessionWithVoiceState;
