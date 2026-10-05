@@ -96,7 +96,7 @@ scripts/deploy/deploy.sh km6
 
 普通插件设置和自然触发使用原生配置页。`${{ env.NAME }}` 引用的部署密钥存于 `/opt/qqbot/shared/.env.server`，通过 SSH 编辑；配置页填写的显式值优先于这些表达式。模型、预设和智能体文档继续使用各自的持久化存储。
 
-升级时，已有自然触发 `configPath` 的 JSON 文档迁入同一插件实例的 YAML，待保存变更在插件启动时应用。实例别名、禁用状态、过滤器和分组保留。文件缺失、内容无效、表达式不受支持或原生配置与文件配置混用都会使部署停止。原 JSON 保留用于恢复；迁移后运行时读取原生配置，安装器删除退役的 `QQBOT_NATURAL_TRIGGER_CONFIG_PATH` 环境赋值。
+结构性配置变更通过 `scripts/deploy/migrations/` 中的显式迁移随部署执行，由 `prepare-console-config.mjs` 统一调用。生产配置完成某次迁移后，下一次发布删除该迁移及其测试；部署时若配置仍带有已退役迁移所处理的旧结构（`group:entry` 分组、`./dist/plugins/` 形式的插件键、自然触发 `configPath`），部署停止并提示先部署仍含该迁移的版本 `3ac9466`。`data/natural-trigger.json` 是早期自然触发设置的副本，运行时已不读取。
 
 自然触发的设置与监听合并为一个插件 `@qqbot/triggers-group-natural`。升级时，原 `@qqbot/natural-trigger-config` 条目保留别名、位置和全部设置并改用该插件，原监听条目删除；合并后的启用状态沿用原监听条目，监听条目已禁用或不存在时合并条目为禁用。监听条目自带非元数据设置时部署停止。回复插件把该插件提供的设置视为可选：插件禁用时，未提及机器人的群语音不进入转写，其余回复功能不受影响。
 
@@ -226,7 +226,7 @@ ChatLuna 使用固定的官方 npm 版本，通过 `pnpm install --frozen-lockfi
 
 `qqbot-open-terminal.service` 由 Quadlet 管理共享任务容器，使用官方 `ghcr.io/open-webui/open-terminal` 镜像，仅监听 `127.0.0.1:18890`，将 `/home/user` 持久化到 `data/open-terminal`。内存、CPU 和进程上限由 `systemd/render-systemd.mjs` 声明。安装器创建 `shared/.env.open-terminal`，省略密钥输出；Koishi 与容器共同读取此文件。任务容器只挂载自己的任务数据，机器人数据与 Podman/Docker 管理套接字保持在宿主侧。
 
-`scripts/deploy/migrations/migrate-native-agent.mjs` 将退役的 Podman 配置转换为原生 Open Terminal，并禁用原生宿主执行。已有远端服务配置保留。所有 QQ 群共享容器文件，关闭智能体会话后文件继续保留。旧分群卷保持原样，需要的文件由管理员选择性迁入共享工作区。
+智能体使用原生 Open Terminal，原生宿主执行保持禁用。所有 QQ 群共享容器文件，关闭智能体会话后文件继续保留。早期的分群卷保持原样，需要的文件由管理员选择性迁入共享工作区。
 
 首次拉取镜像可能较大。任务服务失败时，先检查 `systemctl status qqbot-open-terminal.service` 与日志，再启用工作区任务。该服务参与 `qqbot.target` 的启动、停止和重启。
 
@@ -238,6 +238,6 @@ ChatLuna 使用固定的官方 npm 版本，通过 `pnpm install --frozen-lockfi
 
 将原生 `trigger` 工具权限设为 0，允许普通用户管理自己的提醒。原生服务对权限低于 3 的用户检查所有权、主体和机器人/目的地；权限 3 保留给管理员。执行工具使用显式白名单，普通提醒无需执行工具。定时文件交付使用 `file_publish`。
 
-迁移自动化表时，在部署删除旧自动化插件的版本前备份 SQLite，并导出待执行记录。通过运行中的 Koishi 上下文调用 `scripts/deploy/migrations/migrate-native-triggers.cjs`，先试运行，再设置 `apply: true` 与持久迁移日志路径。迁移先以禁用状态准备任务，保留来源会话、创建者、目的地、人设、计划和时区后再激活。创建中断且结果未确认时，恢复前先检查实际状态。源导出和编号映射随部署备份保留，旧表作为历史记录保存。
+旧自动化插件的待执行任务已迁入原生 Trigger，`automation_job`、`automation_job_run` 与 `automation_task` 表不再有待执行记录，作为历史记录保留在 SQLite 中；迁移脚本已随之删除。
 
 验收覆盖对话创建、同一历史内执行、重启恢复、工具、所有权和 QQ 投递。周期提醒使用 `misfire: skip`；需要补执行一次的任务显式选择 `fire_once`。

@@ -170,7 +170,6 @@ restore_offline_transaction() {
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "context-presets" "${DATA_DIR}/chathub/context-presets" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "role-presets" "${DATA_DIR}/chathub/role-presets" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-config" "${DATA_DIR}/model-config.json" || restore_failed=1
-      deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "natural-trigger-config" "${DATA_DIR}/natural-trigger.json" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-kek" "${SHARED_DIR}/model-config.kek" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-pmhq-container" "${QUADLET_DIR}/qqbot-pmhq.container" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-open-terminal" "${QUADLET_DIR}/qqbot-open-terminal.container" || restore_failed=1
@@ -429,19 +428,6 @@ protect_env_file() {
   fi
 }
 
-remove_env_key() {
-  local file="$1"
-  local key="$2"
-  if [[ ! -f "${file}" ]] || ! grep -Eq "^${key}=" "${file}"; then
-    return
-  fi
-  local tmp
-  tmp="$(mktemp "${file}.tmp.XXXXXX")"
-  awk -v prefix="${key}=" 'index($0, prefix) != 1' "${file}" > "${tmp}"
-  protect_env_file "${file}" "${tmp}"
-  mv "${tmp}" "${file}"
-}
-
 set_env_key() {
   local file="$1"
   local key="$2"
@@ -577,15 +563,6 @@ ensure_server_env_defaults() {
   ensure_server_env_key "GENSHIN_TAKUMI_APP_VERSION" "2.70.1"
   ensure_server_env_key "GENSHIN_SIGN_ACT_ID" "e202311201442471"
   ensure_server_env_key "HBU_JW_WEBVPN_BROKER_URL" "http://127.0.0.1:8789"
-  local file
-  for file in "${ENV_SERVER}" "${ENV_RUNTIME}"; do
-    remove_env_key "${file}" "GENSHIN_REDEEM_GAME_VERSION"
-    remove_env_key "${file}" "HBU_JW_WEBVPN_BROKER_ACCOUNT"
-    remove_env_key "${file}" "CHATLUNA_DEFAULT_PRESET"
-    remove_env_key "${file}" "CHATLUNA_PRESET_DIRS"
-    remove_env_key "${file}" "CHATLUNA_BUNDLED_PRESET_DIR"
-    remove_env_key "${file}" "CHATLUNA_RUNTIME_PRESET_DIR"
-  done
   chown root:qqbot "${ENV_SERVER}"
   chmod 640 "${ENV_SERVER}"
 }
@@ -859,7 +836,6 @@ deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "archives" "${DA
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "context-presets" "${DATA_DIR}/chathub/context-presets"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "role-presets" "${DATA_DIR}/chathub/role-presets"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-config" "${DATA_DIR}/model-config.json"
-deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "natural-trigger-config" "${DATA_DIR}/natural-trigger.json"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-kek" "${SHARED_DIR}/model-config.kek"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-pmhq-container" "${QUADLET_DIR}/qqbot-pmhq.container"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-open-terminal" "${QUADLET_DIR}/qqbot-open-terminal.container"
@@ -918,14 +894,11 @@ systemctl cat qqbot-pmhq.service >/dev/null
 
 prepare_runtime_ownership "${DATA_DIR}" "${SHARED_DIR}" "${ENV_SERVER}" "${ENV_RUNTIME}"
 install -d -o qqbot -g qqbot -m 700 "${AGENT_DATA_ROOT}"
-node "${WORK_DIR}/qqbot/scripts/deploy/migrations/migrate-native-agent.mjs" "${PERSISTENT_AGENT_DIR}/config.json"
 if [[ -f "${PERSISTENT_AGENT_DIR}/config.json" ]]; then chown qqbot:qqbot "${PERSISTENT_AGENT_DIR}/config.json"; fi
 ln -s "${AGENT_DATA_ROOT}" "${WORK_DIR}/qqbot/data/chatluna"
 # Native Console owns the runtime YAML. Carry it through application replacement.
 node "${WORK_DIR}/qqbot/scripts/deploy/migrations/prepare-console-config.mjs" \
-  "${APP_DIR}/koishi.yml" "${WORK_DIR}/qqbot/koishi.yml" "${ENV_SERVER}" "${ENV_RUNTIME}"
-remove_env_key "${ENV_SERVER}" "QQBOT_NATURAL_TRIGGER_CONFIG_PATH"
-remove_env_key "${ENV_RUNTIME}" "QQBOT_NATURAL_TRIGGER_CONFIG_PATH"
+  "${APP_DIR}/koishi.yml" "${WORK_DIR}/qqbot/koishi.yml"
 chown qqbot:qqbot "${WORK_DIR}/qqbot" "${WORK_DIR}/qqbot/koishi.yml"
 chmod 600 "${WORK_DIR}/qqbot/koishi.yml"
 deployment_transaction_fsync_tree "${WORK_DIR}"

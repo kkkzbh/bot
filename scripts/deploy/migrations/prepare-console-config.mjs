@@ -1,63 +1,51 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import YAML from 'yaml';
-import { parseEnv } from 'node:util';
-import { dirname, resolve } from 'node:path';
-import { migratePluginSettings } from './migrate-plugin-settings.mjs';
-import { migrateNaturalTriggerSettings } from './migrate-natural-trigger-settings.mjs';
 import { migrateNaturalTriggerPlugin } from './migrate-natural-trigger-plugin.mjs';
-import { migrateFeatureCommands } from './migrate-feature-commands.mjs';
-import { migrateConsoleLayout } from './migrate-console-layout.mjs';
-import { adoptConsolePlugins } from './migrate-console-plugins.mjs';
 
 // After adoption, runtime YAML is operator-owned and survives deployments.
-// Structural configuration upgrades must be explicit migrations.
-export function prepareConsoleConfig(previous, template, env = {}, baseDir = process.cwd()) {
+// Structural configuration upgrades are explicit migrations. Once production has applied one, the
+// next release deletes it; a config that still carries a retired layout must first be deployed with
+// the last release that migrates it.
+const LAST_RELEASE_WITH_RETIRED_MIGRATIONS = '3ac9466';
+
+const bare = key => String(key).replace(/^~/, '');
+const isGroup = key => bare(key).startsWith('group:');
+
+function pluginEntries(group) {
+  return Object.entries(group ?? {}).flatMap(([key, value]) =>
+    isGroup(key) ? pluginEntries(value) : [[bare(key), value, key]]);
+}
+
+function retiredLayout(config) {
+  if (config?.plugins?.['group:entry']) return 'the group:entry plugin group';
+  const entries = pluginEntries(config?.plugins);
+  if (entries.some(([key]) => key.startsWith('./dist/plugins/'))) return 'path-based local plugin keys';
+  if (entries.some(([key, value]) => key.startsWith('@qqbot/natural-trigger-config:') && value?.configPath)) {
+    return 'a natural trigger configPath';
+  }
+  return null;
+}
+
+export function prepareConsoleConfig(previous, template) {
   if (!previous) return template;
   const config = YAML.parse(previous);
-  // Explicit migration: "entry" is reserved by Koishi's root loader scope.
-  if (config?.plugins?.['group:entry']) {
-    if (config.plugins['group:qqbot']) throw new Error('Conflicting QQBot plugin groups.');
-    config.plugins['group:qqbot'] = config.plugins['group:entry'];
-    delete config.plugins['group:entry'];
-    previous = YAML.stringify(config);
+  const keys = pluginEntries(config?.plugins).map(([key]) => key);
+  // A config without the native Console predates operator ownership; the template replaces it.
+  if (!keys.some(key => key === 'config:native-config' || key.endsWith(':management-console'))) return template;
+  const retired = retiredLayout(config);
+  if (retired) {
+    throw new Error(`The Koishi config still uses ${retired}, whose migration was retired; deploy release ${LAST_RELEASE_WITH_RETIRED_MIGRATIONS} first.`);
   }
-  function pluginKeys(group) {
-    return Object.entries(group ?? {}).flatMap(([key, value]) =>
-      /^~?group:/.test(key) ? [key, ...pluginKeys(value)] : [key]);
-  }
-  const originalKeys = pluginKeys(config?.plugins).map(key => key.replace(/^~/, ''));
-  if (!originalKeys.some(key => key === 'config:native-config' || key.endsWith(':management-console'))) return template;
-  let migrated = false;
-  function migratePlugins(group) {
-    const next = {};
-    for (const [key, value] of Object.entries(group)) {
-      const renamed = key.replace(/^(~?)\.\/dist\/plugins\/([^:]+):/, (_, disabled, path) => `${disabled}@qqbot/${path.replaceAll('/', '-')}:`);
-      if (renamed !== key) migrated = true;
-      if (/^~?group:/.test(key)) next[renamed] = migratePlugins(value);
-      else next[renamed] = value;
-    }
-    return next;
-  }
-  config.plugins = migratePlugins(config.plugins);
-  const keys = pluginKeys(config.plugins);
-  if (!keys.some(key => key.replace(/^~/, '') === 'config:native-config')
-    || !keys.includes('@qqbot/management-console:management-console')) {
+  const enabled = pluginEntries(config?.plugins).map(([, , key]) => key);
+  if (!keys.includes('config:native-config') || !enabled.includes('@qqbot/management-console:management-console')) {
     throw new Error('Native management configuration is incomplete; restore the management-console plugin before deploying.');
   }
-  const settings = migrateNaturalTriggerPlugin(migrateNaturalTriggerSettings(migratePluginSettings(migrated ? YAML.stringify(config) : previous, env), env, baseDir));
-  return migrateConsoleLayout(adoptConsolePlugins(migrateFeatureCommands(settings), template), template);
+  return migrateNaturalTriggerPlugin(previous);
 }
+
 if (process.argv[1]?.endsWith('/prepare-console-config.mjs')) {
-  const [previousPath, nextPath, ...envPaths] = process.argv.slice(2);
+  const [previousPath, nextPath] = process.argv.slice(2);
   if (!previousPath || !nextPath) throw new Error('Expected previous and next configuration paths.');
-  const env = { ...process.env };
-  for (const [index, path] of envPaths.entries()) {
-    if (index > 0 && !existsSync(path)) continue;
-    for (const [key, value] of Object.entries(parseEnv(readFileSync(path, 'utf8')))) {
-      if (index > 0 && !value && env[key]) continue;
-      env[key] = value;
-    }
-  }
-  const next = prepareConsoleConfig(existsSync(previousPath) ? readFileSync(previousPath, 'utf8') : null, readFileSync(nextPath, 'utf8'), env, dirname(resolve(previousPath)));
+  const next = prepareConsoleConfig(existsSync(previousPath) ? readFileSync(previousPath, 'utf8') : null, readFileSync(nextPath, 'utf8'));
   writeFileSync(nextPath, next, { mode: 0o600 });
 }

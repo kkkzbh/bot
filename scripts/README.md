@@ -25,7 +25,6 @@
 | 部署服务器 | [deploy/deploy.sh](deploy/deploy.sh) | `bash scripts/deploy/deploy.sh km6` |
 | 部署验收 | [deploy/verify.sh](deploy/verify.sh) | 服务器上执行 `bash scripts/deploy/verify.sh full` |
 | 保留并迁移插件配置 | [deploy/migrations/prepare-console-config.mjs](deploy/migrations/prepare-console-config.mjs) | 安装器离线调用，执行前快照配置与数据 |
-| 迁移原生 Agent 配置 | [deploy/migrations/migrate-native-agent.mjs](deploy/migrations/migrate-native-agent.mjs) | 安装器离线调用 |
 | 验证部署配置 | [deploy/validation/](deploy/validation/) | 安装和部署验证调用；TTS 环境检查接受 `<env-file>` |
 | 加载环境并启动 Koishi | [runtime/koishi/run-koishi-with-env.sh](runtime/koishi/run-koishi-with-env.sh) | `pnpm start`；生产 systemd 调用 |
 | 启动 LLBot | [runtime/llbot/run-llbot-host.sh](runtime/llbot/run-llbot-host.sh) | 生产 systemd 调用 |
