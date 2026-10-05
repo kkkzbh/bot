@@ -20,7 +20,7 @@ describe('ChatLuna extension lifecycle', () => {
   it.each([
     ['reply', reply.apply, 6, []],
     ['sticker', sticker.apply, 0, ['sticker']],
-    ['model-guard', modelGuard.apply, 2, []],
+    ['model-guard', modelGuard.apply, 1, []],
     ['attachment', attachment.apply, 0, ['attachment-archive', 'attachment-context']],
     ['native-feature-chat', nativeFeature.apply, 0, ['native-features']],
   ] as const)('removes %s handlers on every unload before registering its replacement', async (name, apply, count, contributorNames) => {

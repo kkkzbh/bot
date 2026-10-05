@@ -11,7 +11,6 @@ const TURN_SEQUENCE = [
   'chatluna_model_guard',
   'resolve_model',
   'qqbot_reply_runtime_prepare',
-  'qqbot_turn_context',
   'qqbot_reply_transport_policy',
   'qqbot_reply_prompt_compiler',
   'qqbot_reply_request_guard',
@@ -53,17 +52,10 @@ describe('qqbot middlewares on the ChatLuna chat chain', () => {
       'qqbot_reply_request_guard',
       'qqbot_reply_runtime_prepare',
       'qqbot_reply_transport_policy',
-      'qqbot_turn_context',
     ]);
   });
 
-  it.each(['sticker', 'attachment', 'memory', 'native-feature-chat'] as const)('keeps the chain buildable when %s is disabled', async (disabled) => {
-    const harness = await createChatChainHarness(ALL_PLUGINS.filter((plugin) => plugin !== disabled));
-    expect(() => harness.levels()).not.toThrow();
-  });
-
-  // Known defect: reply orders itself against model-guard's middleware names without injecting it.
-  it.fails.each(['model-guard'] as const)('keeps the chain buildable when %s is disabled', async (disabled) => {
+  it.each(['model-guard', 'sticker', 'attachment', 'memory', 'native-feature-chat'] as const)('keeps the chain buildable when %s is disabled', async (disabled) => {
     const harness = await createChatChainHarness(ALL_PLUGINS.filter((plugin) => plugin !== disabled));
     expect(() => harness.levels()).not.toThrow();
   });

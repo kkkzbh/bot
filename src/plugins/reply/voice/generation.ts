@@ -127,6 +127,8 @@ import {
 } from '../delivery/checkpoint-store.js';
 import { recoverReplyDeliveryCheckpoints } from '../delivery/recovery.js';
 import { DialogueContributors } from '../dialogue/contributors.js';
+import { registerTurnMetadata, type ContextPresetLookup } from '../prompt/turn-metadata.js';
+import type { PromptFragmentPolicyServiceLike } from '../../prompt-fragment-policy/index.js';
 import type { DialogueTurn } from '../../../types/dialogue.js';
 import { isReplyChatPlatform } from '../../shared/session/index.js';
 
@@ -147,8 +149,8 @@ const VOICE_WORD_SEGMENTER =
     : null;
 export const name = 'qq-voice';
 export const inject = {
-  required: ['chatluna', 'database', 'featurePolicy', 'modelConfig', 'naturalTriggerConfig', 'toolPolicy', 'qqbotAttachment'],
-  optional: ['chatluna_web', 'chatluna_agent', 'realtimeWindow'],
+  required: ['chatluna', 'database', 'featurePolicy', 'modelConfig', 'naturalTriggerConfig', 'toolPolicy', 'promptFragmentPolicy', 'qqbotAttachment'],
+  optional: ['chatluna_web', 'chatluna_agent', 'realtimeWindow', 'qqbotPresets'],
 } as const;
 const sharedReplyTransportSendStrand = createKeyedStrandRunner();
 const sharedReplyTransportCanSendRecordCache = new Map<string, boolean>();
@@ -461,6 +463,8 @@ type ReplyVoiceServicesLike = {
   modelConfig?: ModelConfigService;
   naturalTriggerConfig?: NaturalTriggerConfigService;
   toolPolicy?: ToolPolicyServiceLike;
+  promptFragmentPolicy?: PromptFragmentPolicyServiceLike;
+  qqbotPresets?: ContextPresetLookup;
   database: ModalityPreferenceDatabase & ReplyDeliveryCheckpointDatabase;
 };
 
@@ -2693,6 +2697,10 @@ export function apply(ctx: Context, config: Config = {}): void {
   if (!services.toolPolicy) {
     throw new Error('qq-voice requires toolPolicy service.');
   }
+  const promptFragmentPolicy = services.promptFragmentPolicy;
+  if (!promptFragmentPolicy) {
+    throw new Error('qq-voice requires promptFragmentPolicy service.');
+  }
   ctx.provide('qqbotVoice');
   ctx.set('qqbotVoice', runtime);
   const dialogue = new DialogueContributors();
@@ -3147,9 +3155,8 @@ export function apply(ctx: Context, config: Config = {}): void {
       }, ctx) as ChatLunaChainBuilderLike;
     prepareBuilder.after('read_chat_message');
     prepareBuilder.after('resolve_conversation');
-    prepareBuilder.after('chatluna_model_guard');
+    prepareBuilder.after('resolve_model');
     prepareBuilder.after('message_delay');
-    prepareBuilder.before('qqbot_turn_context');
     prepareBuilder.before('qqbot_reply_transport_policy');
 
     const policyBuilder = chain.middleware('qqbot_reply_transport_policy', async (rawSession, rawContext) => {
@@ -3158,6 +3165,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         const dialogueTurn = resolveDialogueTurn(session, context);
         if (dialogueTurn) {
           try {
+            await registerTurnMetadata(dialogueTurn, { promptFragmentPolicy, presets: services.qqbotPresets });
             await dialogue.contextualize(dialogueTurn);
           } catch (error) {
             const activeRunId = getReplyRunId(session);
@@ -3196,7 +3204,6 @@ export function apply(ctx: Context, config: Config = {}): void {
           throw error;
         }
       }, ctx) as ChatLunaChainBuilderLike;
-    policyBuilder.after('qqbot_turn_context');
     policyBuilder.before('lifecycle-handle_command');
 
     const promptCompilerBuilder = chain.middleware('qqbot_reply_prompt_compiler', async (rawSession, rawContext) => {
@@ -3299,7 +3306,6 @@ export function apply(ctx: Context, config: Config = {}): void {
         }
       }, ctx) as ChatLunaChainBuilderLike;
     promptCompilerBuilder.after('qqbot_reply_transport_policy');
-    promptCompilerBuilder.after('qqbot_turn_context');
     promptCompilerBuilder.before('lifecycle-handle_command');
 
     const requestGuardBuilder = chain.middleware('qqbot_reply_request_guard', async (rawSession, rawContext) => {

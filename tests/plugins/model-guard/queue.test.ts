@@ -1,12 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('koishi-plugin-chatluna/chains', () => ({
   ChainMiddlewareRunStatus: { STOP: 1, CONTINUE: 0 },
-}));
-
-const promptAssemblyMocks = vi.hoisted(() => ({
-  beginPromptAssemblyTurn: vi.fn(),
-  registerPromptFragment: vi.fn(),
 }));
 
 vi.mock('koishi', () => {
@@ -48,18 +43,8 @@ vi.mock('koishi', () => {
   };
 });
 
-vi.mock('../../../src/plugins/shared/prompt-context/index.js', () => ({
-  beginPromptAssemblyTurn: promptAssemblyMocks.beginPromptAssemblyTurn,
-  registerPromptFragment: promptAssemblyMocks.registerPromptFragment,
-}));
-
 import { apply } from '../../../src/plugins/model-guard/index.js';
 import { createTestModelRuntime } from '../../support/model-runtime-fixture.js';
-
-afterEach(() => {
-  promptAssemblyMocks.beginPromptAssemblyTurn.mockReset();
-  promptAssemblyMocks.registerPromptFragment.mockReset();
-});
 
 type ChainMiddleware = (session: Record<string, any>, context: Record<string, any>) => Promise<number>;
 
@@ -117,25 +102,8 @@ function createHarness(options: { chatChainAvailableInitially?: boolean } = {}) 
   const ctx = {
     chatluna,
     modelConfig,
-    promptFragmentPolicy: {
-      get: vi.fn(async (contextPresetId: string) => ({
-        contextPresetId,
-        revision: 0,
-        source: 'default' as const,
-        updatedAt: null,
-        config: {
-          attachmentReferences: true,
-          nativeCapabilities: true,
-        },
-      })),
-    },
     database: {
       set: vi.fn(async () => undefined),
-    },
-    qqbotPresets: {
-      findContextPresetInput: vi.fn((value: string) => ({
-        value: ['sakiko', '小祥'].includes(value) ? { id: 'sakiko', role: { definition: {} } } : undefined,
-      })),
     },
     get: vi.fn((name: string) => (name === 'chatluna' ? chatluna : undefined)),
     middleware: vi.fn((handler: any) => {
@@ -172,13 +140,11 @@ describe('chatluna model guard runtime shape', () => {
     expect(harness.middlewares).toHaveLength(0);
   });
 
-  it('registers only turn-context and model-guard chain middlewares on ready', () => {
+  it('registers only the model-guard chain middleware on ready', () => {
     const harness = createHarness();
     harness.ready?.();
 
-    expect(harness.chainMiddlewares.has('qqbot_turn_context')).toBe(true);
-    expect(harness.chainMiddlewares.has('chatluna_model_guard')).toBe(true);
-    expect(harness.chainMiddlewares.has('qqbot_live_replan_gate')).toBe(false);
+    expect([...harness.chainMiddlewares.keys()]).toEqual(['chatluna_model_guard']);
     expect(constraints).toContainEqual({
       name: 'chatluna_model_guard',
       kind: 'after',
@@ -195,78 +161,12 @@ describe('chatluna model guard runtime shape', () => {
     const harness = createHarness({ chatChainAvailableInitially: false });
     harness.ready?.();
 
-    expect(harness.chainMiddlewares.has('qqbot_turn_context')).toBe(false);
     expect(harness.chainMiddlewares.has('chatluna_model_guard')).toBe(false);
 
     harness.setChatChainAvailable();
     harness.chatChainAdded?.();
 
-    expect(harness.chainMiddlewares.has('qqbot_turn_context')).toBe(true);
     expect(harness.chainMiddlewares.has('chatluna_model_guard')).toBe(true);
-  });
-
-  it('starts prompt assembly with the resolved message id as the turn id', async () => {
-    const harness = createHarness();
-    harness.ready?.();
-
-    const turnContext = harness.chainMiddlewares.get('qqbot_turn_context');
-    await turnContext?.(
-      {
-        stripped: { content: '今天呢' },
-        userId: 'u1',
-        bot: { selfId: 'bot' },
-      },
-      {
-        options: {
-          messageId: 'qqreply:run-1',
-          conversation: {
-            conversationId: 'conv-1',
-            conversation: {
-              id: 'conv-1',
-              model: 'Pro/moonshotai/Kimi-K2.5',
-              preset: 'sakiko',
-              chatMode: 'plugin',
-            },
-          },
-          inputMessage: {
-            content: '今天呢',
-          },
-        },
-      },
-    );
-
-    expect(promptAssemblyMocks.beginPromptAssemblyTurn).toHaveBeenCalledWith(
-      'conv-1',
-      {
-        turnId: 'qqreply:run-1',
-        selection: {
-          attachmentReferences: true,
-          nativeCapabilities: true,
-        },
-      },
-    );
-  });
-
-  it('resolves an alias preset from a keyword-opened conversation to its canonical id', async () => {
-    const harness = createHarness();
-    harness.ready?.();
-
-    await harness.chainMiddlewares.get('qqbot_turn_context')?.(
-      { stripped: { content: '还没睡啊' }, userId: 'u1', bot: { selfId: 'bot' } },
-      {
-        options: {
-          messageId: 'msg-alias',
-          conversation: {
-            conversationId: 'conv-alias',
-            effectivePreset: '小祥',
-            conversation: { id: 'conv-alias', model: 'm', preset: '小祥', chatMode: 'plugin' },
-          },
-          inputMessage: { content: '还没睡啊' },
-        },
-      },
-    );
-
-    expect(harness.ctx.promptFragmentPolicy.get).toHaveBeenCalledWith('sakiko');
   });
 
   it('updates the live ChatLuna 1.4 conversation model before resolve_model reads it', async () => {

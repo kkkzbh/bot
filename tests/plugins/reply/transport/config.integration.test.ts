@@ -109,7 +109,7 @@ describe('reply transport / config', () => {
   });
 
   it('registers policy, prompt compiler, and executor middlewares on ready', async () => {
-    const { ready, getPrepare, getPolicy, getPromptCompiler, getExecutor, getChainConstraints } = createHarness();
+    const { ready, getPrepare, getPolicy, getPromptCompiler, getExecutor } = createHarness();
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok', { status: 200 })));
 
     await ready();
@@ -119,21 +119,6 @@ describe('reply transport / config', () => {
     expect(getPolicy()).toBeTypeOf('function');
     expect(getPromptCompiler()).toBeTypeOf('function');
     expect(getExecutor()).toBeTypeOf('function');
-    expect(getChainConstraints()).toContainEqual({
-      name: 'qqbot_reply_runtime_prepare',
-      kind: 'after',
-      target: 'resolve_conversation',
-    });
-    expect(getChainConstraints()).toContainEqual({
-      name: 'qqbot_reply_runtime_prepare',
-      kind: 'after',
-      target: 'chatluna_model_guard',
-    });
-    expect(getChainConstraints()).not.toContainEqual({
-      name: 'qqbot_reply_runtime_prepare',
-      kind: 'after',
-      target: 'resolve_room',
-    });
   });
 
   it('registers live reply traffic before durable delivery recovery completes', async () => {

@@ -1,27 +1,16 @@
 import { type Context, Logger, type Session } from 'koishi';
-import {
-  buildNaturalTriggerReference,
-  formatStructuredLogBlock,
-  buildProactiveOpeningState,
-  buildUserContextReference,
-  resolvePersonaRoutineState,
-  resolveUserTurnIntentState,
-} from '../reply/index.js';
+import { formatStructuredLogBlock } from '../reply/index.js';
 import {
   CanonicalModelBindingResolver,
   type ResolvedModelBinding,
   type ModelConfigService,
 } from '../model-config/index.js';
-import type { PromptFragmentPolicyServiceLike } from '../prompt-fragment-policy/index.js';
 import {
   resolveChatLunaRoomLike,
   type QqbotChatLunaRoomLike,
   type QqbotChatLunaContextOptionsLike,
 } from '../shared/chatluna-conversation.js';
-import { beginPromptAssemblyTurn, registerPromptFragment } from '../shared/prompt-context/index.js';
-import type { RoleRoutineSlot } from '../shared/presets/schema.js';
-import { isReplyChatPlatform, resolveSessionDisplayName } from '../shared/session/index.js';
-import { getNaturalTriggerState } from '../triggers/group-natural/index.js';
+import { isReplyChatPlatform } from '../shared/session/index.js';
 import { syncRoomModelToMainBinding } from './hot-switch.js';
 
 const ChatLunaChains = require('koishi-plugin-chatluna/chains') as {
@@ -30,8 +19,7 @@ const ChatLunaChains = require('koishi-plugin-chatluna/chains') as {
 
 export const name = 'chatluna-model-guard';
 export const inject = {
-  required: ['chatluna', 'database', 'modelConfig', 'promptFragmentPolicy'],
-  optional: ['qqbotPresets'],
+  required: ['chatluna', 'database', 'modelConfig'],
 } as const;
 
 export interface Config {}
@@ -64,12 +52,6 @@ type ChatLunaLike = {
 type ContextServices = {
   chatluna?: ChatLunaLike;
   modelConfig?: ModelConfigService;
-  promptFragmentPolicy?: PromptFragmentPolicyServiceLike;
-  qqbotPresets?: {
-    findContextPresetInput: (value: string) => {
-      value?: { id: string; role: { definition: { routine?: RoleRoutineSlot[] } } };
-    };
-  };
 };
 
 type MiddlewareContextLike = {
@@ -163,88 +145,8 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (modelGuardRegistered) return true;
     const chatluna = services.chatluna;
     const modelConfig = services.modelConfig;
-    const promptFragmentPolicy = services.promptFragmentPolicy;
     const chain = chatluna?.chatChain;
-    if (!chatluna || !chain || !modelConfig || !promptFragmentPolicy) return false;
-
-    chain
-      .middleware('qqbot_turn_context', async (rawSession, rawContext) => {
-        const session = rawSession as Session;
-        const context = rawContext as MiddlewareContextLike;
-        const inputMessage = context.options?.inputMessage;
-        if (!inputMessage) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        const room = resolveChatLunaRoomLike(context.options);
-        const conversationId = room?.conversationId?.trim();
-        let routine: RoleRoutineSlot[] | undefined;
-        if (conversationId) {
-          const roomPreset = room?.preset?.trim();
-          if (!roomPreset) {
-            throw new Error(`conversation ${conversationId} has no context preset.`);
-          }
-          // A new conversation opened by an alias keyword (e.g. "小祥 ...") carries the alias, not the id.
-          const contextPreset = services.qqbotPresets?.findContextPresetInput(roomPreset).value;
-          const contextPresetId = contextPreset?.id ?? roomPreset;
-          routine = contextPreset?.role.definition.routine;
-          const fragmentPolicy = await promptFragmentPolicy.get(contextPresetId);
-          beginPromptAssemblyTurn(conversationId, {
-            turnId: context.options?.messageId,
-            selection: fragmentPolicy.config,
-          });
-        }
-        const turnIntent = resolveUserTurnIntentState(session.stripped?.content, inputMessage.content);
-        const userName = resolveSessionDisplayName(session);
-        const now = Date.now();
-        const contextReference = buildUserContextReference(userName, now, {
-          personaState: resolvePersonaRoutineState(routine, now),
-          chatType: session.isDirect ? 'private' : 'group',
-        });
-        const naturalTrigger = getNaturalTriggerState(session as unknown as Record<string, unknown>);
-        if (conversationId) {
-          registerPromptFragment(conversationId, {
-            source: 'qqbot_turn_context',
-            title: 'User Turn Metadata',
-            authority: 'reference',
-            trust: 'trusted',
-            ttl: 'turn',
-            channel: 'required',
-            payload: {
-              kind: 'json',
-              value: contextReference,
-            },
-          });
-          if (turnIntent.mode === 'proactive_opening') {
-            registerPromptFragment(conversationId, {
-              source: 'qqbot_proactive_opening_mode',
-              title: 'Proactive Opening State',
-              authority: 'assistant_state',
-              trust: 'trusted',
-              ttl: 'turn',
-              channel: 'required',
-              payload: {
-                kind: 'json',
-                value: buildProactiveOpeningState(turnIntent),
-              },
-            });
-          }
-          if (naturalTrigger && !naturalTrigger.explicit) {
-            registerPromptFragment(conversationId, {
-              source: 'qqbot_natural_trigger',
-              title: 'Natural Trigger Context',
-              authority: 'reference',
-              trust: 'trusted',
-              ttl: 'turn',
-              channel: 'required',
-              payload: {
-                kind: 'json',
-                value: buildNaturalTriggerReference(naturalTrigger),
-              },
-            });
-          }
-        }
-        return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-      }, ctx)
-      .after('read_chat_message')
-      .before('lifecycle-handle_command');
+    if (!chatluna || !chain || !modelConfig) return false;
 
     chain
       .middleware('chatluna_model_guard', async (rawSession, rawContext) => {

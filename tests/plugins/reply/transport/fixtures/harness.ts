@@ -42,22 +42,12 @@ function createPersistentCheckpointDatabaseOverrides() {
   };
 }
 
-type ChainConstraint = { name: string; kind: 'after' | 'before'; target: string };
-
-function createChainBuilder(store: Map<string, ChainMiddleware>, constraints: ChainConstraint[]) {
+/** Ordering is checked against ChatLuna's real graph in the chat-chain integration test. */
+function createChainBuilder(store: Map<string, ChainMiddleware>) {
   return {
     middleware: vi.fn((name: string, middleware: ChainMiddleware) => {
       store.set(name, middleware);
-      const builder = {
-        after: (target: string) => {
-          constraints.push({ name, kind: 'after', target });
-          return builder;
-        },
-        before: (target: string) => {
-          constraints.push({ name, kind: 'before', target });
-          return builder;
-        },
-      };
+      const builder = { after: () => builder, before: () => builder };
       return builder;
     }),
   };
@@ -132,7 +122,6 @@ function createHarness(overrides: {
   const middlewares: Middleware[] = [];
   const events = new Map<string, EventHandler[]>();
   const chainMiddlewares = new Map<string, ChainMiddleware>();
-  const chainConstraints: ChainConstraint[] = [];
   const registeredTools = new Map<string, unknown>();
   const inject = vi.fn();
   const defaultConversations: Record<string, unknown>[] = [{ id: 'conv-1', latestMessageId: 'msg-tool-1' }];
@@ -214,7 +203,7 @@ function createHarness(overrides: {
   }
 
   const chatChain = {
-    ...createChainBuilder(chainMiddlewares, chainConstraints),
+    ...createChainBuilder(chainMiddlewares),
     receiveMessage: vi.fn(async () => false),
   };
   const chatluna: Record<string, any> = {
@@ -300,6 +289,9 @@ function createHarness(overrides: {
       },
     },
     toolPolicy: {},
+    promptFragmentPolicy: {
+      get: vi.fn(async () => ({ config: { attachmentReferences: true, nativeCapabilities: true } })),
+    },
     provide: vi.fn(),
     set(name: string, value: unknown) { (this as Record<string, unknown>)[name] = value; },
     database,
@@ -348,7 +340,6 @@ function createHarness(overrides: {
     getPolicy: () => chainMiddlewares.get('qqbot_reply_transport_policy'),
     getPromptCompiler: () => chainMiddlewares.get('qqbot_reply_prompt_compiler'),
     getExecutor: () => chainMiddlewares.get('qqbot_reply_plan_executor'),
-    getChainConstraints: () => chainConstraints,
     getProgressCallbacksProvider: () => (input: any) => ({
       handleCustomEvent: async (_name: string, payload: any) => {
         for (const step of payload.event.steps ?? []) ctx.nativeDelivery.observe(input.session.state.qqReplyTransport.runId, step.action.tool, step.observation);
