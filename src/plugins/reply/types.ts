@@ -4,7 +4,7 @@ import type { ToolPolicyServiceLike } from '../../types/tool-policy.js';
 import { type StickerCapabilityState } from '../sticker/index.js';
 import { type VoiceOutputLanguage } from '../../shared/voice/index.js';
 import { type BotMessageContent, type OutboundMessageSegment } from '../../shared/outbound/index.js';
-import { type QqbotChatLunaContextOptionsLike } from '../../shared/chatluna-conversation.js';
+import { type QqbotChatLunaContextOptionsLike } from '../../shared/chatluna/conversation.js';
 import { type MainChatReplyOutputContract } from '../../shared/llm/index.js';
 import { type ModelConfigService, type ResolvedModelTarget } from '../../model-config/index.js';
 import type { NaturalTriggerConfigService } from '../natural-trigger-config/index.js';

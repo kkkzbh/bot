@@ -3,9 +3,9 @@ import { gunzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
-import { createChatLunaHistoryWriter } from '../../src/shared/chatluna-history.js';
+import { createChatLunaHistoryWriter } from '../../../src/shared/chatluna/history.js';
 
-const require = createRequire(resolve(process.cwd(), 'tests/shared/chatluna-history.test.ts'));
+const require = createRequire(resolve(process.cwd(), 'tests/shared/chatluna/history.test.ts'));
 
 describe('ChatLuna history writer runtime boundary', () => {
   it('loads ChatLuna message history through the runtime CommonJS export', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveChatLunaRoomLike } from '../../src/shared/chatluna-conversation.js';
+import { resolveChatLunaRoomLike } from '../../../src/shared/chatluna/conversation.js';
 
 describe('chatluna conversation resolution adapter', () => {
   it('uses effective conversation runtime fields instead of stale room or conversation values', () => {

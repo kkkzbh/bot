@@ -1,5 +1,5 @@
 import { nativeOutputForDelivery } from './native-output.js';
-import '../../shared/chatluna-init.js';
+import { ChainMiddlewareRunStatus, onChatChain } from '../../shared/chatluna/chain.js';
 import { readReplyProviderHttpFailure } from './provider-failure.js';
 import { resolveNativeToolMask } from './native-tools.js';
 import { fileUploadReceipt } from './delivery/file-receipt.js';
@@ -24,7 +24,7 @@ import {
   resolveReplyQueueKey,
 } from '../../shared/outbound/index.js';
 import { beginPromptAssemblyTurn } from '../../shared/prompt-context/index.js';
-import { resolveChatLunaRoomLike } from '../../shared/chatluna-conversation.js';
+import { resolveChatLunaRoomLike } from '../../shared/chatluna/conversation.js';
 import { normalizeReplyChatMode } from '../../shared/reply-chat-mode.js';
 import { StructuredReplyCompilerError, StructuredReplyEmptyModelOutputError } from './pipeline/compiler.js';
 import { ReplyOrchestratorService } from './pipeline/orchestrator.js';
@@ -129,10 +129,6 @@ import {
   runTtsHealthProbe,
   sharedReplyTransportTtsCapabilityStates,
 } from './voice/output.js';
-
-const ChatLunaChains = require('koishi-plugin-chatluna/chains') as {
-  ChainMiddlewareRunStatus: { STOP: number; CONTINUE: number };
-};
 
 const logger = new Logger('qq-voice');
 export const name = 'qq-voice';
@@ -530,10 +526,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     true,
   );
 
-  let replyRuntimeMiddlewaresRegistered = false;
-
-  const ensureReplyRuntimeMiddlewaresRegistered = (): boolean => {
-    if (replyRuntimeMiddlewaresRegistered) return true;
+  const ensureReplyRuntimeMiddlewaresRegistered = onChatChain(ctx, (): boolean => {
     const chatluna = resolveChatLunaService();
     const chain = chatluna?.chatChain as ChatLunaChainLike | undefined;
     if (!chatluna || !chain?.middleware) {
@@ -543,7 +536,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       throw new Error('reply runtime requires chatluna.contextManager.');
     }
 
-    const { CONTINUE, STOP } = ChatLunaChains.ChainMiddlewareRunStatus;
+    const { CONTINUE, STOP } = ChainMiddlewareRunStatus;
 
     /** Queues the reply run and rewrites the input; only QQ reply turns that need an answer get a run. */
     const startReplyRun = async (session: SessionWithVoiceState, context: MiddlewareContextLike): Promise<number> => {
@@ -778,10 +771,10 @@ export function apply(ctx: Context, config: Config = {}): void {
     const executorBuilder = chain.middleware('qqbot_reply_plan_executor', async (rawSession, rawContext) => {
         const session = rawSession as SessionWithVoiceState;
         const context = rawContext as MiddlewareContextLike;
-        if (!ownsQqReplyTransport(context.options?.invocation)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        if (!isReplyPlanSessionAvailable(session)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
+        if (!ownsQqReplyTransport(context.options?.invocation)) return ChainMiddlewareRunStatus.CONTINUE;
+        if (!isReplyPlanSessionAvailable(session)) return ChainMiddlewareRunStatus.CONTINUE;
         if (!session.userId || session.userId === session.bot?.selfId) {
-          return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
+          return ChainMiddlewareRunStatus.CONTINUE;
         }
         suppressReplyErrorNotice(session);
 
@@ -800,7 +793,7 @@ export function apply(ctx: Context, config: Config = {}): void {
               throw error;
             }
           }
-          return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
+          return ChainMiddlewareRunStatus.CONTINUE;
         }
         await ctx.parallel('qqbot/validate-final-reply', session);
         let runId = getReplyRunId(session);
@@ -820,7 +813,7 @@ export function apply(ctx: Context, config: Config = {}): void {
               if (context.options) {
                 context.options.responseMessage = null;
               }
-              return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
+              return ChainMiddlewareRunStatus.STOP;
             }
             runId = `qqreply:${randomUUID()}`;
             const prepared = await replyRuntime.prepareRun({
@@ -836,7 +829,7 @@ export function apply(ctx: Context, config: Config = {}): void {
               if (context.options) {
                 context.options.responseMessage = null;
               }
-              return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
+              return ChainMiddlewareRunStatus.STOP;
             }
             if (!prepared.run) {
               throw new Error('reply runtime executor prepare returned continue without a run.');
@@ -875,7 +868,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             finishReplyRun(session, runId, error);
             throw error;
           }
-          return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
+          return ChainMiddlewareRunStatus.STOP;
         }
 
         let executorError: unknown;
@@ -962,7 +955,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             if (context.options) {
               context.options.responseMessage = null;
             }
-            return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
+            return ChainMiddlewareRunStatus.STOP;
           }
 
           try {
@@ -986,7 +979,7 @@ export function apply(ctx: Context, config: Config = {}): void {
               normalizeHistory: (visibleText) => reconcileReplyDeliveryHistory(room, runId, visibleText),
             });
             if (context.options) context.options.responseMessage = null;
-            return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
+            return ChainMiddlewareRunStatus.STOP;
           }
 
           if (orchestration.status === 'no_reply') {
@@ -994,7 +987,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             if (context.options) {
               context.options.responseMessage = null;
             }
-            return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
+            return ChainMiddlewareRunStatus.STOP;
           }
           if (orchestration.status !== 'ready') {
             throw new Error(`reply v2 orchestrator expected ready status, got ${orchestration.status}.`);
@@ -1004,7 +997,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             if (context.options) {
               context.options.responseMessage = null;
             }
-            return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
+            return ChainMiddlewareRunStatus.STOP;
           }
 
           const plannedTransport = buildReplyTransportPlanFromResolvedActions(orchestration.actions);
@@ -1024,7 +1017,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             if (context.options) {
               context.options.responseMessage = null;
             }
-            return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
+            return ChainMiddlewareRunStatus.STOP;
           }
 
           const result = await deliverReplyPlan({
@@ -1053,7 +1046,7 @@ export function apply(ctx: Context, config: Config = {}): void {
               normalizeHistory: (visibleText) => reconcileReplyDeliveryHistory(room, runId, visibleText),
             });
             if (context.options) context.options.responseMessage = null;
-            return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
+            return ChainMiddlewareRunStatus.STOP;
           }
 
           if (result.status === 'failed_before_send' || result.status === 'transport_unavailable') {
@@ -1070,21 +1063,21 @@ export function apply(ctx: Context, config: Config = {}): void {
           await reconcileReplyDeliveryHistory(room, runId, visibleHistoryText);
 
           if (result.status === 'failed_before_send') {
-            return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
+            return ChainMiddlewareRunStatus.STOP;
           }
           if (result.status === 'transport_unavailable') {
-            return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
+            return ChainMiddlewareRunStatus.STOP;
           }
           if (result.status === 'outcome_unknown') {
-            return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
+            return ChainMiddlewareRunStatus.STOP;
           }
           if (result.status === 'failed_semantic') {
-            return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
+            return ChainMiddlewareRunStatus.STOP;
           }
 
           return result.status === 'failed_after_partial_send'
-            ? ChatLunaChains.ChainMiddlewareRunStatus.STOP
-            : ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
+            ? ChainMiddlewareRunStatus.STOP
+            : ChainMiddlewareRunStatus.CONTINUE;
         } catch (error) {
           executorError = error;
           throw error;
@@ -1094,9 +1087,8 @@ export function apply(ctx: Context, config: Config = {}): void {
       }, ctx) as ChatLunaChainBuilderLike;
     executorBuilder.after('request_conversation');
     executorBuilder.before('censor');
-    replyRuntimeMiddlewaresRegistered = true;
     return true;
-  };
+  });
 
   ctx.on('ready', async () => {
     ensureReplyRuntimeMiddlewaresRegistered();
@@ -1121,10 +1113,6 @@ export function apply(ctx: Context, config: Config = {}): void {
       }, INITIAL_TTS_PROBE_DELAY_MS);
     }
 
-  });
-
-  ctx.on('chatluna/chat-chain-added', () => {
-    ensureReplyRuntimeMiddlewaresRegistered();
   });
 
   ctx.on('dispose', async () => {

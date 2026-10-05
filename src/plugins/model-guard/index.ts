@@ -9,13 +9,10 @@ import {
   resolveChatLunaRoomLike,
   type QqbotChatLunaRoomLike,
   type QqbotChatLunaContextOptionsLike,
-} from '../../shared/chatluna-conversation.js';
+} from '../../shared/chatluna/conversation.js';
 import { isReplyChatPlatform } from '../../shared/session/index.js';
 import { syncRoomModelToMainBinding } from './hot-switch.js';
-
-const ChatLunaChains = require('koishi-plugin-chatluna/chains') as {
-  ChainMiddlewareRunStatus: { STOP: number; CONTINUE: number };
-};
+import { ChainMiddlewareRunStatus, onChatChain } from '../../shared/chatluna/chain.js';
 
 export const name = 'chatluna-model-guard';
 export const inject = {
@@ -139,10 +136,7 @@ async function resolveOrEnsureReplyRoom(
 export function apply(ctx: Context, config: Config = {}): void {
   const services = ctx as unknown as ContextServices;
   void config;
-  let modelGuardRegistered = false;
-
-  const ensureModelGuardRegistered = (): boolean => {
-    if (modelGuardRegistered) return true;
+  const ensureModelGuardRegistered = onChatChain(ctx, (): boolean => {
     const chatluna = services.chatluna;
     const modelConfig = services.modelConfig;
     const chain = chatluna?.chatChain;
@@ -153,7 +147,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         const context = rawContext as MiddlewareContextLike;
         try {
           if ((context.command?.length ?? 0) > 1) {
-            return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
+            return ChainMiddlewareRunStatus.CONTINUE;
           }
 
           const session = rawSession as Session;
@@ -169,7 +163,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             context,
             mainBinding,
           );
-          if (!room) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
+          if (!room) return ChainMiddlewareRunStatus.CONTINUE;
 
           const syncResult = await syncRoomModelToMainBinding({
             room,
@@ -210,7 +204,7 @@ export function apply(ctx: Context, config: Config = {}): void {
               preset: trimOptionalText(room.preset) ?? null,
             }),
           );
-          if (!room.model) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
+          if (!room.model) return ChainMiddlewareRunStatus.CONTINUE;
 
           // Each native model registers its own platform: the canonical name before "/".
           const platform = syncResult.canonicalModel.slice(0, syncResult.canonicalModel.indexOf('/'));
@@ -239,7 +233,7 @@ export function apply(ctx: Context, config: Config = {}): void {
             if (context.send) {
               await context.send(`当前主聊天模型不可用：${modelName}`);
             }
-            return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
+            return ChainMiddlewareRunStatus.STOP;
           }
         } catch (error) {
           logger.warn('model guard middleware failed: %s', (error as Error).message);
@@ -250,22 +244,17 @@ export function apply(ctx: Context, config: Config = {}): void {
               logger.warn('model guard failure notice failed: %s', (sendError as Error).message);
             }
           }
-          return ChatLunaChains.ChainMiddlewareRunStatus.STOP;
+          return ChainMiddlewareRunStatus.STOP;
         }
 
-        return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
+        return ChainMiddlewareRunStatus.CONTINUE;
       }, ctx)
       .after('resolve_conversation')
       .before('resolve_model');
-    modelGuardRegistered = true;
     return true;
-  };
-
-  ctx.on('ready', () => {
-    ensureModelGuardRegistered();
   });
 
-  ctx.on('chatluna/chat-chain-added', () => {
+  ctx.on('ready', () => {
     ensureModelGuardRegistered();
   });
 }

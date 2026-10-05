@@ -1,7 +1,7 @@
 import { requireWorkspaceComputer } from '../../shared/workspace.js';
 import { DynamicStructuredTool } from '@langchain/core/tools';
 import type { Context, Session } from 'koishi';
-import type { ChatLunaToolRunnable } from 'koishi-plugin-chatluna/llm-core/platform/types';
+import type { ChatLunaToolRunnable } from '../../shared/chatluna/types.js';
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import { z } from 'zod';

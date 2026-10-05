@@ -1,4 +1,4 @@
-import './chatluna-init.js';
+import './init.js';
 import { randomUUID } from 'node:crypto';
 import type { BaseMessage } from '@langchain/core/messages';
 import type { Logger } from 'koishi';

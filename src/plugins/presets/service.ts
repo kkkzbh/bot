@@ -23,8 +23,8 @@ import {
     RolePresetSummary,
     RuntimeContextBlockType
 } from './definitions.js'
-import { ObjectLock } from 'koishi-plugin-chatluna/utils/lock'
-import type { PostHandler } from 'koishi-plugin-chatluna/utils/types'
+import { ObjectLock } from '../../shared/chatluna/lock.js'
+import type { PostHandler } from '../../shared/chatluna/types.js'
 interface Config { bundledContextPresetDir: string; runtimeContextPresetDir: string; bundledRolePresetDir: string; runtimeRolePresetDir: string }
 import type {
     BindingRecord,

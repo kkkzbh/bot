@@ -15,9 +15,9 @@ import {
   createChatLunaHistoryWriter,
   type ChatLunaHistoryDatabaseLike,
   type ChatLunaHistoryServiceLike,
-} from '../../shared/chatluna-history.js';
+} from '../../shared/chatluna/history.js';
 import { contributeToDialogue } from '../../shared/dialogue-contributor.js';
-import type { ChatLunaTool } from 'koishi-plugin-chatluna/llm-core/platform/types';
+import type { ChatLunaTool } from '../../shared/chatluna/types.js';
 import { createFeatureHelpTool, FeatureHelpRegistry, FEATURE_HELP_DESCRIPTION, FEATURE_HELP_TOOL } from './help.js';
 import { resolveSessionDisplayName } from '../../shared/session/index.js';
 import { discardRealtimeMessageForSession } from '../realtime-message/index.js';

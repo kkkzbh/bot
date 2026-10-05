@@ -1,5 +1,5 @@
 import { SystemMessage } from '@langchain/core/messages';
-import type { ChatLunaService } from 'koishi-plugin-chatluna/services/chat';
+import type { ChatLunaService } from '../../shared/chatluna/types.js';
 
 /** Supply current routing to the native tool without owning task execution. */
 export function registerScheduledContext(service: ChatLunaService): () => void {

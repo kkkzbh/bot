@@ -3,7 +3,7 @@ import type {
     MessageContentComplex
 } from '@langchain/core/messages'
 import { z } from 'zod'
-import type { PostHandler } from 'koishi-plugin-chatluna/utils/types'
+import type { PostHandler } from '../chatluna/types.js'
 
 export const PresetIdSchema = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
 export const ContextPresetBlockIdSchema = PresetIdSchema

@@ -1,5 +1,5 @@
 vi.mock('koishi', async () => { const { createRequire } = await import('node:module'); return createRequire(process.cwd() + '/package.json')('koishi'); });
-import '../../../src/shared/chatluna-init.js';
+import '../../../src/shared/chatluna/init.js';
 import { createRequire } from 'node:module';
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';

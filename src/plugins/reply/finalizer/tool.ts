@@ -5,7 +5,7 @@ import type { Session } from 'koishi';
 import type {
   ChatLunaTool,
   ChatLunaToolRunnable,
-} from 'koishi-plugin-chatluna/llm-core/platform/types';
+} from '../../../shared/chatluna/types.js';
 import { z } from 'zod';
 import { QQBOT_SUBMIT_REPLY_TOOL_NAME } from '../../../shared/internal-tool-names.js';
 import { encodeChatReplyV1 } from '../pipeline/chat-reply-v1.js';

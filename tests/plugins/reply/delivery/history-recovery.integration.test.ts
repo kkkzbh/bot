@@ -13,7 +13,7 @@ import {
   ReplyDeliveryCheckpointStore,
 } from '../../../../src/plugins/reply/delivery/checkpoint-store.js';
 import { recoverReplyDeliveryCheckpoints } from '../../../../src/plugins/reply/delivery/recovery.js';
-import { createChatLunaHistoryWriter } from '../../../../src/shared/chatluna-history.js';
+import { createChatLunaHistoryWriter } from '../../../../src/shared/chatluna/history.js';
 
 const require = createRequire(join(process.cwd(), 'package.json'));
 

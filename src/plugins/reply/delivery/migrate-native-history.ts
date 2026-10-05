@@ -1,6 +1,6 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
 import type { Context } from 'koishi';
-import type {} from 'koishi-plugin-chatluna/services/chat';
+import type {} from '../../../shared/chatluna/types.js';
 import type {} from './checkpoint-store.js';
 
 const migrationKey = 'qqbot.delivery-native-markers.v1';

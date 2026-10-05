@@ -1,4 +1,4 @@
-import '../../shared/chatluna-init.js';
+import '../../shared/chatluna/init.js';
 import type { Context } from 'koishi';
 import { ModelCapabilities } from 'koishi-plugin-chatluna/llm-core/platform/types';
 import { canonicalModelName, type ModelDefinition } from '../../model-config/index.js';

@@ -1,6 +1,6 @@
 import { featureReply, featureFailure } from '../../shared/feature-reply.js';
 import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
-import '../../shared/chatluna-init.js';
+import '../../shared/chatluna/init.js';
 import { registerChatAdmission } from '../../shared/chat-admission.js';
 import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';

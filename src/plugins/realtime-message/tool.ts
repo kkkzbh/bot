@@ -1,6 +1,6 @@
 import { StructuredTool } from '@langchain/core/tools';
 import type { Session } from 'koishi';
-import type { ChatLunaTool, ChatLunaToolRunnable } from 'koishi-plugin-chatluna/llm-core/platform/types';
+import type { ChatLunaTool, ChatLunaToolRunnable } from '../../shared/chatluna/types.js';
 import { z } from 'zod';
 import {
   buildGroupScopeKey,

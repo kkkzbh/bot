@@ -5,6 +5,12 @@ import { describe, expect, it } from 'vitest';
 const PLUGINS_ROOT = resolve(process.cwd(), 'src/plugins');
 /** Libraries every plugin may use; they must not depend on any plugin. */
 const LIBRARY_ROOTS = ['src/shared', 'src/model-config', 'src/codex-oauth', 'src/copilot-oauth'].map((root) => resolve(process.cwd(), root));
+/**
+ * ChatLuna's internal module paths are reached only through the adapter in src/shared/chatluna, except
+ * from the plugins that extend ChatLuna itself and from its type augmentation.
+ */
+const CHATLUNA_INTERNAL_OWNERS = ['src/shared/chatluna', 'src/plugins/web-run', 'src/plugins/model-runtime', 'src/types/chatluna.d.ts']
+  .map((owner) => resolve(process.cwd(), owner));
 /** Service type declarations may name plugin types, but never load plugin code. */
 const TYPES_ROOT = resolve(process.cwd(), 'src/types');
 const IMPORT_RE = /from ['"](\.{1,2}\/[^'"]+)['"]/g;
@@ -78,6 +84,19 @@ describe('plugin structure', () => {
         if (resolveImportTarget(file, match[1]).startsWith(`${PLUGINS_ROOT}/`)) {
           violations.push(`${posix.normalize(file.replace(`${process.cwd()}/`, ''))} -> ${match[1]}`);
         }
+      }
+    }
+
+    expect(violations).toEqual([]);
+  });
+
+  it('reaches ChatLuna internals only through its adapter', () => {
+    const violations: string[] = [];
+    for (const file of walk(resolve(process.cwd(), 'src'))) {
+      if (CHATLUNA_INTERNAL_OWNERS.some((owner) => file === owner || file.startsWith(`${owner}/`))) continue;
+      const content = readFileSync(file, 'utf8');
+      for (const match of content.matchAll(/['"](koishi-plugin-chatluna\/[^'"]+)['"]/g)) {
+        violations.push(`${posix.normalize(file.replace(`${process.cwd()}/`, ''))} -> ${match[1]}`);
       }
     }
 

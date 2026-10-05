@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { expect, it, vi } from 'vitest';
-import '../../src/shared/chatluna-init.js';
+import '../../src/shared/chatluna/init.js';
 import { registerChatAdmission } from '../../src/shared/chat-admission.js';
 const require = createRequire(process.cwd() + '/package.json');
 const { ChainMiddlewareRunStatus } = require('koishi-plugin-chatluna/chains');

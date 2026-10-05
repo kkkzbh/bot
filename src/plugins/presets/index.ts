@@ -2,7 +2,7 @@ import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { dump } from 'js-yaml';
 import { Context, Schema } from 'koishi';
-import type { ChatLunaService } from 'koishi-plugin-chatluna/services/chat';
+import type { ChatLunaService } from '../../shared/chatluna/types.js';
 import { nativePreset } from './native.js';
 export { nativePreset } from './native.js';
 import { PresetService } from './service.js';

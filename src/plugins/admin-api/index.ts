@@ -1,6 +1,6 @@
 import { Context, Logger, Schema } from 'koishi';
-import type { PlatformService } from 'koishi-plugin-chatluna/llm-core/platform/service';
-import type { ModelUsagePayload } from 'koishi-plugin-chatluna/llm-core/platform/usage';
+import type { PlatformService } from '../../shared/chatluna/types.js';
+import type { ModelUsagePayload } from '../../shared/chatluna/types.js';
 import type { CopilotOAuthBridgeService } from '../../copilot-oauth/index.js';
 import type { CodexOAuthBridgeService } from '../../codex-oauth/index.js';
 import type { ModelConfigService } from '../../model-config/index.js';

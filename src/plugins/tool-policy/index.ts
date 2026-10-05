@@ -28,7 +28,7 @@ import { isQqbotInternalToolName } from '../../shared/internal-tool-names.js';
 /** Upstream run-control tools: trigger runs allow them explicitly, outside the product policy. */
 const RUN_CONTROL_TOOL_NAMES = new Set(['finish_trigger_run']);
 import { createReplyFinalizerToolEntry } from '../reply/index.js';
-import type { ChatLunaTool } from 'koishi-plugin-chatluna/llm-core/platform/types';
+import type { ChatLunaTool } from '../../shared/chatluna/types.js';
 import { createAllowToolMask } from '../../shared/tool-mask.js';
 
 export const name = 'tool-policy';

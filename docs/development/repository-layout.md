@@ -11,7 +11,7 @@
 | `config/` | 环境模板、后端构建配置与测试配置 |
 | `docs/` | 架构、功能、开发、调研、验收与设计文档，见 [文档索引](../README.md) |
 
-`src/plugins/` 只放 Koishi 插件，每个子目录由 `koishi.yml` 装载。`src/` 下的其余目录是供插件使用的库：`shared/` 是跨插件的解析、会话、输出与 ChatLuna 适配，`model-config/` 是模型配置与解析，`codex-oauth/`、`copilot-oauth/` 是 OAuth 模型桥接，`admin/` 是管理 API 契约，`types/` 声明插件服务的类型。库不导入插件；`types/` 只能以 `import type` 引用插件类型。插件之间只经由对方的 `index.ts` 互相引用。这些规则由 `tests/architecture/plugin-structure.test.ts` 检查。`control/` 是独立的 `qqbot-control.service` 入口。
+`src/plugins/` 只放 Koishi 插件，每个子目录由 `koishi.yml` 装载。`src/` 下的其余目录是供插件使用的库：`shared/` 是跨插件的解析、会话与输出，其中 `shared/chatluna/` 是 ChatLuna 适配层：聊天链挂载、会话与历史读写、以及插件使用的 ChatLuna 类型和工具都从这里取得，ChatLuna 的内部模块路径只允许出现在这里和扩展 ChatLuna 本身的 `web-run`、`model-runtime` 中，`model-config/` 是模型配置与解析，`codex-oauth/`、`copilot-oauth/` 是 OAuth 模型桥接，`admin/` 是管理 API 契约，`types/` 声明插件服务的类型。库不导入插件；`types/` 只能以 `import type` 引用插件类型。插件之间只经由对方的 `index.ts` 互相引用。这些规则由 `tests/architecture/plugin-structure.test.ts` 检查。`control/` 是独立的 `qqbot-control.service` 入口。
 
 部署脚本与说明由 `scripts/deploy/` 管理，辅助模块跟随所属功能目录。控制台前端源码与构建配置位于 `src/plugins/management-console/client/`，资源随插件构建到 `dist/plugins/management-console/client/`。
 

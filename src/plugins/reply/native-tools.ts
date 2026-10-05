@@ -1,6 +1,6 @@
 import type {} from 'koishi-plugin-chatluna-agent';
 import type { Context, Session } from 'koishi';
-import type { ChatLunaService } from 'koishi-plugin-chatluna/services/chat';
+import type { ChatLunaService } from '../../shared/chatluna/types.js';
 import type { ResolveAllowedToolsOptions, ToolRouteProfile } from '../../types/tool-policy.js';
 import { createAllowToolMask } from '../../shared/tool-mask.js';
 

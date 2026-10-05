@@ -5,7 +5,7 @@ import type { PromptFragment } from '../shared/prompt-context/index.js';
 import type {
   QqbotChatLunaContextOptionsLike,
   QqbotChatLunaRoomLike,
-} from '../shared/chatluna-conversation.js';
+} from '../shared/chatluna/conversation.js';
 
 /** Features that take part in a chat turn; the reply plugin fixes their order. */
 export type DialogueContributorName =

@@ -1,8 +1,7 @@
-import '../../shared/chatluna-init.js';
-const { KoishiChatMessageHistory } = require('koishi-plugin-chatluna/llm-core/memory/message') as typeof import('koishi-plugin-chatluna/llm-core/memory/message');
+import { KoishiChatMessageHistory } from '../../shared/chatluna/message-history.js';
 import { gzipSync } from 'node:zlib';
 import type { Context } from 'koishi';
-import type { ChatLunaService } from 'koishi-plugin-chatluna/services/chat';
+import type { ChatLunaService } from '../../shared/chatluna/types.js';
 
 /** Reconcile only the delivered assistant row; ChatLuna owns the conversation. */
 export async function reconcileNativeHistory(ctx: Context, room: Record<string, unknown>, text: string) {
