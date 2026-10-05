@@ -82,6 +82,6 @@ new FeatureCommands<'list'>(ctx, {
 
 ## 验证
 
-[原生历史测试](../tests/native-feature-chat.test.ts) 使用实际 SQLite、ChatLuna 历史读取器及已安装的模型适配器验证下一轮输入、会话隔离、回执和幂等。[记忆命令测试](../tests/memory-commands.test.ts) 用实际 Koishi 解析器执行截图中的空记忆场景，验证卡片只发送一次、模型能读到所属用户和空内容，以及群聊/私聊隐私范围。新增命令自动注册帮助、卸载、`clear`、多次回复、原生聊天交接与总结失败保留消息池均有行为测试。
+[原生历史测试](../tests/plugins/native-feature-chat/index.integration.test.ts) 使用实际 SQLite、ChatLuna 历史读取器及已安装的模型适配器验证下一轮输入、会话隔离、回执和幂等。[记忆命令测试](../tests/plugins/memory/commands.integration.test.ts) 用实际 Koishi 解析器执行截图中的空记忆场景，验证卡片只发送一次、模型能读到所属用户和空内容，以及群聊/私聊隐私范围。新增命令自动注册帮助、卸载、`clear`、多次回复、原生聊天交接与总结失败保留消息池均有行为测试。
 
 执行结果见 [覆盖验证记录](validation/command-context-coverage-2026-09-28.md)。

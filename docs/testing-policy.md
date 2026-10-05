@@ -36,6 +36,17 @@
 - 安全契约已有源码检查、尚无等效执行测试时，先保留其保护范围；迁移到行为测试后再删，避免清理造成覆盖缺口。
 - 文件按模块职责和行为归属组织。过大的夹具优先缩小职责；仅拆分文件或包装断言不会提升保护能力。
 
+## 目录、命名与夹具归属
+
+- `tests/` 根目录只放入口说明。插件测试放入 `tests/plugins/<模块>/`；配置、控制服务与脚本测试分别跟随其源码职责。跨插件协作放入 `tests/integration/`，静态模块边界放入 `tests/architecture/`。
+- 目录表达模块，文件名表达模块内的行为。用例名称说明触发条件和预期结果；围绕一个行为组织准备、执行和断言。同一行为的输入组合使用参数化。
+- 已明确的本地集成边界使用 `*.integration.test.ts`，包括真实 SQLite、文件系统、子进程、HTTP 服务或插件装配。模拟数量和文件命名都不能代替对实际执行边界的检查；在线探针继续单独执行。
+- 单文件专用准备过程留在该文件；同模块共享准备与响应数据放入邻近的 `fixtures.ts` 或 `fixtures/`。跨业务的通用工具放入 `tests/support/`。用例直接导入所需夹具和待测模块。
+- 框架入口与模拟注册通过文件首行的副作用导入明确加载顺序。环境恢复、插件装配和测试数据分别拥有清晰职责；关键输入与预期结果留在用例中。
+- 整理目录或拆分文件时，核对迁移清单、测试收集、参数化输入以及 skip、todo、fails 标记，确认现有行为保护仍被执行，再运行全量测试和类型检查。
+
+按功能归属组织目录、让相关测试靠近被测职责的原则参考 [Google Angular 风格指南](https://angular.dev/style-guide)。行为命名、公开接口验证和优先保证夹具可读性的原则参考 [Google 单元测试工程实践](https://abseil.io/resources/swe-book/html/ch12.html)。准备、执行、断言及集成边界参考 [Microsoft 单元测试最佳实践](https://learn.microsoft.com/en-us/dotnet/core/testing/unit-testing-best-practices)；常规测试的独立性与在线依赖隔离参考 [Chromium 测试规范](https://chromium.googlesource.com/chromium/src/+/main/docs/testing/testing_in_chromium.md)。具体目录约定以本项目职责划分为准。
+
 ## 前端与验证入口
 
 业务分组与共享夹具入口见 [测试目录说明](../tests/README.md)。
@@ -43,7 +54,7 @@
 前端测试通过用户可见的控件、输入和结果验证行为；工具函数测试仅覆盖对应函数。界面变更继续按项目要求进行真实浏览器交互验证。依据 [Testing Library 原则](https://testing-library.com/docs/guiding-principles)和 [Vitest 组件测试指南](https://vitest.dev/guide/browser/component-testing)。
 
 - `pnpm test`：运行 `tests/**/*.test.{ts,js}`，并发上限为 4 个 worker，低核机器按可用并行度降低。
-- `pnpm exec vitest run --config config/vitest.config.ts tests/<文件>.test.ts`：修改期间运行相关用例。
+- `pnpm test tests/plugins/<模块>/`：修改期间运行相关模块；也可传入具体测试文件路径。
 - `pnpm typecheck`：检查运行时代码和 TypeScript 测试，包含未使用声明检查。
 - 修改运行时后端、共享运行时类型或托管环境变量后运行 `pnpm build`；仅改管理前端时运行 `pnpm admin:typecheck`、`pnpm admin:build` 并完成浏览器验证。
 
