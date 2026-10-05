@@ -29,8 +29,6 @@ export class QqVoiceBridgeHttpError extends Error {
   }
 }
 
-const canSendRecordCache = new Map<string, boolean>();
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
@@ -148,7 +146,7 @@ export function parseQqVoiceBridgeRequest(payload: unknown): QqVoiceBridgeReques
 export async function sendVoiceByBridge(ctx: Context, request: QqVoiceBridgeRequest): Promise<QqVoiceBridgeResponse> {
   const {
     createAudioDataUri,
-    ensureCanSendRecord,
+    refreshCanSendRecord,
     isVoiceOutputConfigured,
     normalizeVoiceSynthesisText,
     pickVoiceStyle,
@@ -177,7 +175,7 @@ export async function sendVoiceByBridge(ctx: Context, request: QqVoiceBridgeRequ
   if (typeof bot.internal?._request !== 'function') {
     throw new QqVoiceBridgeHttpError(503, 'bot_unavailable', 'current onebot rpc transport is not ready');
   }
-  const canSendRecord = await ensureCanSendRecord(bot, canSendRecordCache, true);
+  const canSendRecord = await refreshCanSendRecord(bot);
   if (!canSendRecord) {
     throw new QqVoiceBridgeHttpError(409, 'record_unavailable', 'current bot cannot send voice records');
   }

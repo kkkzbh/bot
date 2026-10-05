@@ -11,6 +11,7 @@ export { deliverStandaloneReplyPlan } from './delivery/deliver.js';
 export {
   createAudioDataUri,
   ensureCanSendRecord,
+  refreshCanSendRecord,
   isVoiceOutputConfigured,
   resolveReplyCapabilitySnapshot,
   synthesizeVoice,

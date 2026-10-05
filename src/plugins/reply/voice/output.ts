@@ -229,6 +229,11 @@ export async function ensureCanSendRecord(
   return result;
 }
 
+/** Probes the bot again and records the answer in the cache reply deliveries consult. */
+export function refreshCanSendRecord(bot: OneBotBotLike): Promise<boolean> {
+  return ensureCanSendRecord(bot, sharedReplyTransportCanSendRecordCache, true);
+}
+
 export function isVoiceOutputConfigured(runtime: RuntimeConfig): boolean {
   return Boolean(runtime.ttsBaseUrl);
 }
