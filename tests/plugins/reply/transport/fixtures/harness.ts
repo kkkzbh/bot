@@ -3,7 +3,7 @@ import type { ModelRuntimeSnapshot } from '../../../../../src/plugins/model-conf
 import { REPLY_DELIVERY_CHECKPOINT_TABLE, type ReplyDeliveryCheckpointRecord } from '../../../../../src/plugins/reply/delivery/checkpoint-store.js';
 import { apply } from '../../../../../src/plugins/reply/index.js';
 import { createTestModelRuntime, type TestModelRuntimeOptions } from '../../../../support/model-runtime-fixture.js';
-import { nativeStructuredReplyContent } from '../structured-reply-fixture.js';
+import { nativeStructuredReplyContent } from './structured-reply.js';
 
 type Middleware = (session: Record<string, any>, next: () => Promise<unknown>) => Promise<unknown>;
 

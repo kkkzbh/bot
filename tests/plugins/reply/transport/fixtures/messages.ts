@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 import { encodeChatReplyV1 } from '../../../../../src/plugins/reply/pipeline/chat-reply-v1.js';
-import { nativeStructuredReplyContent, type TestStructuredReply } from '../structured-reply-fixture.js';
+import { nativeStructuredReplyContent, type TestStructuredReply } from './structured-reply.js';
 
 function createTestWav(durationMs = 100): ArrayBuffer {
   const sampleRate = 8_000;

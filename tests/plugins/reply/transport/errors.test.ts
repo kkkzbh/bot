@@ -5,7 +5,7 @@ import { createHarness } from './fixtures/harness.js';
 import { createExecutorInputMessage, createPluginConversation, createRawReplyResponse, createNativeReplyResponse, createSession, extractSentMessagePayloads, flushMicrotasks } from './fixtures/messages.js';
 import {
   nativeStructuredReplyEnvelope
-} from './structured-reply-fixture.js';
+} from './fixtures/structured-reply.js';
 
 describe('reply transport / errors', () => {
   it('surfaces history normalization failures after send without sending a second user-visible reply', async () => {
