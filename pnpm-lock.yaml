@@ -52,9 +52,6 @@ importers:
       '@napi-rs/canvas':
         specifier: ^0.1.97
         version: 0.1.97
-      '@qqbot/console-assets':
-        specifier: link:dist/console
-        version: link:dist/console
       '@qqbot/koishi-plugin-admin-api':
         specifier: link:dist/plugins/admin-api
         version: link:dist/plugins/admin-api

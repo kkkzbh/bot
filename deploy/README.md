@@ -120,6 +120,11 @@ authentication, context presets and one operations page containing services and 
 Koishi's native Logs page, and voice synthesis diagnostics appear on the voice plugin's
 own Config page.
 
+The management-console plugin owns its frontend source in
+`src/plugins/management-console/client/` and ships its Console entry and styles in
+`dist/plugins/management-console/client/`. The Console serves those resources through
+the installed `@qqbot/koishi-plugin-management-console` package link.
+
 Ordinary plugin configuration, including natural triggers, uses the native Config page.
 Environment values referenced by `${{ env.NAME }}` there are deployment secrets kept in
 `/opt/qqbot/shared/.env.server` and edited over SSH; explicit values entered in Config

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reactive } from 'vue';
-import { ModelCatalogState, type CatalogEntry } from '../apps/admin-web/src/pages/model-catalog-state.js';
+import { ModelCatalogState, type CatalogEntry } from '../src/plugins/management-console/client/src/pages/model-catalog-state.js';
 import type { ModelCatalogResponse } from '../src/admin/contracts/index.js';
 
 const catalog = (connectionId: string): ModelCatalogResponse => ({ connectionId, fetchedAt: new Date().toISOString(), models: [] });

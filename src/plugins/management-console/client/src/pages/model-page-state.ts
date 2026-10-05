@@ -3,7 +3,7 @@ import type {
   ModelConfigAdminAggregate,
   ModelConfigDraft,
   ModelConfigPutInput,
-} from '../../../../src/admin/contracts/index.js';
+} from '../../../../../admin/contracts/index.js';
 import {
   AGENT_OVERRIDE_ALLOWED_MODES,
   WORKLOAD_ALLOWED_MODES,
@@ -14,7 +14,7 @@ import {
   ModelDefinition,
   ModelWorkload,
   SecretOperation,
-} from '../../../../src/plugins/model-config/types.js';
+} from '../../../../model-config/types.js';
 
 export type SecretDraft = {
   operation: SecretOperation['operation'];

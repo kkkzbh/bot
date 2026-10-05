@@ -15,7 +15,7 @@
         "src/*"
       ],
       "@contracts": [
-        "../../src/admin/contracts/index.ts"
+        "../../../admin/contracts/index.ts"
       ],
       "@koishijs/client": [
         "src/native-client.d.ts"
@@ -30,6 +30,6 @@
   "include": [
     "src/**/*.ts",
     "src/**/*.vue",
-    "../../src/admin/contracts/**/*.ts"
+    "../../../admin/contracts/**/*.ts"
   ]
 }

@@ -6,7 +6,7 @@ import {
   readdirSync,
   statSync,
 } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 let ContextPresetDefinitionV1Schema, RolePresetDefinitionV1Schema;
 import YAML from 'yaml';
 import { pathToFileURL } from 'node:url';
@@ -128,18 +128,17 @@ async function main() {
     if (!fileExists(manifestPath)) missing.push(manifestPath);
   }
 
-  if (specs.some((spec) => spec.split(':')[0] === '@qqbot/admin-api')) {
-    for (const assetPath of [
-      join(distDir, 'console/index.js'),
-      join(distDir, 'console/package.json'),
-      join(distDir, 'console/style.css'),
-      join(distDir, 'control/main.js'),
-    ]) {
+  const pluginNames = new Set(specs.map((spec) => spec.replace(/^~/, '').split(':')[0]));
+  if (pluginNames.has('@qqbot/management-console')) {
+    const clientDir = join(dirname(artifactPathForSpec(distDir, '@qqbot/management-console')), 'client');
+    for (const assetPath of [join(clientDir, 'index.js'), join(clientDir, 'style.css')]) {
       if (!fileExists(assetPath)) {
         missing.push(assetPath);
       }
     }
-
+  }
+  if (pluginNames.has('@qqbot/admin-api') && !fileExists(join(distDir, 'control/main.js'))) {
+    missing.push(join(distDir, 'control/main.js'));
   }
 
   if (missing.length > 0) {

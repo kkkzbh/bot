@@ -1,4 +1,4 @@
-import type { BotServiceRuntimeState } from '../../../../src/types/admin.js';
+import type { BotServiceRuntimeState } from '../../../../../types/admin.js';
 import { defineStore } from 'pinia';
 
 export type ApplyState = {

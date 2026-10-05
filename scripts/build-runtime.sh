@@ -9,7 +9,7 @@ mkdir -p "$TMP_ROOT"
 
 BUILD_ROOT="$(mktemp -d "${TMP_ROOT}/runtime-build-XXXXXX")"
 STAGE_DIST="${BUILD_ROOT}/dist"
-STAGE_ADMIN_DIR="${STAGE_DIST}/console"
+STAGE_CONSOLE_CLIENT_DIR="${STAGE_DIST}/plugins/management-console/client"
 NEXT_DIST="${TMP_ROOT}/dist-next-$$"
 PREVIOUS_DIST="${TMP_ROOT}/dist-previous-$$"
 SWAP_STARTED=0
@@ -34,10 +34,7 @@ node scripts/check-feature-command-boundaries.mjs
 pnpm exec tsc -p config/tsconfig.build.json --noEmit
 pnpm exec tsc -p config/tsconfig.build.json --module NodeNext --moduleResolution NodeNext --noCheck --outDir "$STAGE_DIST"
 node ./scripts/package-local-plugins.mjs "$STAGE_DIST"
-QQBOT_ADMIN_OUT_DIR="$STAGE_ADMIN_DIR" pnpm admin:build
-cat > "$STAGE_ADMIN_DIR/package.json" <<'JSON'
-{"name":"@qqbot/console-assets","version":"1.0.0","private":true,"type":"module"}
-JSON
+QQBOT_CONSOLE_CLIENT_OUT_DIR="$STAGE_CONSOLE_CLIENT_DIR" pnpm admin:build
 mkdir -p "$STAGE_DIST/plugins/genshin/assets"
 cp -R "$ROOT_DIR/src/plugins/genshin/assets/." "$STAGE_DIST/plugins/genshin/assets/"
 mkdir -p "$STAGE_DIST/plugins/hbu-jw/assets"

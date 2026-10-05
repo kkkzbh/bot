@@ -78,8 +78,8 @@ describe('runtime startup contract', () => {
         mkdir -p "$2"
         printf 'compiled' > "$2/current.txt"
       else
-        mkdir -p "$QQBOT_ADMIN_OUT_DIR"
-        printf '<html></html>' > "$QQBOT_ADMIN_OUT_DIR/index.js"
+        mkdir -p "$QQBOT_CONSOLE_CLIENT_OUT_DIR"
+        printf 'export default () => {}' > "$QQBOT_CONSOLE_CLIENT_OUT_DIR/index.js"
       fi
     `);
     executable('bin/node', `
@@ -91,7 +91,7 @@ describe('runtime startup contract', () => {
       if [[ "$1" == ./scripts/package-local-plugins.mjs ]]; then test -f "$2/current.txt"; exit; fi
       while [[ "$1" != --dist ]]; do shift; done
       test -f "$2/current.txt"
-      test -f "$2/console/index.js"
+      test -f "$2/plugins/management-console/client/index.js"
     `);
     const result = spawnSync('bash', [join(dir, 'scripts/build-runtime.sh')], {
       encoding: 'utf8', env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
@@ -102,7 +102,7 @@ describe('runtime startup contract', () => {
     if (failure === 'none') expect(readFileSync(join(dir, 'dist/current.txt'), 'utf8')).toBe('compiled');
   });
 
-  it('verifies local dist plugin artifacts and Console extension assets', () => {
+  it.each([false, true])('verifies Console plugin assets independently of admin API (admin API=%s)', (withAdminApi) => {
     const dir = createTempDir();
     const configPath = join(dir, 'koishi.yml');
     const distDir = join(dir, 'dist');
@@ -114,7 +114,8 @@ describe('runtime startup contract', () => {
       [
         'plugins:',
         '  group:qqbot:',
-        '    "@qqbot/admin-api:admin-api": {}',
+        '    "@qqbot/management-console:management-console": {}',
+        ...(withAdminApi ? ['    "@qqbot/admin-api:admin-api": {}'] : []),
         '    "@qqbot/reply:voice": {}',
       ].join('\n'),
       'utf8',
@@ -126,12 +127,11 @@ describe('runtime startup contract', () => {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     }).outputText);
     symlinkSync(resolve('node_modules'), join(dir, 'node_modules'));
-    mkdirSync(join(distDir, 'plugins/admin-api'), { recursive: true });
-    mkdirSync(join(distDir, 'plugins/reply'), { recursive: true });
-    writeFileSync(join(distDir, 'plugins/admin-api/index.js'), 'export {}\n', 'utf8');
-    writeFileSync(join(distDir, 'plugins/reply/index.js'), 'export {}\n', 'utf8');
-    writeFileSync(join(distDir, 'plugins/admin-api/package.json'), '{"main":"index.js"}');
-    writeFileSync(join(distDir, 'plugins/reply/package.json'), '{"main":"index.js"}');
+    for (const name of ['management-console', 'reply', ...(withAdminApi ? ['admin-api'] : [])]) {
+      mkdirSync(join(distDir, 'plugins', name), { recursive: true });
+      writeFileSync(join(distDir, 'plugins', name, 'index.js'), 'export {}\n', 'utf8');
+      writeFileSync(join(distDir, 'plugins', name, 'package.json'), '{"main":"index.js"}');
+    }
     mkdirSync(join(dir, 'data/chathub/context-presets'), { recursive: true });
     mkdirSync(join(dir, 'data/chathub/role-presets'), { recursive: true });
     copyFileSync(
@@ -150,18 +150,18 @@ describe('runtime startup contract', () => {
 
     expect(missingClient.status).toBe(1);
     expect(missingClient.stderr).toContain('Runtime artifacts are missing');
-    expect(missingClient.stderr).toContain('console/index.js');
+    expect(missingClient.stderr).toContain('plugins/management-console/client/index.js');
+    expect(missingClient.stderr).toContain('plugins/management-console/client/style.css');
     expect(missingClient.stderr).toContain('Run: pnpm build');
 
-    mkdirSync(join(distDir, 'console'), { recursive: true });
-    writeFileSync(join(distDir, 'console/index.js'), 'export {}\n', 'utf8');
-    writeFileSync(join(distDir, 'console/package.json'), '{"name":"@qqbot/console-assets"}', 'utf8');
-    mkdirSync(join(distDir, 'console'), { recursive: true });
-    writeFileSync(join(distDir, 'console/index.js'), 'export {}\n', 'utf8');
-    writeFileSync(join(distDir, 'console/style.css'), 'body{}\n', 'utf8');
-    mkdirSync(join(distDir, 'control'), { recursive: true });
-    writeFileSync(join(distDir, 'control/main.js'), 'export {}\n', 'utf8');
-    mkdirSync(join(distDir, 'tools'), { recursive: true });
+    const clientDir = join(distDir, 'plugins/management-console/client');
+    mkdirSync(clientDir, { recursive: true });
+    writeFileSync(join(clientDir, 'index.js'), 'export default () => {}\n', 'utf8');
+    writeFileSync(join(clientDir, 'style.css'), 'body{}\n', 'utf8');
+    if (withAdminApi) {
+      mkdirSync(join(distDir, 'control'), { recursive: true });
+      writeFileSync(join(distDir, 'control/main.js'), 'export {}\n', 'utf8');
+    }
 
     const ok = spawnSync(process.execPath, [scriptPath, '--config', configPath, '--dist', distDir], {
       cwd: dir,
@@ -169,14 +169,7 @@ describe('runtime startup contract', () => {
     });
 
     expect(ok.status).toBe(0);
-    expect(ok.stdout).toContain('Runtime artifacts verified: 2 local plugins');
-
-    mkdirSync(join(distDir, 'plugins/memory'), { recursive: true });
-    writeFileSync(
-      join(distDir, 'plugins/memory/migration.js'),
-      'export function runLegacyMemoryMigration() {}\n',
-      'utf8',
-    );
+    expect(ok.stdout).toContain(`Runtime artifacts verified: ${withAdminApi ? 3 : 2} local plugins`);
     rmSync(join(dir, 'data/chathub/context-presets/sakiko.yml'));
     const emptyCatalog = spawnSync(
       process.execPath,

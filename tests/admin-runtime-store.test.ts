@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { useRuntimeStore } from '../apps/admin-web/src/stores/runtime.js';
+import { useRuntimeStore } from '../src/plugins/management-console/client/src/stores/runtime.js';
 
 describe('admin runtime shell state', () => {
   beforeEach(() => {

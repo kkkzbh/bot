@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { BotApplicationStatus, BotServiceRuntimeState, BotServiceUnit, OperationalEventItem } from '@contracts';
-import type { AdminAuthStatus, AdminTtsHealthStatus } from '../../../../src/types/admin.js';
+import type { AdminAuthStatus, AdminTtsHealthStatus } from '../../../../../types/admin.js';
 import { ArrowRight, AudioLines, BookOpen, Cable, CircleCheck, GraduationCap, Gamepad2, MessageCircleMore, MessagesSquare, Puzzle, ToggleRight, Wrench } from '@lucide/vue';
 import { rawApi } from '@/api/client';
 import { useRuntimeStore } from '@/stores/runtime';

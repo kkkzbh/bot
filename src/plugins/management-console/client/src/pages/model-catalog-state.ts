@@ -1,4 +1,4 @@
-import type { ModelCatalogResponse } from '../../../../src/admin/contracts/index.js';
+import type { ModelCatalogResponse } from '../../../../../admin/contracts/index.js';
 
 export interface CatalogEntry {
   source: string;

@@ -22,7 +22,7 @@ import {
   trimUnreferencedCatalogModels,
   withModelRequestMode,
   withStructuredOutputProtocol,
-} from '../apps/admin-web/src/pages/model-page-state.js';
+} from '../src/plugins/management-console/client/src/pages/model-page-state.js';
 
 function aggregate(): ModelConfigAdminAggregate {
   return {

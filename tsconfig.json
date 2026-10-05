@@ -20,5 +20,8 @@
     "src/**/*.ts",
     "src/**/*.d.ts",
     "tests/**/*.ts"
+  ],
+  "exclude": [
+    "src/plugins/management-console/client"
   ]
 }

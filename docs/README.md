@@ -28,7 +28,8 @@
 
 ## 本地目录与清理
 
-- `src/`、`apps/`、`tests/`、`scripts/`、`deploy/`、`config/`、`docker/` 与 `docs/` 保留一级入口。
+- `src/`、`tests/`、`scripts/`、`deploy/`、`config/`、`docker/` 与 `docs/` 保留一级入口。
+- 控制台前端源码和构建配置由 `src/plugins/management-console/client/` 管理，前端资源随插件构建到 `dist/plugins/management-console/client/`。
 - `config/` 保存环境模板、后端构建配置与测试配置；通过项目脚本显式加载。根目录的 `tsconfig.json` 供编辑器发现，`koishi.yml` 与真实环境文件保留运行入口。
 - `data/fonts/` 保存本地字体素材。
 - `dist/` 和 `node_modules/` 是构建与依赖工具的固定入口，可通过构建和安装重建。

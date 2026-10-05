@@ -5,6 +5,7 @@
     "../src/**/*.d.ts"
   ],
   "exclude": [
-    "../tests"
+    "../tests",
+    "../src/plugins/management-console/client"
   ]
 }
