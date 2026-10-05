@@ -133,8 +133,8 @@ import {
 const logger = new Logger('qq-voice');
 export const name = 'qq-voice';
 export const inject = {
-  required: ['chatluna', 'database', 'featurePolicy', 'modelConfig', 'naturalTriggerConfig', 'toolPolicy', 'promptFragmentPolicy', 'qqbotAttachment'],
-  optional: ['chatluna_web', 'chatluna_agent', 'realtimeWindow', 'qqbotPresets'],
+  required: ['chatluna', 'database', 'featurePolicy', 'modelConfig', 'toolPolicy', 'promptFragmentPolicy', 'qqbotAttachment'],
+  optional: ['chatluna_web', 'chatluna_agent', 'realtimeWindow', 'qqbotPresets', 'naturalTriggerConfig'],
 } as const;
 
 function isReplyPlanSessionAvailable(session: Session): boolean {
@@ -159,10 +159,6 @@ export function apply(ctx: Context, config: Config = {}): void {
   const modelConfig = services.modelConfig;
   if (!modelConfig) {
     throw new Error('qq-voice requires modelConfig service.');
-  }
-  const naturalTriggerConfig = services.naturalTriggerConfig;
-  if (!naturalTriggerConfig) {
-    throw new Error('qq-voice requires naturalTriggerConfig service.');
   }
   if (!services.toolPolicy) {
     throw new Error('qq-voice requires toolPolicy service.');
@@ -469,7 +465,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (!session.content || !extractFirstIncomingVoice(session.content)) return next();
       const admitted = await shouldHandleIncomingVoiceInput({
         runtime,
-        naturalTriggerConfig,
+        naturalTriggerConfig: services.naturalTriggerConfig,
         session,
       });
       if (!admitted) return next();

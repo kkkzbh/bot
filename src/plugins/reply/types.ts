@@ -7,7 +7,7 @@ import { type BotMessageContent, type OutboundMessageSegment } from '../../share
 import { type QqbotChatLunaContextOptionsLike } from '../../shared/chatluna/conversation.js';
 import { type MainChatReplyOutputContract } from '../../shared/llm/index.js';
 import { type ModelConfigService, type ResolvedModelTarget } from '../../model-config/index.js';
-import type { NaturalTriggerConfigService } from '../natural-trigger-config/index.js';
+import type { NaturalTriggerConfigService } from '../triggers/group-natural/index.js';
 import { type ReplyRoute, type TurnContext } from './pipeline/types.js';
 import { type ModalityPreferenceDatabase } from './modality/preference-store.js';
 import { ExplicitModalityInvariantError } from './modality/explicit-invariant.js';

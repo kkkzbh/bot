@@ -186,7 +186,7 @@ const keep = new Set([
   '@qqbot/admin-api:admin-api',
   'database-sqlite:database',
   '@qqbot/model-runtime:model-runtime',
-  '@qqbot/natural-trigger-config:natural-trigger-config',
+  '@qqbot/triggers-group-natural:natural-trigger-config',
   '@qqbot/prompt-fragment-policy:prompt-fragment-policy',
   '@qqbot/feature-policy:feature-policy',
   '@qqbot/tool-policy:tool-policy',

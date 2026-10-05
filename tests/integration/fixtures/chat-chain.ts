@@ -10,7 +10,7 @@ import { apply as applySticker, Config as StickerConfig } from '../../../src/plu
 import { apply as applyAttachment, Config as AttachmentConfig } from '../../../src/plugins/attachment/index.js';
 import { apply as applyMemory, Config as MemoryConfig } from '../../../src/plugins/memory/index.js';
 import { apply as applyNativeFeatureChat } from '../../../src/plugins/native-feature-chat/index.js';
-import { apply as applyGroupNatural } from '../../../src/plugins/triggers/group-natural/index.js';
+import { apply as applyGroupNatural, Config as GroupNaturalConfig } from '../../../src/plugins/triggers/group-natural/index.js';
 
 const require = createRequire(__filename);
 
@@ -114,7 +114,7 @@ export async function createChatChainHarness(plugins: ChatChainPlugin[]) {
     attachment: () => applyAttachment(ctx as never, configure(AttachmentConfig, '@qqbot/attachment')),
     memory: () => applyMemory(ctx as never, configure(MemoryConfig, '@qqbot/memory')),
     'native-feature-chat': () => applyNativeFeatureChat(ctx as never, {}),
-    'group-natural': () => applyGroupNatural(ctx as never),
+    'group-natural': () => applyGroupNatural(ctx as never, configure(GroupNaturalConfig, '@qqbot/triggers-group-natural')),
   };
   for (const plugin of plugins) appliers[plugin]();
   // Koishi enters an injected scope once every service it names is available.

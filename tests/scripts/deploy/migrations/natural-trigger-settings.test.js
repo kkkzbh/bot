@@ -5,7 +5,7 @@ vi.mock('koishi', async () => {
   return createRequire(import.meta.url)('koishi');
 });
 import { migrateNaturalTriggerSettings as migrateWith } from '../../../../scripts/deploy/migrations/migrate-natural-trigger-settings.mjs';
-import * as naturalTriggerConfig from '../../../../src/plugins/natural-trigger-config/index.js';
+import * as naturalTriggerConfig from '../../../../src/plugins/triggers/group-natural/index.js';
 
 const migrateNaturalTriggerSettings = (source, env, baseDir, read) => migrateWith(source, env, baseDir, read, () => naturalTriggerConfig);
 const key = '~@qqbot/natural-trigger-config:custom';

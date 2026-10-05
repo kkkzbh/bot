@@ -1,4 +1,4 @@
-import { naturalTriggerConfigSchema, type NaturalTriggerConfig, type NaturalTriggerRuntimeSnapshot } from './types.js';
+import { naturalTriggerConfigSchema, type NaturalTriggerConfig, type NaturalTriggerRuntimeSnapshot } from './config.js';
 
 /** One immutable snapshot per plugin lifecycle; native Config owns persistence. */
 export class NaturalTriggerConfigService {

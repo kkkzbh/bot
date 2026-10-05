@@ -6,7 +6,7 @@ describe('qq voice config wiring', () => {
     const plugins = readConfiguredPlugins();
     const pluginOrder = Object.keys(plugins);
     const voiceIndex = pluginOrder.indexOf('@qqbot/reply:voice');
-    const triggerIndex = pluginOrder.indexOf('@qqbot/triggers-group-natural:natural-trigger');
+    const triggerIndex = pluginOrder.indexOf('@qqbot/triggers-group-natural:natural-trigger-config');
     const chatlunaIndex = pluginOrder.indexOf('chatluna:chat');
     const commonIndex = pluginOrder.indexOf('chatluna-plugin-common:common-tools');
 

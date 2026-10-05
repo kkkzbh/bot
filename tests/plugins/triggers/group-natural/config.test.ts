@@ -4,14 +4,15 @@ vi.mock('koishi', async () => {
   return createRequire(import.meta.url)('koishi');
 });
 import { Context } from 'koishi';
-import { Config, apply } from '../../../src/plugins/natural-trigger-config/index.js';
+import * as naturalTrigger from '../../../../src/plugins/triggers/group-natural/index.js';
+import { Config } from '../../../../src/plugins/triggers/group-natural/index.js';
 import {
   NaturalTriggerConfigService,
-} from '../../../src/plugins/natural-trigger-config/service.js';
+} from '../../../../src/plugins/triggers/group-natural/config-service.js';
 import {
   naturalTriggerConfigSchema,
   type NaturalTriggerConfig,
-} from '../../../src/plugins/natural-trigger-config/types.js';
+} from '../../../../src/plugins/triggers/group-natural/config.js';
 
 function config(): NaturalTriggerConfig {
   return {
@@ -45,11 +46,12 @@ function config(): NaturalTriggerConfig {
 describe('natural trigger config domain', () => {
   it('publishes new settings to dependent plugins on native configuration reload', async () => {
     const ctx = new Context();
+    ctx.provide('chatluna', {}, true);
     const received: boolean[] = [];
     ctx.plugin({ name: 'trigger-consumer', inject: ['naturalTriggerConfig'], apply(scope) {
       received.push(scope.naturalTriggerConfig.getRuntimeSnapshot().config.enabled);
     } });
-    const fork = ctx.plugin({ name: 'trigger-config-test', Config, apply }, config())!;
+    const fork = ctx.plugin(naturalTrigger as never, config())!;
     await ctx.start();
     try {
       await vi.waitFor(() => expect(received).toEqual([true]));

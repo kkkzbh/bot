@@ -103,9 +103,6 @@ importers:
       '@qqbot/koishi-plugin-native-feature-chat':
         specifier: link:dist/plugins/native-feature-chat
         version: link:dist/plugins/native-feature-chat
-      '@qqbot/koishi-plugin-natural-trigger-config':
-        specifier: link:dist/plugins/natural-trigger-config
-        version: link:dist/plugins/natural-trigger-config
       '@qqbot/koishi-plugin-oj-tools':
         specifier: link:dist/plugins/oj-tools
         version: link:dist/plugins/oj-tools

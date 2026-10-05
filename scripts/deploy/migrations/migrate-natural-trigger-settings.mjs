@@ -8,7 +8,7 @@ import { z } from 'zod';
 // The installer runs against the built application; tests pass the source schema.
 // The model-based decision stage was retired; its threshold has no successor.
 const RETIRED_FIELDS = ['modelDecision'];
-const builtModule = () => createRequire(import.meta.url)('../../../dist/plugins/natural-trigger-config/index.js');
+const builtModule = () => createRequire(import.meta.url)('../../../dist/plugins/triggers/group-natural/index.js');
 // Legacy files predate these settings; they start from the plugin defaults.
 function withAddedSettings(config, defaults) {
   if (!config || typeof config !== 'object') return config;

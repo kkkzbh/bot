@@ -1,8 +1,6 @@
-import type { NaturalTriggerConfig } from '../../natural-trigger-config/index.js';
+import type { NaturalTriggerConfig } from './config.js';
 
-/** Signals that let the bot join without being named, strongest first. */
-export const CANDIDATE_REASONS = ['focus', 'rule', 'activity', 'random'] as const;
-export type CandidateReason = typeof CANDIDATE_REASONS[number];
+import { CANDIDATE_REASONS, type CandidateReason } from '../../../shared/natural-trigger-state.js';
 
 const HOUR_MS = 3_600_000;
 

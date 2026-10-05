@@ -1,7 +1,7 @@
 import { h } from 'koishi';
 import { extractTextContentWithoutVoice, isVoiceInputRuntimeAvailable } from '../../../shared/voice/index.js';
 import { normalizeGroupId } from '../../../shared/group-id.js';
-import type { NaturalTriggerConfigService } from '../../natural-trigger-config/index.js';
+import type { NaturalTriggerConfigService } from '../../triggers/group-natural/index.js';
 import { type RuntimeConfig } from '../config.js';
 import { type IncomingElementLike, type QqVoiceState, type SessionWithVoiceState } from '../types.js';
 
@@ -44,7 +44,8 @@ function isIncomingGroupVoiceExplicitlyAddressed(session: SessionWithVoiceState)
 
 export async function shouldHandleIncomingVoiceInput(args: {
   runtime: RuntimeConfig;
-  naturalTriggerConfig: NaturalTriggerConfigService;
+  /** Absent while the natural trigger plugin is disabled. */
+  naturalTriggerConfig: NaturalTriggerConfigService | undefined;
   session: SessionWithVoiceState;
 }): Promise<boolean> {
   const { runtime, naturalTriggerConfig, session } = args;
@@ -52,7 +53,8 @@ export async function shouldHandleIncomingVoiceInput(args: {
   if (session.isDirect) return true;
   if (isIncomingGroupVoiceExplicitlyAddressed(session)) return true;
 
-  const naturalTrigger = naturalTriggerConfig.getRuntimeSnapshot();
+  const naturalTrigger = naturalTriggerConfig?.getRuntimeSnapshot();
+  if (!naturalTrigger) return false;
   if (!naturalTrigger.config.enabled || !naturalTrigger.config.voiceAdmission.enabled) return false;
   const groupId = resolveIncomingGroupId(session);
   return Boolean(groupId && naturalTrigger.allowedGroupIds.has(groupId));

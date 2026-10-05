@@ -1,4 +1,9 @@
-import type { CandidateReason } from './participation.js';
+/**
+ * How the natural trigger admitted a group message, carried on the session for reply's prompt.
+ * Candidate reasons let the bot join without being named, strongest first.
+ */
+export const CANDIDATE_REASONS = ['focus', 'rule', 'activity', 'random'] as const;
+export type CandidateReason = typeof CANDIDATE_REASONS[number];
 
 export type NaturalTriggerReason = 'alias' | 'quote' | CandidateReason;
 

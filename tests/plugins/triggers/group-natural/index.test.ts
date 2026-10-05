@@ -4,11 +4,12 @@ import {
   GroupReplyScheduler,
   inject,
 } from '../../../../src/plugins/triggers/group-natural/index.js';
-import type { NaturalTriggerConfig } from '../../../../src/plugins/natural-trigger-config/index.js';
-import type { NaturalTriggerState } from '../../../../src/plugins/triggers/group-natural/state.js';
+import type { NaturalTriggerConfig } from '../../../../src/plugins/triggers/group-natural/index.js';
+import type { NaturalTriggerState } from '../../../../src/shared/natural-trigger-state.js';
 
 vi.mock('koishi', () => {
-  const node = { description: () => node };
+  // Any Schema builder chain evaluates to the same inert node.
+  const node: any = new Proxy(function schema() {}, { get: () => node, apply: () => node });
   return {
     Context: class {},
     Logger: class {
@@ -16,7 +17,7 @@ vi.mock('koishi', () => {
       debug(): void {}
       warn(): void {}
     },
-    Schema: { object: () => node },
+    Schema: node,
   };
 });
 
@@ -76,19 +77,15 @@ function createHarness(options: {
     }),
     setInterval: vi.fn(),
     chatluna: { registerAllowReplyResolver },
-    naturalTriggerConfig: {
-      getRuntimeSnapshot: () => ({
-        revision: 1,
-        config,
-        allowedGroupIds: new Set(config.allowedGroupIds),
-      }),
-    },
+    provide: vi.fn(),
+    set(name: string, value: unknown) { (this as Record<string, unknown>)[name] = value; },
   };
-  apply(ctx as never);
+  apply(ctx as never, config);
   const runHook = async (name: string): Promise<void> => {
     for (const listener of listeners.get(name) ?? []) await listener();
   };
   return {
+    ctx: ctx as typeof ctx & { naturalTriggerConfig: { getRuntimeSnapshot: () => { config: NaturalTriggerConfig } } },
     config,
     middleware: middlewares[0]!,
     registerAllowReplyResolver,
@@ -141,10 +138,10 @@ describe('group natural trigger middleware', () => {
     vi.restoreAllMocks();
   });
 
-  it('requires the canonical runtime services', () => {
-    expect(inject).toEqual({
-      required: ['chatluna', 'naturalTriggerConfig'],
-    });
+  it('requires ChatLuna and provides its settings to reply as naturalTriggerConfig', () => {
+    expect(inject).toEqual({ required: ['chatluna'] });
+    const { ctx, config } = createHarness();
+    expect(ctx.naturalTriggerConfig.getRuntimeSnapshot().config).toEqual(config);
   });
 
   it('keeps groups outside the configured scope untouched', async () => {

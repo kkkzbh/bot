@@ -16,10 +16,11 @@ describe('reply transport / config', () => {
           'database',
           'featurePolicy',
           'modelConfig',
-          'naturalTriggerConfig',
           'toolPolicy',
           'qqbotAttachment',
         ]),
+        // Natural trigger settings only widen group voice admission; reply runs without them.
+        optional: expect.arrayContaining(['naturalTriggerConfig']),
       }),
     );
   });

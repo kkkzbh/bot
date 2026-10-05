@@ -216,12 +216,10 @@ plugins:
 
     group:intelligence:
       $label: 对话核心
-      "@qqbot/natural-trigger-config:natural-trigger-config":
+      "@qqbot/triggers-group-natural:natural-trigger-config":
         $label: 自然触发
         enabled: false
         allowedGroupIds: []
-      "@qqbot/triggers-group-natural:natural-trigger":
-        $label: 自然触发监听
       chatluna:chat:
         $label: ChatLuna 对话
         botNames:

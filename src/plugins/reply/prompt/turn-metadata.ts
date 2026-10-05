@@ -3,7 +3,7 @@ import type { PromptFragmentPolicyServiceLike } from '../../prompt-fragment-poli
 import { beginPromptAssemblyTurn, registerPromptFragment } from '../../../shared/prompt-context/index.js';
 import type { RoleRoutineSlot } from '../../../shared/presets/schema.js';
 import { resolveSessionDisplayName } from '../../../shared/session/index.js';
-import { getNaturalTriggerState } from '../../triggers/group-natural/index.js';
+import { getNaturalTriggerState } from '../../../shared/natural-trigger-state.js';
 import type { DialogueTurn } from '../../../types/dialogue.js';
 import {
   buildNaturalTriggerReference,
