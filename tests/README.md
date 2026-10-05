@@ -47,6 +47,9 @@
 - `plugins/reply/transport/fixtures/setup.ts`：框架入口、模拟注册、日志捕获与环境恢复。
 - `plugins/reply/transport/fixtures/harness.ts`：插件装配和可控的服务边界。
 - `plugins/reply/transport/fixtures/messages.ts`：会话、模型消息、音频与表情测试数据。
+- `plugins/reply/transport/fixtures/structured-reply.ts`：模型结构化回复的测试编码。
+
+这些用例在可控的服务边界上装配回复插件，ChatLuna、原生历史与提示片段均为模拟，因此不使用 `.integration` 后缀；回复链路与 ChatLuna 真实中间件图的协作由 `integration/chat-chain-order.integration.test.ts` 覆盖。
 
 含有框架模拟注册的 fixture 通过文件首行的副作用导入，先于运行时模块加载，再导入其辅助函数。`support/koishi-runtime-fixture.ts` 显式选择生产插件使用的 CommonJS 入口。
 
