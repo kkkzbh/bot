@@ -4,17 +4,17 @@ import { Context, Logger, Schema } from 'koishi';
 import { registerNativeModels, type NativeModelRegistration } from './native-adapter.js';
 import {
   CodexOAuthBridgeService,
-} from '../codex-oauth/index.js';
+} from '../../codex-oauth/index.js';
 import {
   CopilotOAuthBridgeService,
-} from '../copilot-oauth/index.js';
+} from '../../copilot-oauth/index.js';
 import {
   ModelConfigService,
   ModelRuntimeClient,
   OpenAiConnectionExecutor,
   type ModelConnectionExecutor,
   type ModelRuntimeSnapshot,
-} from '../model-config/index.js';
+} from '../../model-config/index.js';
 import { createChatLunaResolver } from './binding-resolver.js';
 import { startNativeAgent } from './native-agent.js';
 

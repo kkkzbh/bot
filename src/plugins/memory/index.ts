@@ -1,7 +1,7 @@
 import { Schema, type Context } from 'koishi';
 import type { ChatLunaService } from 'koishi-plugin-chatluna/services/chat';
-import type { ModelRuntimeClient } from '../model-config/index.js';
-import { contributeToDialogue } from '../shared/dialogue-contributor.js';
+import type { ModelRuntimeClient } from '../../model-config/index.js';
+import { contributeToDialogue } from '../../shared/dialogue-contributor.js';
 import type { MemoryConfig } from '../../types/memory.js';
 import type { MemoryAdminServiceLike } from '../../admin/contracts/memory.js';
 import { MemoryAdminService } from './admin.js';

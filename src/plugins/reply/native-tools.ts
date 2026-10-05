@@ -2,7 +2,7 @@ import type {} from 'koishi-plugin-chatluna-agent';
 import type { Context, Session } from 'koishi';
 import type { ChatLunaService } from 'koishi-plugin-chatluna/services/chat';
 import type { ResolveAllowedToolsOptions, ToolRouteProfile } from '../../types/tool-policy.js';
-import { createAllowToolMask } from '../shared/tool-mask.js';
+import { createAllowToolMask } from '../../shared/tool-mask.js';
 
 export async function resolveNativeToolMask(ctx: Context, session: Session, route: ToolRouteProfile, room: ResolveAllowedToolsOptions['room']) {
   const service = ctx.get('chatluna') as ChatLunaService;

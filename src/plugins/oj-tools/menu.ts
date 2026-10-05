@@ -1,4 +1,4 @@
-import { renderFeatureMenuImage, type FeatureMenuPuppeteerLike, type FeatureMenuView } from '../shared/feature-menu.js';
+import { renderFeatureMenuImage, type FeatureMenuPuppeteerLike, type FeatureMenuView } from '../../shared/feature-menu.js';
 
 export function buildCodeforcesMenuView(): FeatureMenuView {
   return {

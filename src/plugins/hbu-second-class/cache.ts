@@ -1,6 +1,6 @@
 import type { Context } from 'koishi';
 import type { CampusAuthDatabase } from '../campus-auth-core/index.js';
-import { VersionedJsonCache, type VersionedQueryResult } from '../shared/versioned-json-cache.js';
+import { VersionedJsonCache, type VersionedQueryResult } from '../../shared/versioned-json-cache.js';
 import { SecondClassApiError } from './types.js';
 
 export const SECOND_CLASS_CACHE_FALLBACK_MAX_AGE_MS = 183 * 86_400_000;

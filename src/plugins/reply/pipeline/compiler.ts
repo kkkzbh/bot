@@ -5,7 +5,7 @@ import {
   type StructuredReply,
   unwrapNativeStructuredReplyEnvelope,
 } from './types.js';
-import type { ReplyOutputProtocol } from '../../shared/llm/reply-output-contract.js';
+import type { ReplyOutputProtocol } from '../../../shared/llm/reply-output-contract.js';
 import { ChatReplyV1ParseError, ChatReplyV1Parser } from './chat-reply-v1.js';
 
 const PROVIDER_RESPONSE_DIAGNOSTIC_KEY = '__chatluna_provider_response_diagnostic_v1';

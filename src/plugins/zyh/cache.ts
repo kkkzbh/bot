@@ -3,7 +3,7 @@ import type { CampusAuthDatabase } from '../campus-auth-core/index.js';
 import {
   VersionedJsonCache,
   type VersionedQueryResult,
-} from '../shared/versioned-json-cache.js';
+} from '../../shared/versioned-json-cache.js';
 import { ZyhApiError } from './types.js';
 
 export const ZYH_CACHE_FALLBACK_MAX_AGE_MS = 183 * 86_400_000;

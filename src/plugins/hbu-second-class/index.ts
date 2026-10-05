@@ -1,4 +1,4 @@
-import { featureReply, featureFailure } from '../shared/feature-reply.js';
+import { featureReply, featureFailure } from '../../shared/feature-reply.js';
 import { Context, h, Logger, Schema, type Fragment } from 'koishi';
 import type { CampusAuthServiceLike } from '../../types/campus-auth.js';
 import type { NativeFeatureChatServiceLike } from '../../types/native-feature-chat.js';
@@ -9,8 +9,8 @@ import {
   CAMPUS_AUTH_PROVIDER_SECOND_CLASS,
   CampusAuthUserError,
 } from '../campus-auth-core/index.js';
-import { CampusOwnerError, resolveCampusOwnerIdentity } from '../shared/campus-owner.js';
-import { FeatureCommands, unhandledFeatureCommand } from '../shared/feature-commands.js';
+import { CampusOwnerError, resolveCampusOwnerIdentity } from '../../shared/campus-owner.js';
+import { FeatureCommands, unhandledFeatureCommand } from '../../shared/feature-commands.js';
 import { ensureSecondClassCacheTables, SecondClassCache } from './cache.js';
 import { SecondClassHttpClient } from './client.js';
 import { HbuSecondClassMenuService, type HbuSecondClassMenuPuppeteerLike } from './menu.js';

@@ -1,12 +1,12 @@
 import { Context, Schema, h } from 'koishi';
 import { CodeforcesProvider, type ContestQueryMode } from './provider.js';
-import type { FeatureMenuPuppeteerLike } from '../shared/feature-menu.js';
+import type { FeatureMenuPuppeteerLike } from '../../shared/feature-menu.js';
 import { buildCodeforcesMenuView, renderCodeforcesMenu } from './menu.js';
 import { renderCodeforcesProfileCard, renderCodeforcesRatingChart } from './render.js';
 
-import { featureMenuContext } from '../shared/feature-menu.js';
-import { featureReply, featureText, featureViewText, resolveFeatureReply } from '../shared/feature-reply.js';
-import { FeatureCommands } from '../shared/feature-commands.js';
+import { featureMenuContext } from '../../shared/feature-menu.js';
+import { featureReply, featureText, featureViewText, resolveFeatureReply } from '../../shared/feature-reply.js';
+import { FeatureCommands } from '../../shared/feature-commands.js';
 import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
 import { CodeforcesStore, ensureCodeforcesTables } from './store.js';
 import { renderCodeforcesRank } from './rank.js';

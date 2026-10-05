@@ -1,5 +1,5 @@
-import { resolveSessionDisplayName } from '../shared/session/index.js';
-import { buildGroupSessionScopeKey } from '../shared/group-id.js';
+import { resolveSessionDisplayName } from '../../shared/session/index.js';
+import { buildGroupSessionScopeKey } from '../../shared/group-id.js';
 import type {
   RealtimeMessageEntry,
   RealtimeMessageEntryKind,

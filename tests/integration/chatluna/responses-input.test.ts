@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
-import '../../../src/plugins/shared/chatluna-init.js';
+import '../../../src/shared/chatluna-init.js';
 const adapterRequire = createRequire(require.resolve('koishi-plugin-chatluna-openai-like-adapter/package.json'));
 import { AIMessage, HumanMessage, ToolMessage } from '@langchain/core/messages';
 

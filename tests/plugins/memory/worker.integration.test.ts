@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Context } from 'koishi';
-import type { ModelRuntimeClient } from '../../../src/plugins/model-config/runtime-client.js';
+import type { ModelRuntimeClient } from '../../../src/model-config/runtime-client.js';
 import type { MemoryConfig, MemoryMessage } from '../../../src/types/memory.js';
 import { EmbeddingClient, fromVectorBuffer, toVectorBuffer } from '../../../src/plugins/memory/embedding-client.js';
 import { ensureMemoryTables, TABLES } from '../../../src/plugins/memory/schema.js';

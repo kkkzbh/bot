@@ -1,5 +1,5 @@
 import { AdminRuntimeManager } from '../plugins/admin-api/server.js';
-import { AdminAccessPolicy } from '../plugins/shared/internal-access-policy.js';
+import { AdminAccessPolicy } from '../shared/internal-access-policy.js';
 import { ApplicationControl } from './application.js';
 import { createControlServer } from './http.js';
 

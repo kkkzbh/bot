@@ -4,8 +4,8 @@ import {
   type LoadedStickerCatalog,
   type StickerCapabilityState,
 } from './selection.js';
-import { contributeToDialogue } from '../shared/dialogue-contributor.js';
-import type { ModelRuntimeClient } from '../model-config/index.js';
+import { contributeToDialogue } from '../../shared/dialogue-contributor.js';
+import type { ModelRuntimeClient } from '../../model-config/index.js';
 import {
   StickerMaintenanceService,
   type StickerMaintenanceServiceLike,

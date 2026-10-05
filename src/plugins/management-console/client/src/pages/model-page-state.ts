@@ -14,7 +14,7 @@ import {
   ModelDefinition,
   ModelWorkload,
   SecretOperation,
-} from '../../../../model-config/types.js';
+} from '../../../../../model-config/types.js';
 
 export type SecretDraft = {
   operation: SecretOperation['operation'];

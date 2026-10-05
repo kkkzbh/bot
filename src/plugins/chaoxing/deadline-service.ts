@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Logger } from 'koishi';
-import { redactAdminLogContent } from '../shared/log-redaction.js';
+import { redactAdminLogContent } from '../../shared/log-redaction.js';
 import type { ChaoxingAuthService } from './auth-service.js';
 import type { ChaoxingCatalogService } from './catalog-service.js';
 import type { ChaoxingClient } from './client.js';

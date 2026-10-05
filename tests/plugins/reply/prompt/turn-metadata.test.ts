@@ -7,7 +7,7 @@ import {
   compilePromptEnvelope,
   peekPromptFragments,
   registerPromptFragment,
-} from '../../../../src/plugins/shared/prompt-context/index.js';
+} from '../../../../src/shared/prompt-context/index.js';
 import type { DialogueTurn } from '../../../../src/types/dialogue.js';
 
 const selection = { attachmentReferences: false, nativeCapabilities: true };

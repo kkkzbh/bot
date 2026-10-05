@@ -11,6 +11,8 @@
 | `config/` | 环境模板、后端构建配置与测试配置 |
 | `docs/` | 架构、功能、开发、调研、验收与设计文档，见 [文档索引](../README.md) |
 
+`src/plugins/` 只放 Koishi 插件，每个子目录由 `koishi.yml` 装载。`src/` 下的其余目录是供插件使用的库：`shared/` 是跨插件的解析、会话、输出与 ChatLuna 适配，`model-config/` 是模型配置与解析，`codex-oauth/`、`copilot-oauth/` 是 OAuth 模型桥接，`admin/` 是管理 API 契约，`types/` 声明插件服务的类型。库不导入插件；`types/` 只能以 `import type` 引用插件类型。插件之间只经由对方的 `index.ts` 互相引用。这些规则由 `tests/architecture/plugin-structure.test.ts` 检查。`control/` 是独立的 `qqbot-control.service` 入口。
+
 部署脚本与说明由 `scripts/deploy/` 管理，辅助模块跟随所属功能目录。控制台前端源码与构建配置位于 `src/plugins/management-console/client/`，资源随插件构建到 `dist/plugins/management-console/client/`。
 
 根目录的 `tsconfig.json` 供编辑器发现，`koishi.yml` 是运行配置入口。真实环境文件用于本地启动和首次部署，不进入 Git；密钥存放与生产操作见 [部署说明](../../scripts/deploy/README.md)。

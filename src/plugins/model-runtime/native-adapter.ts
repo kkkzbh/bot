@@ -1,7 +1,7 @@
-import '../shared/chatluna-init.js';
+import '../../shared/chatluna-init.js';
 import type { Context } from 'koishi';
 import { ModelCapabilities } from 'koishi-plugin-chatluna/llm-core/platform/types';
-import { canonicalModelName, type ModelDefinition } from '../model-config/index.js';
+import { canonicalModelName, type ModelDefinition } from '../../model-config/index.js';
 import type { Config } from 'koishi-plugin-chatluna-openai-like-adapter';
 const adapter = require('koishi-plugin-chatluna-openai-like-adapter') as typeof import('koishi-plugin-chatluna-openai-like-adapter');
 export interface NativeModelRegistration { dispose(): Promise<void> }

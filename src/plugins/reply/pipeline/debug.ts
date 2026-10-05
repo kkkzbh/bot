@@ -2,7 +2,7 @@ import type { Logger } from 'koishi';
 import {
   resolveChatLunaRoomLike,
   type QqbotChatLunaContextOptionsLike,
-} from '../../shared/chatluna-conversation.js';
+} from '../../../shared/chatluna-conversation.js';
 
 type MiddlewareContextLike = {
   options?: QqbotChatLunaContextOptionsLike;

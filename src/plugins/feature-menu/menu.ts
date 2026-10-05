@@ -5,7 +5,7 @@ import {
   renderFeatureMenuImage,
   type FeatureMenuPuppeteerLike,
   type FeatureMenuView,
-} from '../shared/feature-menu.js';
+} from '../../shared/feature-menu.js';
 
 export type FeatureIndexMenuPuppeteerLike = FeatureMenuPuppeteerLike;
 

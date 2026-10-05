@@ -4,7 +4,7 @@ import {
   ContextPresetBlockSchema,
   PresetIdSchema,
   RolePresetDefinitionV1Schema,
-} from '../../plugins/shared/presets/schema.js';
+} from '../../shared/presets/schema.js';
 import {
   connectionIdSchema,
   modelConfigAggregateSchema,
@@ -15,7 +15,7 @@ import {
   type ModelConfigAggregate,
   type ModelConfigDraft,
   type ModelConfigPutInput,
-} from '../../plugins/model-config/types.js';
+} from '../../model-config/types.js';
 
 export * from './tool-policy.js';
 export * from './memory.js';

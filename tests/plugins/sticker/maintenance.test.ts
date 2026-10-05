@@ -7,7 +7,7 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ModelRuntimeClient } from '../../../src/plugins/model-config/index.js';
+import type { ModelRuntimeClient } from '../../../src/model-config/index.js';
 import {
   StickerMaintenanceService,
 } from '../../../src/plugins/sticker/maintenance.js';

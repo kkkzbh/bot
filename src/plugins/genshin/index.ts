@@ -1,14 +1,14 @@
 import { genshinStatusContext, genshinGachaContext } from './reply-context.js';
-import { featureReply, featureFailure, resolveFeatureReply } from '../shared/feature-reply.js';
+import { featureReply, featureFailure, resolveFeatureReply } from '../../shared/feature-reply.js';
 import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
 import { parseExpression } from 'cron-parser';
 import { Context, h, Logger, Schema, type Fragment, type Session } from 'koishi';
 import QRCode from 'qrcode';
 import type { NativeFeatureChatServiceLike } from '../../types/native-feature-chat.js';
 import '../../types/native-feature-chat.js';
-import { loadOrCreateKek, resolveKekPath } from '../shared/credential-crypto.js';
+import { loadOrCreateKek, resolveKekPath } from '../../shared/credential-crypto.js';
 import { GenshinDeviceProfileStore, genshinDeviceProfilePath } from './device-profile.js';
-import { FeatureCommands, unhandledFeatureCommand } from '../shared/feature-commands.js';
+import { FeatureCommands, unhandledFeatureCommand } from '../../shared/feature-commands.js';
 import { GenshinGachaService, renderGenshinGachaRecordsImage } from './gacha-records.js';
 import { GenshinGachaIconResolver } from './gacha-icon-resolver.js';
 import { GenshinMenuService, type GenshinMenuPuppeteerLike } from './menu.js';

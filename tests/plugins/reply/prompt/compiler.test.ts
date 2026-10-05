@@ -7,9 +7,9 @@ import {
   consumePromptEnvelope,
   injectPromptEnvelope,
   registerPromptFragment,
-} from '../../../../src/plugins/shared/prompt-context/index.js';
+} from '../../../../src/shared/prompt-context/index.js';
 import { buildReplyPromptCompilerInput, compileReplyPromptEnvelope } from '../../../../src/plugins/reply/prompt/compiler.js';
-import { buildReplySemanticContractLines } from '../../../../src/plugins/shared/llm/reply-output-contract.js';
+import { buildReplySemanticContractLines } from '../../../../src/shared/llm/reply-output-contract.js';
 import { buildNaturalTriggerReference } from '../../../../src/plugins/reply/prompt/turn-context.js';
 
 describe('prompt assembly', () => {

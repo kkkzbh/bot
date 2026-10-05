@@ -1,18 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import type { ModelContextMessage } from '../shared/presets/trace.js';
-import { serializeQqbotHumanMessageContent } from '../shared/speaker-format.js';
+import type { ModelContextMessage } from '../../shared/presets/trace.js';
+import { serializeQqbotHumanMessageContent } from '../../shared/speaker-format.js';
 import { gzipSync } from 'node:zlib';
 import { DynamicStructuredTool } from '@langchain/core/tools';
 import type { UsageMetadata } from '@langchain/core/messages';
 import type { Context, Session } from 'koishi';
 import type { ChatLunaService } from 'koishi-plugin-chatluna/services/chat';
 import { z } from 'zod';
-import { createOrderedCallbackManager } from '../shared/chatluna-callbacks.js';
-import { dialogueEvents, dialogueHealth } from '../shared/dialogue-events.js';
-import { requireWorkspaceComputer } from '../shared/workspace.js';
+import { createOrderedCallbackManager } from '../../shared/chatluna-callbacks.js';
+import { dialogueEvents, dialogueHealth } from '../../shared/dialogue-events.js';
+import { requireWorkspaceComputer } from '../../shared/workspace.js';
 import { includeAttachmentReferences } from './dialogue/attachment-input.js';
 import { registerScheduledContext } from './scheduled-context.js';
-import { isReplyChatPlatform } from '../shared/session/index.js';
+import { isReplyChatPlatform } from '../../shared/session/index.js';
 
 type Turn = { session: Session; requestId: string };
 type Delivery = {

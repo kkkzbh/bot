@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ManagedChatRequest } from '../model-config/index.js';
+import type { ManagedChatRequest } from '../../model-config/index.js';
 import { GroupSummaryError, type GroupSummaryMessage } from '../../types/group-summary.js';
 
 /** UTF-8 bytes conservatively bound text tokens; reserve framing and schema overhead too. */

@@ -23,7 +23,7 @@ import {
   sanitizeStructuredReplyText,
   type OutboundMessageSegment,
   type ReplyTransportPlan,
-} from '../../shared/outbound/index.js';
+} from '../../../shared/outbound/index.js';
 import { ReplyRuntime } from '../runtime/index.js';
 import { type ModalityPolicySnapshot } from '../modality/director.js';
 import {
@@ -37,7 +37,7 @@ import {
   type ReplyDeliveryCheckpointRecord,
   type ReplyDeliveryPlannedUnit,
 } from './checkpoint-store.js';
-import { isReplyChatPlatform } from '../../shared/session/index.js';
+import { isReplyChatPlatform } from '../../../shared/session/index.js';
 import { type RuntimeConfig } from '../config.js';
 import {
   buildPlannedDeliveryUnits,

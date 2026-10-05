@@ -2,14 +2,14 @@ import {
   compilePromptEnvelopeFromFragments,
   type PromptEnvelope,
   type PromptFragment,
-} from '../../shared/prompt-context/index.js';
+} from '../../../shared/prompt-context/index.js';
 import {
   buildChatReplyV1OutputContractLines,
   buildNativeJsonOutputContractLines,
   buildReplySemanticContractLines,
   type ReplyOutputProtocol,
-} from '../../shared/llm/reply-output-contract.js';
-import type { VoiceOutputLanguage } from '../../shared/voice/language.js';
+} from '../../../shared/llm/reply-output-contract.js';
+import type { VoiceOutputLanguage } from '../../../shared/voice/language.js';
 import { type TurnContext } from '../pipeline/types.js';
 
 export interface ReplyPromptCompilerInput {

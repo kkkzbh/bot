@@ -1,4 +1,4 @@
-import type { FeatureCommands } from '../shared/feature-commands.js';
+import type { FeatureCommands } from '../../shared/feature-commands.js';
 
 export type ChaoxingCommand =
   | { kind: 'menu' | 'bind' | 'confirm_help' | 'status' | 'unbind' | 'courses' | 'todo' | 'works' | 'exams' | 'sign_quick' | 'sign_list' | 'sign_stop' | 'job_status' | 'study_status' | 'study_stop' | 'answer_stop' | 'wrong_answers' }

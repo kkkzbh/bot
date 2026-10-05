@@ -21,7 +21,7 @@ import { z } from 'zod';
 import {
   ModelConfigError,
   type ModelRuntimeClient,
-} from '../model-config/index.js';
+} from '../../model-config/index.js';
 import {
   STICKER_CATALOG_FILENAME,
   mimeFromExtension,

@@ -7,7 +7,7 @@ import {
   type ModelDefinition,
   type ModelRuntimeSnapshot,
   type ResolvedModelTarget,
-} from '../../src/plugins/model-config/index.js';
+} from '../../src/model-config/index.js';
 
 export interface TestModelRuntimeOptions {
   revision?: number;

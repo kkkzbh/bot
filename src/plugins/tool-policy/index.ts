@@ -20,16 +20,16 @@ import {
   TOOL_CATALOG_MAP,
   TOOL_DEFAULT_SCOPES,
   TOOL_ROUTE_PROFILES,
-} from '../shared/tool-policy-catalog.js';
-import { normalizeReplyChatMode } from '../shared/reply-chat-mode.js';
-import { normalizeGroupId } from '../shared/group-id.js';
-import { isQqbotInternalToolName } from '../shared/internal-tool-names.js';
+} from '../../shared/tool-policy-catalog.js';
+import { normalizeReplyChatMode } from '../../shared/reply-chat-mode.js';
+import { normalizeGroupId } from '../../shared/group-id.js';
+import { isQqbotInternalToolName } from '../../shared/internal-tool-names.js';
 
 /** Upstream run-control tools: trigger runs allow them explicitly, outside the product policy. */
 const RUN_CONTROL_TOOL_NAMES = new Set(['finish_trigger_run']);
 import { createReplyFinalizerToolEntry } from '../reply/index.js';
 import type { ChatLunaTool } from 'koishi-plugin-chatluna/llm-core/platform/types';
-import { createAllowToolMask } from '../shared/tool-mask.js';
+import { createAllowToolMask } from '../../shared/tool-mask.js';
 
 export const name = 'tool-policy';
 export const inject = { required: ['database', 'chatluna', 'featurePolicy'] } as const;

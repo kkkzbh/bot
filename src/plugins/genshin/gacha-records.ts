@@ -27,7 +27,7 @@ import {
   GenshinUserError,
   type OwnerIdentity,
 } from './types.js';
-import type { CredentialKek } from '../shared/credential-crypto.js';
+import type { CredentialKek } from '../../shared/credential-crypto.js';
 import type { GenshinMenuPuppeteerLike } from './menu.js';
 
 const CARD_WIDTH = 900;

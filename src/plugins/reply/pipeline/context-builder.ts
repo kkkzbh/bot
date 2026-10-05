@@ -1,7 +1,7 @@
 import type { Session } from 'koishi';
-import { resolveSessionDisplayName } from '../../shared/session/index.js';
-import { normalizeMentionLikeText } from '../../shared/mention-text.js';
-import { markVoiceInputText } from '../../shared/voice/index.js';
+import { resolveSessionDisplayName } from '../../../shared/session/index.js';
+import { normalizeMentionLikeText } from '../../../shared/mention-text.js';
+import { markVoiceInputText } from '../../../shared/voice/index.js';
 import type { ReplyRuntimeRoomLike } from '../runtime/index.js';
 import {
   classifyReplyRoute,

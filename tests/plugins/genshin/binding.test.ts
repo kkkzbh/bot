@@ -12,7 +12,7 @@ import type {
 } from '../../../src/plugins/genshin/types.js';
 import {
   encryptEnvelopeJson
-} from '../../../src/plugins/shared/credential-crypto.js';
+} from '../../../src/shared/credential-crypto.js';
 import { completeQrBinding, createService, dailyNote, extractToken, identity, role, seedCredential } from './fixtures.js';
 
 describe('genshin binding service', () => {

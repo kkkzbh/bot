@@ -1,4 +1,4 @@
-import { ContextPresetCompileError, type CompiledPreset } from '../shared/presets/schema.js';
+import { ContextPresetCompileError, type CompiledPreset } from '../../shared/presets/schema.js';
 export function nativePreset(preset: CompiledPreset) {
   const blocks = preset.definition.blocks;
   const fail = (detail: string): never => { throw new ContextPresetCompileError('invalid_schema', 'structure', `Preset ${preset.id} cannot use native ChatLuna: ${detail}`); };

@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { sanitizeStructuredReplyText } from '../../shared/outbound/index.js';
-import type { ReplyMessagePart } from '../../shared/outbound/index.js';
-import { STRUCTURED_REPLY_JSON_SCHEMA } from '../../shared/llm/structured-reply-schema.js';
-import type { VoiceOutputLanguage } from '../../shared/voice/language.js';
+import { sanitizeStructuredReplyText } from '../../../shared/outbound/index.js';
+import type { ReplyMessagePart } from '../../../shared/outbound/index.js';
+import { STRUCTURED_REPLY_JSON_SCHEMA } from '../../../shared/llm/structured-reply-schema.js';
+import type { VoiceOutputLanguage } from '../../../shared/voice/language.js';
 
 export const REPLY_ROUTES = [
   'no_reply',

@@ -819,7 +819,7 @@ if [[ -f "${DATA_DIR}/model-config.json" && -f "${SHARED_DIR}/model-config.kek" 
         console.error(error);
         process.exit(1);
       });
-    ' "${DATA_DIR}/model-config.json" "${STAGE_QQBOT}/dist/plugins/model-config/types.js"
+    ' "${DATA_DIR}/model-config.json" "${STAGE_QQBOT}/dist/model-config/types.js"
   else
     echo "[installer] unsupported model config schema: ${MODEL_CONFIG_SCHEMA_VERSION}" >&2
     exit 2

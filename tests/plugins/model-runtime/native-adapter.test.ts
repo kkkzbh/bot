@@ -1,12 +1,12 @@
 vi.mock('koishi', async () => { const { createRequire } = await import('node:module'); return createRequire(process.cwd() + '/package.json')('koishi'); });
-import '../../../src/plugins/shared/chatluna-init.js';
+import '../../../src/shared/chatluna-init.js';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { expect, it, vi } from 'vitest';
 import { HumanMessage } from '@langchain/core/messages';
 import { registerNativeModels } from '../../../src/plugins/model-runtime/native-adapter.js';
-import { canonicalModelName, type ModelDefinition } from '../../../src/plugins/model-config/index.js';
+import { canonicalModelName, type ModelDefinition } from '../../../src/model-config/index.js';
 const require = createRequire(process.cwd() + '/package.json');
 
 it.each(['responses', 'chat_completions'] as const)('uses upstream adapter over HTTP for %s and unregisters its models', async mode => {

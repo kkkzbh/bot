@@ -3,14 +3,14 @@ import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Context, Session } from 'koishi';
-import type { ModelRuntimeClient } from '../../../src/plugins/model-config/runtime-client.js';
+import type { ModelRuntimeClient } from '../../../src/model-config/runtime-client.js';
 import type { GroupSummaryConfig, GroupSummaryScope } from '../../../src/types/group-summary.js';
 import { GroupSummaryService } from '../../../src/plugins/group-summary/service.js';
 import { ensureGroupSummaryTables, TABLES } from '../../../src/plugins/group-summary/schema.js';
 import { apply, Config } from '../../../src/plugins/group-summary/index.js';
 import { createSummaryWindow, splitTranscript } from '../../../src/plugins/group-summary/window.js';
 import { installFeatureHistory } from '../../support/feature-history-fixture.js';
-import { FeatureCommands } from '../../../src/plugins/shared/feature-commands.js';
+import { FeatureCommands } from '../../../src/shared/feature-commands.js';
 import { commandHandler } from '../../support/koishi-command-fixture.js';
 
 vi.mock('koishi', async () => (await import('node:module')).createRequire(import.meta.url)('koishi'));

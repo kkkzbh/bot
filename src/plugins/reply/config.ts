@@ -1,5 +1,5 @@
 import { Schema } from 'koishi';
-import { requireVoiceOutputLanguage, type VoiceOutputLanguage } from '../shared/voice/index.js';
+import { requireVoiceOutputLanguage, type VoiceOutputLanguage } from '../../shared/voice/index.js';
 
 export interface Config {
   inputEnabled?: boolean;

@@ -1,4 +1,4 @@
-import { requireWorkspaceComputer } from '../shared/workspace.js';
+import { requireWorkspaceComputer } from '../../shared/workspace.js';
 import { DynamicStructuredTool } from '@langchain/core/tools';
 import type { Context, Session } from 'koishi';
 import type { ChatLunaToolRunnable } from 'koishi-plugin-chatluna/llm-core/platform/types';

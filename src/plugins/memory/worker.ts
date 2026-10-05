@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Context, Logger } from 'koishi';
-import { ModelConfigError, serializeModelConfigDiagnostic, type ModelRuntimeClient } from '../model-config/index.js';
-import { redactAdminLogContent } from '../shared/log-redaction.js';
+import { ModelConfigError, serializeModelConfigDiagnostic, type ModelRuntimeClient } from '../../model-config/index.js';
+import { redactAdminLogContent } from '../../shared/log-redaction.js';
 import { MemoryError, type MemoryConfig, type MemoryFact, type MemoryMessage, type MemorySegment, type MemoryProfile, type MemorySensitivity } from '../../types/memory.js';
 import { fromVectorBuffer, similarity, toVectorBuffer, type EmbeddingClient } from './embedding-client.js';
 import { buildExtractionRequest, parseExtraction, validateExtraction, type ExtractionInput, type ValidatedExtraction } from './extraction.js';

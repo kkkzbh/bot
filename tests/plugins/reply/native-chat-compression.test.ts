@@ -1,10 +1,10 @@
 vi.mock('koishi', async () => { const { createRequire } = await import('node:module'); return createRequire(process.cwd() + '/package.json')('koishi'); });
-import '../../../src/plugins/shared/chatluna-init.js';
+import '../../../src/shared/chatluna-init.js';
 import { createRequire } from 'node:module';
 import { AIMessage, HumanMessage } from '@langchain/core/messages';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { compressNativeHistory, QQ_HISTORY_COMPRESSION_INSTRUCTION } from '../../../src/plugins/reply/native-chat.js';
-import { formatQqbotSpeakerLine } from '../../../src/plugins/shared/speaker-format.js';
+import { formatQqbotSpeakerLine } from '../../../src/shared/speaker-format.js';
 const require = createRequire(process.cwd() + '/package.json');
 
 const conversation = { id: 'group', title: 'test', model: 'test/model', preset: 'test' };

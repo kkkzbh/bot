@@ -102,7 +102,7 @@ PY
 
 
 node --input-type=module <<'NODE'
-import { ModelConfigService } from './dist/plugins/model-config/index.js';
+import { ModelConfigService } from './dist/model-config/index.js';
 
 const modelConfig = ModelConfigService.fromEnvironment();
 await modelConfig.createInitial({

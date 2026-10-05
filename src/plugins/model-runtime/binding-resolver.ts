@@ -3,7 +3,7 @@ import {
   type ModelBinding,
   type ModelRuntimeSnapshot,
   type ModelWorkload,
-} from '../model-config/index.js';
+} from '../../model-config/index.js';
 
 export function createChatLunaResolver(
   snapshot: ModelRuntimeSnapshot,

@@ -1,6 +1,6 @@
 import { h } from 'koishi';
-import { extractTextContentWithoutVoice, isVoiceInputRuntimeAvailable } from '../../shared/voice/index.js';
-import { normalizeGroupId } from '../../shared/group-id.js';
+import { extractTextContentWithoutVoice, isVoiceInputRuntimeAvailable } from '../../../shared/voice/index.js';
+import { normalizeGroupId } from '../../../shared/group-id.js';
 import type { NaturalTriggerConfigService } from '../../natural-trigger-config/index.js';
 import { type RuntimeConfig } from '../config.js';
 import { type IncomingElementLike, type QqVoiceState, type SessionWithVoiceState } from '../types.js';

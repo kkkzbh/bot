@@ -6,7 +6,7 @@ QQBot 提供 QQ 附件导入、群文件、文件发送、实时群聊窗口和�
 
 ## QQ 会话工具策略
 
-原生注册与权限、QQBot 产品策略和会话范围共同决定工具是否可用。QQBot 的目录定义在 [`tool-policy-catalog.ts`](../../src/plugins/shared/tool-policy-catalog.ts)，解析由 [`tool-policy`](../../src/plugins/tool-policy/index.ts) 负责。
+原生注册与权限、QQBot 产品策略和会话范围共同决定工具是否可用。QQBot 的目录定义在 [`tool-policy-catalog.ts`](../../src/shared/tool-policy-catalog.ts)，解析由 [`tool-policy`](../../src/plugins/tool-policy/index.ts) 负责。
 
 - 工具必须已注册、提供方可用，并满足原生权限和会话选择条件。
 - QQBot 按 Agent / 自动任务链路、全局、群及私聊范围收紧可调用集合。

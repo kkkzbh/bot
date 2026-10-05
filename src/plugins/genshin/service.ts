@@ -7,9 +7,9 @@ import {
   encryptEnvelopeJson,
   sha256Hex,
   type CredentialKek,
-} from '../shared/credential-crypto.js';
+} from '../../shared/credential-crypto.js';
 import { credentialAad, credentialRole, decryptGenshinCredential } from './credential.js';
-import { redactAdminLogContent } from '../shared/log-redaction.js';
+import { redactAdminLogContent } from '../../shared/log-redaction.js';
 import { GenshinStore, signInRecordRow } from './store.js';
 import {
   GenshinDailyNoteVerificationRequiredError,

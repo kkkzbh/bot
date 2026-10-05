@@ -1,6 +1,6 @@
 import type { Session } from 'koishi';
-import { normalizeGroupId } from '../../shared/group-id.js';
-import type { ReplyMessagePart } from '../../shared/outbound/index.js';
+import { normalizeGroupId } from '../../../shared/group-id.js';
+import type { ReplyMessagePart } from '../../../shared/outbound/index.js';
 import type { TurnContext } from './types.js';
 
 const INLINE_MENTION_TOKEN_PATTERN =

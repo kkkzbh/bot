@@ -1,6 +1,6 @@
-import type { CampusOwnerIdentity } from '../shared/campus-owner.js';
+import type { CampusOwnerIdentity } from '../../shared/campus-owner.js';
 
-export type { CampusOwnerIdentity } from '../shared/campus-owner.js';
+export type { CampusOwnerIdentity } from '../../shared/campus-owner.js';
 
 export const CAMPUS_AUTH_PROVIDER_ZYH = 'zyh';
 export const CAMPUS_AUTH_PROVIDER_SECOND_CLASS = 'hbu-second-class';

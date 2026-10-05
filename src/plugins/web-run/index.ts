@@ -1,4 +1,4 @@
-import '../shared/chatluna-init.js';
+import '../../shared/chatluna-init.js';
 import { Context, Logger } from 'koishi'
 import { ClientConfig } from 'koishi-plugin-chatluna/llm-core/platform/config'
 import { ChatLunaPlugin } from 'koishi-plugin-chatluna/services/chat'

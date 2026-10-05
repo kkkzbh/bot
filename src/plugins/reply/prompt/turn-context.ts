@@ -1,5 +1,5 @@
-import type { RoleRoutineSlot } from '../../shared/presets/schema.js';
-import { resolveRoutineState } from '../../shared/presets/routine.js';
+import type { RoleRoutineSlot } from '../../../shared/presets/schema.js';
+import { resolveRoutineState } from '../../../shared/presets/routine.js';
 
 const FIXED_TIMEZONE = 'Asia/Shanghai';
 const XML_MENTION_PATTERN = /<at\b[^>]*\/?>/gi;

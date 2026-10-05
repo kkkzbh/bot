@@ -1,6 +1,6 @@
 import type { Context, Logger } from 'koishi';
 import { z } from 'zod';
-import type { ModelRuntimeClient } from '../model-config/index.js';
+import type { ModelRuntimeClient } from '../../model-config/index.js';
 import type { MemoryConsolidationResult } from '../../admin/contracts/memory.js';
 import { MemoryError, type MemoryConfig, type MemoryEpisode, type MemoryFact, type MemoryProfile } from '../../types/memory.js';
 import { fromVectorBuffer, similarity, toVectorBuffer, type EmbeddingClient } from './embedding-client.js';

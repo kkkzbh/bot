@@ -21,7 +21,7 @@ import {
   isVoiceInputRuntimeAvailable,
   transcribeAudio,
   type OneBotVoiceBotLike,
-} from '../shared/voice/index.js';
+} from '../../shared/voice/index.js';
 export { buildGroupScopeKey, discardRealtimeMessageForSession, realtimeMessageCache };
 
 const logger = new Logger('realtime-message');

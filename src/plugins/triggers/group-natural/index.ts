@@ -1,6 +1,6 @@
-import { registerChatAdmission } from '../../shared/chat-admission.js';
+import { registerChatAdmission } from '../../../shared/chat-admission.js';
 import { Context, Logger, Schema, Session, type Next } from 'koishi';
-import { buildGroupSessionScopeKey, normalizeGroupId } from '../../shared/group-id.js';
+import { buildGroupSessionScopeKey, normalizeGroupId } from '../../../shared/group-id.js';
 import type {
   NaturalTriggerConfig,
   NaturalTriggerConfigService,

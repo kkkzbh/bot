@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { h } from 'koishi';
 import { createCanvas } from '@napi-rs/canvas';
 import { loadAvatar } from './render.js';
-import type { FeatureMenuPuppeteerLike } from '../shared/feature-menu.js';
+import type { FeatureMenuPuppeteerLike } from '../../shared/feature-menu.js';
 import type { RankingPage } from './store.js';
 
 function escape(value: string): string {

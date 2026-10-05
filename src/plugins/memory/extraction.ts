@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ManagedChatRequest } from '../model-config/index.js';
+import type { ManagedChatRequest } from '../../model-config/index.js';
 import { MemoryError, type MemoryFact, type MemoryFactCategory, type MemoryFactOrigin, type MemoryMessage } from '../../types/memory.js';
 
 export const FACT_CATEGORIES = ['identity', 'preference', 'fact', 'plan', 'relation', 'event'] as const satisfies readonly MemoryFactCategory[];

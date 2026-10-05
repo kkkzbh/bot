@@ -1,4 +1,4 @@
-import { sanitizeStructuredReplyText } from '../../shared/outbound/index.js';
+import { sanitizeStructuredReplyText } from '../../../shared/outbound/index.js';
 import type { ResolvedAction, StructuredReply, TurnContext } from './types.js';
 import { GroupMemberMentionResolver } from './mention-resolver.js';
 import type { Session } from 'koishi';

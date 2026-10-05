@@ -12,7 +12,8 @@
 | `plugins/admin-api/api/` | 管理 API 的路由、模型、预设、记忆、语音与配置应用 |
 | `plugins/admin-api/runtime/` | 管理运行服务的环境文件、systemd、重启、设置与语音网关 |
 | `plugins/management-console/client/` | 管理客户端的模型页面、模型目录与运行状态 |
-| `plugins/shared/` | 共享解析、权限、会话、输出、Schema 和缓存契约 |
+| `shared/` | `src/shared/` 的共享解析、权限、会话、输出、Schema 和缓存契约 |
+| `model-config/`、`codex-oauth/`、`copilot-oauth/` | 对应 `src/` 下的模型配置与 OAuth 桥接 |
 | `admin/` | `src/admin/` 的共享 API 契约 |
 | `control/` | 应用控制及其 HTTP 边界 |
 | `scripts/build/` | 构建与启动产物契约 |

@@ -1,5 +1,5 @@
 import 'koishi';
-import type { SessionMessageMedia } from '../plugins/shared/session/message-content.js';
+import type { SessionMessageMedia } from '../shared/session/message-content.js';
 
 /** Where a memory may surface: open everywhere, private and sensitive stay out of group replies by default. */
 export type MemorySensitivity = 'open' | 'private' | 'sensitive';

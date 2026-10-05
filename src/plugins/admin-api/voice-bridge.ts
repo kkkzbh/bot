@@ -1,6 +1,6 @@
 import { Context, h } from 'koishi';
 import type { OneBotBotLike, VoiceStyle } from '../reply/index.js';
-import { createBotMessageDispatchers } from '../shared/outbound/index.js';
+import { createBotMessageDispatchers } from '../../shared/outbound/index.js';
 
 export interface QqVoiceBridgeRequest {
   chatType: 'private' | 'group';

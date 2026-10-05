@@ -40,6 +40,6 @@ export async function apply(ctx: Context, config: Config) {
 
 declare module 'koishi' { interface Context { qqbotPresets: PresetService } }
 
-export * from '../shared/presets/schema.js';
-export * from '../shared/presets/trace.js';
+export * from '../../shared/presets/schema.js';
+export * from '../../shared/presets/trace.js';
 export { PresetService, PresetError } from './service.js';

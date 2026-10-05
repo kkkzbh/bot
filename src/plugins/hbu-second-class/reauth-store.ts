@@ -1,5 +1,5 @@
 import type { Context } from 'koishi';
-import { createRandomToken } from '../shared/credential-crypto.js';
+import { createRandomToken } from '../../shared/credential-crypto.js';
 import type { CampusAuthDatabase, CampusOwnerIdentity } from '../campus-auth-core/index.js';
 import type { SecondClassReauthChallenge } from './types.js';
 

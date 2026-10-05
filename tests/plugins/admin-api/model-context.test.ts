@@ -9,7 +9,7 @@ import {
   sanitizeContextValue,
   type ModelContextPayload,
 } from '../../../src/plugins/admin-api/model-context.js';
-import { QQBOT_SUBMIT_REPLY_TOOL_NAME } from '../../../src/plugins/shared/internal-tool-names.js';
+import { QQBOT_SUBMIT_REPLY_TOOL_NAME } from '../../../src/shared/internal-tool-names.js';
 
 function contextPayload(options: {
   requestId?: string;

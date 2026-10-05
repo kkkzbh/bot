@@ -10,8 +10,8 @@ import type {
   RuntimeFeatureKey,
 } from '../../types/feature-policy.js';
 
-import { FeatureCommands } from '../shared/feature-commands.js';
-import { featureFailure } from '../shared/feature-reply.js';
+import { FeatureCommands } from '../../shared/feature-commands.js';
+import { featureFailure } from '../../shared/feature-reply.js';
 
 export const name = 'feature-policy';
 export const inject = ['database'];

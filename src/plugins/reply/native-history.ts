@@ -1,4 +1,4 @@
-import '../shared/chatluna-init.js';
+import '../../shared/chatluna-init.js';
 const { KoishiChatMessageHistory } = require('koishi-plugin-chatluna/llm-core/memory/message') as typeof import('koishi-plugin-chatluna/llm-core/memory/message');
 import { gzipSync } from 'node:zlib';
 import type { Context } from 'koishi';

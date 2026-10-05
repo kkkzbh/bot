@@ -11,9 +11,9 @@ import {
 } from '../campus-auth-core/index.js';
 import { CampusAuthUserError } from '../campus-auth-core/index.js';
 import { ZyhHttpClient } from './client.js';
-import type { VersionedQueryResult } from '../shared/versioned-json-cache.js';
+import type { VersionedQueryResult } from '../../shared/versioned-json-cache.js';
 import { ZyhCache } from './cache.js';
-import { nearestRange, requireUsableLocation, wgs84ToBd09 } from '../shared/location.js';
+import { nearestRange, requireUsableLocation, wgs84ToBd09 } from '../campus-auth-core/index.js';
 import type {
   ZyhActivity,
   ZyhCredentialPayload,

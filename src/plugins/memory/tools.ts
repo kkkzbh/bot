@@ -1,8 +1,8 @@
 import { DynamicStructuredTool } from '@langchain/core/tools';
 import type { Session } from 'koishi';
 import { z } from 'zod';
-import { resolveReplyQueueKey } from '../shared/outbound/index.js';
-import { resolveSessionDisplayName } from '../shared/session/index.js';
+import { resolveReplyQueueKey } from '../../shared/outbound/index.js';
+import { resolveSessionDisplayName } from '../../shared/session/index.js';
 import { conversationLabel, type MemoryAccess } from './access.js';
 import { FACT_CATEGORIES } from './extraction.js';
 import type { MemoryStore } from './store.js';

@@ -1,5 +1,5 @@
 import type { CampusAuthServiceLike } from '../../types/campus-auth.js';
-import type { VersionedQueryResult } from '../shared/versioned-json-cache.js';
+import type { VersionedQueryResult } from '../../shared/versioned-json-cache.js';
 import {
   CAMPUS_AUTH_PROVIDER_SECOND_CLASS,
   CampusAuthUserError,
@@ -14,7 +14,7 @@ import {
 import { SecondClassCache } from './cache.js';
 import { SecondClassHttpClient } from './client.js';
 import { SecondClassReauthStore } from './reauth-store.js';
-import { nearestRange, requireUsableLocation, wgs84ToBd09 } from '../shared/location.js';
+import { nearestRange, requireUsableLocation, wgs84ToBd09 } from '../campus-auth-core/index.js';
 import type {
   SecondClassCaptcha,
   SecondClassCredentialPayload,

@@ -1,6 +1,6 @@
 import { Argv, Context } from 'koishi';
 import { vi } from 'vitest';
-import { FeatureCommands } from '../../src/plugins/shared/feature-commands.js';
+import { FeatureCommands } from '../../src/shared/feature-commands.js';
 
 // Plugins and commands must share Koishi's CommonJS runtime entry.
 vi.mock('koishi', async () => (await import('node:module')).createRequire(import.meta.url)('koishi'));

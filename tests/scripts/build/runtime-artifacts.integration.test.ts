@@ -123,9 +123,9 @@ describe('runtime startup contract', () => {
       'utf8',
     );
 
-    mkdirSync(join(distDir, 'plugins/shared/presets'), { recursive: true });
-    const schemaSource = readFileSync(resolve('src/plugins/shared/presets/schema.ts'), 'utf8');
-    writeFileSync(join(distDir, 'plugins/shared/presets/schema.js'), ts.transpileModule(schemaSource, {
+    mkdirSync(join(distDir, 'shared/presets'), { recursive: true });
+    const schemaSource = readFileSync(resolve('src/shared/presets/schema.ts'), 'utf8');
+    writeFileSync(join(distDir, 'shared/presets/schema.js'), ts.transpileModule(schemaSource, {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
     }).outputText);
     symlinkSync(resolve('node_modules'), join(dir, 'node_modules'));

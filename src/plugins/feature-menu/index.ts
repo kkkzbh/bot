@@ -1,5 +1,5 @@
 import type { Context, Session } from 'koishi';
-import { FeatureCommands } from '../shared/feature-commands.js';
+import { FeatureCommands } from '../../shared/feature-commands.js';
 import type { NativeFeatureChatServiceLike } from '../../types/native-feature-chat.js';
 import '../../types/native-feature-chat.js';
 import {

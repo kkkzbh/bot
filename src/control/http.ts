@@ -1,5 +1,5 @@
 import { createServer, request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http';
-import { AdminAccessPolicy, AdminHttpError, createRequestId } from '../plugins/shared/internal-access-policy.js';
+import { AdminAccessPolicy, AdminHttpError, createRequestId } from '../shared/internal-access-policy.js';
 import { adminLogsQuerySchema } from '../admin/contracts/logs.js';
 import type { ApplicationControl } from './application.js';
 

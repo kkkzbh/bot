@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createServer, request, type Server } from 'node:http';
 import { ApplicationControl, applicationStatus } from '../../src/control/application.js';
 import { createControlServer } from '../../src/control/http.js';
-import { AdminAccessPolicy } from '../../src/plugins/shared/internal-access-policy.js';
+import { AdminAccessPolicy } from '../../src/shared/internal-access-policy.js';
 import { AdminRuntimeManager, parseSystemdShowOutput } from '../../src/plugins/admin-api/server.js';
 import type { BotServiceUnit } from '../../src/types/admin.js';
 

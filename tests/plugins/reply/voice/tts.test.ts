@@ -72,7 +72,7 @@ vi.mock('koishi', () => {
 
 import {
   requireVoiceOutputLanguage,
-} from '../../../../src/plugins/shared/voice/language.js';
+} from '../../../../src/shared/voice/language.js';
 import {
   buildVoiceFailureReply,
   extractFirstIncomingVoice,

@@ -1,5 +1,5 @@
 import type { TurnInput } from '../pipeline/types.js';
-import type { OutboundMessageSegment } from '../../shared/outbound/index.js';
+import type { OutboundMessageSegment } from '../../../shared/outbound/index.js';
 
 export type ReplyRunState = 'computing' | 'computed' | 'sending';
 export type ReplyRunMode = 'interrupt' | 'queue';

@@ -1,7 +1,7 @@
 import {
   decryptEnvelopeJson,
   type CredentialKek,
-} from '../shared/credential-crypto.js';
+} from '../../shared/credential-crypto.js';
 import {
   GENSHIN_GAME_BIZ,
   GENSHIN_SERVICE_ID,

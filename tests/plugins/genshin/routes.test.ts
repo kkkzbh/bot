@@ -17,7 +17,7 @@ import { renderGenshinStatusVerificationPage } from '../../../src/plugins/genshi
 import {
   decryptEnvelopeJson,
   loadOrCreateKek
-} from '../../../src/plugins/shared/credential-crypto.js';
+} from '../../../src/shared/credential-crypto.js';
 import { apply, createDatabase, createPuppeteerHarness, createTempDir, dailyNote, extractAtIds, gachaItem, previewCodeInfo, renderMessageContent, role, seedCredential } from './fixtures.js';
 import { commandContext, commandHandler } from '../../support/koishi-command-fixture.js';
 

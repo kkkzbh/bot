@@ -1,6 +1,6 @@
 import { Logger, type Session } from 'koishi';
 import { normalizeVoiceSynthesisText } from './tts.js';
-import { resolveReplyQueueKey } from '../../shared/outbound/index.js';
+import { resolveReplyQueueKey } from '../../../shared/outbound/index.js';
 import { type RuntimeConfig } from '../config.js';
 import { extractOneBotFailureDetails } from '../delivery/onebot-errors.js';
 import { getReplyCapabilitySnapshot, setReplyCapabilitySnapshot } from '../runtime/session-state.js';

@@ -1,5 +1,5 @@
 import { Context, h, Logger, Schema, type Element, type Session } from 'koishi';
-import { normalizeGroupId, parseGroupSet } from '../shared/group-id.js';
+import { normalizeGroupId, parseGroupSet } from '../../shared/group-id.js';
 import { AntiRecallMessageCache, type AntiRecallMessageEntry } from './cache.js';
 
 export const name = 'anti-recall';

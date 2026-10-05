@@ -1,4 +1,4 @@
-import '../../../src/plugins/shared/chatluna-init.js';
+import '../../../src/shared/chatluna-init.js';
 import { createRequire } from 'node:module';
 import { expect, it } from 'vitest';
 import { migrateNativeModelNames } from '../../../src/plugins/model-runtime/migrate-model-names.js';

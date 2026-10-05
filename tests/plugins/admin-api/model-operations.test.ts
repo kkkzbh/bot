@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { CodexOAuthBridgeService } from '../../../src/plugins/codex-oauth/index.js';
-import type { CopilotOAuthBridgeService } from '../../../src/plugins/copilot-oauth/index.js';
+import type { CodexOAuthBridgeService } from '../../../src/codex-oauth/index.js';
+import type { CopilotOAuthBridgeService } from '../../../src/copilot-oauth/index.js';
 import type {
   ModelConfigAggregate,
   ModelConfigService,
-} from '../../../src/plugins/model-config/index.js';
+} from '../../../src/model-config/index.js';
 import { ModelConnectionOperations } from '../../../src/plugins/admin-api/model-operations.js';
-import { AdminHttpError } from '../../../src/plugins/shared/internal-access-policy.js';
+import { AdminHttpError } from '../../../src/shared/internal-access-policy.js';
 
 const connection = {
   id: 'openai',

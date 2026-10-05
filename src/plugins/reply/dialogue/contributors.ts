@@ -1,4 +1,4 @@
-import { registerPromptFragment } from '../../shared/prompt-context/index.js';
+import { registerPromptFragment } from '../../../shared/prompt-context/index.js';
 import type {
   DialogueContributor,
   DialogueContributorName,

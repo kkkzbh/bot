@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const commandOwner = 'src/plugins/shared/feature-commands.ts';
+const commandOwner = 'src/shared/feature-commands.ts';
 const historyOwner = 'src/plugins/native-feature-chat/index.ts';
 
 /** Enforce ownership structurally so new commands cannot omit help or history wiring. */

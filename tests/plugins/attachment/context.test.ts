@@ -68,7 +68,7 @@ vi.mock('koishi-plugin-chatluna/llm-core/platform/types', () => ({
   },
 }));
 
-vi.mock('../../../src/plugins/shared/voice/input.js', () => ({
+vi.mock('../../../src/shared/voice/input.js', () => ({
   transcribeAudio: vi.fn(),
 }));
 

@@ -2,7 +2,7 @@ import './fixtures.js';
 import { describe, expect, it } from 'vitest';
 import {
   ContextPresetCompileError
-} from '../../../../src/plugins/shared/presets/schema.js';
+} from '../../../../src/shared/presets/schema.js';
 import { createContextPresetDefinition, createKoaCtx, createRolePresetDefinition, createRuntime, createTempDir } from './fixtures.js';
 
 describe('admin API plugin / presets', () => {

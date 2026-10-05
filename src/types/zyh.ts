@@ -1,6 +1,6 @@
 import 'koishi';
 import type { ZyhService } from '../plugins/zyh/service.js';
-import type { VersionedDataItem, VersionedSyncState } from '../plugins/shared/versioned-json-cache.js';
+import type { VersionedDataItem, VersionedSyncState } from '../shared/versioned-json-cache.js';
 
 declare module 'koishi' {
   interface Context {

@@ -7,7 +7,7 @@ import type {
   ChatLunaToolRunnable,
 } from 'koishi-plugin-chatluna/llm-core/platform/types';
 import { z } from 'zod';
-import { QQBOT_SUBMIT_REPLY_TOOL_NAME } from '../../shared/internal-tool-names.js';
+import { QQBOT_SUBMIT_REPLY_TOOL_NAME } from '../../../shared/internal-tool-names.js';
 import { encodeChatReplyV1 } from '../pipeline/chat-reply-v1.js';
 import {
   buildNativeStructuredReplyEnvelopeSchema,
@@ -15,7 +15,7 @@ import {
 } from '../pipeline/types.js';
 import { normalizeStructuredReplyForDelivery } from '../pipeline/normalizer.js';
 import { assertExplicitModalityInvariant } from '../modality/explicit-invariant.js';
-import { isReplyChatPlatform } from '../../shared/session/index.js';
+import { isReplyChatPlatform } from '../../../shared/session/index.js';
 
 const FINAL_REPLY_SCHEMA = buildNativeStructuredReplyEnvelopeSchema({
   canVoice: true,

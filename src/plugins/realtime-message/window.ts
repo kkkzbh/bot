@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { HumanMessage } from '@langchain/core/messages';
 import type { RealtimeWindowService, RealtimeWindowItem } from '../../types/realtime-window.js';
-import { createKeyedStrandRunner } from '../shared/outbound/strand.js';
+import { createKeyedStrandRunner } from '../../shared/outbound/strand.js';
 import { buildGroupScopeKey, isRealtimeEntryFromSession, realtimeMessageCache } from './cache.js';
 import { buildRealtimeMessageContent, toRealtimeHistoryMessage } from './media.js';
 import type { Session } from 'koishi';

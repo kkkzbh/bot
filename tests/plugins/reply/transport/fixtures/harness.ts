@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { ModelRuntimeSnapshot } from '../../../../../src/plugins/model-config/index.js';
+import type { ModelRuntimeSnapshot } from '../../../../../src/model-config/index.js';
 import { REPLY_DELIVERY_CHECKPOINT_TABLE, type ReplyDeliveryCheckpointRecord } from '../../../../../src/plugins/reply/delivery/checkpoint-store.js';
 import { apply } from '../../../../../src/plugins/reply/index.js';
 import { createTestModelRuntime, type TestModelRuntimeOptions } from '../../../../support/model-runtime-fixture.js';

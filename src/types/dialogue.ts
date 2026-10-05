@@ -1,11 +1,11 @@
 import 'koishi';
 import type { Session } from 'koishi';
 import type { BaseMessage } from '@langchain/core/messages';
-import type { PromptFragment } from '../plugins/shared/prompt-context/index.js';
+import type { PromptFragment } from '../shared/prompt-context/index.js';
 import type {
   QqbotChatLunaContextOptionsLike,
   QqbotChatLunaRoomLike,
-} from '../plugins/shared/chatluna-conversation.js';
+} from '../shared/chatluna-conversation.js';
 
 /** Features that take part in a chat turn; the reply plugin fixes their order. */
 export type DialogueContributorName =

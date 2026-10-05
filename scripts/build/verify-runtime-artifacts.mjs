@@ -150,7 +150,7 @@ async function main() {
     process.exit(1);
   }
 
-  ({ ContextPresetDefinitionV1Schema, RolePresetDefinitionV1Schema } = await import(pathToFileURL(join(distDir, 'plugins/shared/presets/schema.js')).href));
+  ({ ContextPresetDefinitionV1Schema, RolePresetDefinitionV1Schema } = await import(pathToFileURL(join(distDir, 'shared/presets/schema.js')).href));
   validatePresetCatalog(
     join(rootDir, 'data/chathub/role-presets'),
     RolePresetDefinitionV1Schema,

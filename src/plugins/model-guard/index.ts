@@ -4,13 +4,13 @@ import {
   CanonicalModelBindingResolver,
   type ResolvedModelBinding,
   type ModelConfigService,
-} from '../model-config/index.js';
+} from '../../model-config/index.js';
 import {
   resolveChatLunaRoomLike,
   type QqbotChatLunaRoomLike,
   type QqbotChatLunaContextOptionsLike,
-} from '../shared/chatluna-conversation.js';
-import { isReplyChatPlatform } from '../shared/session/index.js';
+} from '../../shared/chatluna-conversation.js';
+import { isReplyChatPlatform } from '../../shared/session/index.js';
 import { syncRoomModelToMainBinding } from './hot-switch.js';
 
 const ChatLunaChains = require('koishi-plugin-chatluna/chains') as {

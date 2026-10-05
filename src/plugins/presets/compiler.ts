@@ -25,7 +25,7 @@ import {
     RolePresetDefinitionV1,
     RolePresetDefinitionV1Schema,
     RuntimeContextBlockType
-} from '../shared/presets/schema.js'
+} from '../../shared/presets/schema.js'
 
 type OptionalContextBlock = Exclude<
     ContextPresetBlock,
@@ -416,4 +416,4 @@ export const EMPTY_PRESET = compileContextPreset(
     { source: 'ephemeral', raw: '' }
 )
 
-export * from '../shared/presets/schema.js'
+export * from '../../shared/presets/schema.js'

@@ -35,8 +35,8 @@ vi.mock('koishi', () => {
 });
 
 import { apply, inject } from '../../../src/plugins/tool-policy/index.js';
-import { GLOBAL_DEFAULT_SCOPE_ID, PRIVATE_DEFAULT_SCOPE_ID, TOOL_CATALOG } from '../../../src/plugins/shared/tool-policy-catalog.js';
-import { QQBOT_SUBMIT_REPLY_TOOL_NAME } from '../../../src/plugins/shared/internal-tool-names.js';
+import { GLOBAL_DEFAULT_SCOPE_ID, PRIVATE_DEFAULT_SCOPE_ID, TOOL_CATALOG } from '../../../src/shared/tool-policy-catalog.js';
+import { QQBOT_SUBMIT_REPLY_TOOL_NAME } from '../../../src/shared/internal-tool-names.js';
 import type { ToolCatalogEntry } from '../../../src/types/tool-policy.js';
 
 type Row = Record<string, any>;

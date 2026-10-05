@@ -46,9 +46,9 @@ vi.mock('koishi', async () => {
   return { ...actual, Logger: TestLogger };
 });
 
-vi.mock('../../../../../src/plugins/shared/prompt-context/index.js', async () => {
-  const actual = await vi.importActual<typeof import('../../../../../src/plugins/shared/prompt-context/index.js')>(
-    '../../../../../src/plugins/shared/prompt-context/index.js',
+vi.mock('../../../../../src/shared/prompt-context/index.js', async () => {
+  const actual = await vi.importActual<typeof import('../../../../../src/shared/prompt-context/index.js')>(
+    '../../../../../src/shared/prompt-context/index.js',
   );
   return {
     ...actual,

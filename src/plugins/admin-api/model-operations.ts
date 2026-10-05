@@ -3,8 +3,8 @@ import type {
   ModelCatalogEntry,
   ModelConnectionAuthState,
 } from '../../admin/contracts/index.js';
-import type { CodexOAuthBridgeService } from '../codex-oauth/index.js';
-import type { CopilotOAuthBridgeService } from '../copilot-oauth/index.js';
+import type { CodexOAuthBridgeService } from '../../codex-oauth/index.js';
+import type { CopilotOAuthBridgeService } from '../../copilot-oauth/index.js';
 import {
   capabilityProbeKindsForWorkload,
   modelCapabilityProbeFingerprint,
@@ -16,8 +16,8 @@ import {
   type ModelConfigService,
   OpenAiConnectionExecutor,
   type RuntimeConnection,
-} from '../model-config/index.js';
-import { AdminHttpError } from '../shared/internal-access-policy.js';
+} from '../../model-config/index.js';
+import { AdminHttpError } from '../../shared/internal-access-policy.js';
 
 type OAuthAction = 'start' | 'poll' | 'logout';
 const CAPABILITY_VERIFICATION_TTL_MS = 60 * 60 * 1_000;

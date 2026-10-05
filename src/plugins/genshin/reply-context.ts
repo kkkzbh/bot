@@ -1,4 +1,4 @@
-import { featureViewText } from '../shared/feature-reply.js';
+import { featureViewText } from '../../shared/feature-reply.js';
 import type { GenshinStatusView } from './status-card.js';
 import type { GenshinGachaRecordsView } from './gacha-records.js';
 

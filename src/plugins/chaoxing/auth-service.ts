@@ -5,7 +5,7 @@ import {
   createConfirmCode,
   createRandomToken,
   sha256Hex,
-} from '../shared/credential-crypto.js';
+} from '../../shared/credential-crypto.js';
 import type { ChaoxingClient } from './client.js';
 import {
   credentialAad,

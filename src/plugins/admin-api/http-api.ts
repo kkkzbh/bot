@@ -1,4 +1,4 @@
-import { dialogueEvents, dialogueHealth } from '../shared/dialogue-events.js';
+import { dialogueEvents, dialogueHealth } from '../../shared/dialogue-events.js';
 import type { Context, Logger } from 'koishi';
 import type {} from '@koishijs/plugin-server';
 import { z } from 'zod';
@@ -6,7 +6,7 @@ import type {
   PresetError,
   PresetService,
 } from '../presets/index.js';
-import { ContextPresetCompileError } from '../shared/presets/schema.js';
+import { ContextPresetCompileError } from '../../shared/presets/schema.js';
 import {
   agentToolPolicyPutSchema,
   connectionIdSchema,
@@ -61,12 +61,12 @@ import type {
   AdminApplyRestartTarget,
   EnvPatch,
 } from '../../types/admin.js';
-import type { CopilotOAuthBridgeService } from '../copilot-oauth/index.js';
-import type { CodexOAuthBridgeService } from '../codex-oauth/index.js';
+import type { CopilotOAuthBridgeService } from '../../copilot-oauth/index.js';
+import type { CodexOAuthBridgeService } from '../../codex-oauth/index.js';
 import {
   ModelConfigError,
   type ModelConfigService,
-} from '../model-config/index.js';
+} from '../../model-config/index.js';
 import {
   PromptFragmentPolicyError,
   type PromptFragmentPolicyServiceLike,
@@ -89,7 +89,7 @@ import {
   AdminAccessPolicy,
   AdminHttpError,
   createRequestId,
-} from '../shared/internal-access-policy.js';
+} from '../../shared/internal-access-policy.js';
 
 type DatabaseLike = {
   get: (table: string, query: Record<string, unknown>, cursor?: unknown) => Promise<any[]>;

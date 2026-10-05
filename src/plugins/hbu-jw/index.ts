@@ -1,13 +1,13 @@
-import { featureReply, featureFailure } from '../shared/feature-reply.js';
+import { featureReply, featureFailure } from '../../shared/feature-reply.js';
 import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
-import '../shared/chatluna-init.js';
-import { registerChatAdmission } from '../shared/chat-admission.js';
+import '../../shared/chatluna-init.js';
+import { registerChatAdmission } from '../../shared/chat-admission.js';
 import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Context, h, Logger, Schema, type Fragment, type Session } from 'koishi';
 import type { NativeFeatureChatServiceLike } from '../../types/native-feature-chat.js';
 import '../../types/native-feature-chat.js';
-import { commandText, FeatureCommands, commandHandoff, unhandledFeatureCommand } from '../shared/feature-commands.js';
+import { commandText, FeatureCommands, commandHandoff, unhandledFeatureCommand } from '../../shared/feature-commands.js';
 import { HbuJwAcademicCache } from './academic-cache.js';
 import { HbuJwCourseQueryService } from './course-query.js';
 import { HbuJwCourseGuidanceService, type HbuJwGuidanceStorageLike } from './course-guidance.js';

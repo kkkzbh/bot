@@ -5,14 +5,14 @@ import {
   peekPromptFragments,
   registerPromptFragment,
   type PromptEnvelopeMessage,
-} from '../../shared/prompt-context/index.js';
+} from '../../../shared/prompt-context/index.js';
 import { type ReplyCompilerOutputProtocol } from '../pipeline/compiler.js';
 import {
   buildReplyOutputContractAdditionalKwargs,
   buildModelReplyOutputContract,
   type MainChatReplyOutputContract,
-} from '../../shared/llm/index.js';
-import { type ResolvedModelTarget } from '../../model-config/index.js';
+} from '../../../shared/llm/index.js';
+import { type ResolvedModelTarget } from '../../../model-config/index.js';
 import { type TurnContext, type TurnInput, type TurnInputImagePart } from '../pipeline/types.js';
 import {
   buildReplyPromptCompilerInput,

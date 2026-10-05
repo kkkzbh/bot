@@ -15,7 +15,7 @@ flowchart LR
   G --> H[后续聊天模型输入]
 ```
 
-[FeatureCommands](../../src/plugins/shared/feature-commands.ts) 负责命令注册、帮助生命周期、脱敏、投递与历史桥接。插件只处理业务并返回结果，功能 ID 和说明每个插件声明一次；每次 `.add()` 自动增加真实命令、描述和别名，卸载插件会同步移除帮助。
+[FeatureCommands](../../src/shared/feature-commands.ts) 负责命令注册、帮助生命周期、脱敏、投递与历史桥接。插件只处理业务并返回结果，功能 ID 和说明每个插件声明一次；每次 `.add()` 自动增加真实命令、描述和别名，卸载插件会同步移除帮助。
 
 新增插件需声明 `nativeFeatureChat` 注入依赖。下面展示最小接入方式：
 
@@ -78,7 +78,7 @@ new FeatureCommands<'list'>(ctx, {
 
 [工具](../../src/plugins/native-feature-chat/help.ts) 支持 `{}` 列出功能、`{ featureId }` 查询完整说明、`{ query }` 搜索功能/命令/别名，也支持组合筛选。无匹配时返回 `not_found`；每次查询用真实 session 计算 `available`。工具不执行业务命令，不接受查询其他账号或会话的参数。
 
-每轮提示提供工具入口和历史语义的解释。完整插件说明按需查阅，已有选课指导按其运行状态注入规则。工具进入 [策略目录](../../src/plugins/shared/tool-policy-catalog.ts)，遵循管理员配置和原生权限。
+每轮提示提供工具入口和历史语义的解释。完整插件说明按需查阅，已有选课指导按其运行状态注入规则。工具进入 [策略目录](../../src/shared/tool-policy-catalog.ts)，遵循管理员配置和原生权限。
 
 ## 验证
 

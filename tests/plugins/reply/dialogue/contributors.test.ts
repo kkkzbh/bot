@@ -5,7 +5,7 @@ import {
   clearPromptAssemblyTurn,
   peekPromptFragments,
   type PromptFragment,
-} from '../../../../src/plugins/shared/prompt-context/index.js';
+} from '../../../../src/shared/prompt-context/index.js';
 import type { DialogueTurn } from '../../../../src/types/dialogue.js';
 
 function fragment(source: string): PromptFragment {

@@ -1,8 +1,8 @@
 import { type Context, type Session } from 'koishi';
-import { FeatureCommands, type FeatureCommandResult } from '../shared/feature-commands.js';
-import { resolveReplyQueueKey } from '../shared/outbound/index.js';
+import { FeatureCommands, type FeatureCommandResult } from '../../shared/feature-commands.js';
+import { resolveReplyQueueKey } from '../../shared/outbound/index.js';
 import { buildMemoryCardView, memoryCardContext, type MemoryCardRenderer } from './card.js';
-import { featureReply, featureFailure } from '../shared/feature-reply.js';
+import { featureReply, featureFailure } from '../../shared/feature-reply.js';
 import type { MemoryStore } from './store.js';
 
 type MemoryCommand =

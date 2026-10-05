@@ -2,7 +2,7 @@ import './fixtures.js';
 import { describe, expect, it } from 'vitest';
 import { buildReplyTurnContext, buildReplyTurnInput, normalizeReplyRouteHint } from '../../../../src/plugins/reply/pipeline/context-builder.js';
 import { ReplyOrchestratorService } from '../../../../src/plugins/reply/pipeline/orchestrator.js';
-import { normalizeReplyChatMode } from '../../../../src/plugins/shared/reply-chat-mode.js';
+import { normalizeReplyChatMode } from '../../../../src/shared/reply-chat-mode.js';
 import { createTurnInput } from './fixtures.js';
 
 describe('reply pipeline / input', () => {

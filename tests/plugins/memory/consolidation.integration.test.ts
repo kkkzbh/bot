@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Context } from 'koishi';
-import type { ModelRuntimeClient } from '../../../src/plugins/model-config/runtime-client.js';
+import type { ModelRuntimeClient } from '../../../src/model-config/runtime-client.js';
 import type { MemoryConfig, MemoryFact, MemorySensitivity } from '../../../src/types/memory.js';
 import { MemoryAdminService } from '../../../src/plugins/memory/admin.js';
 import { MemoryConsolidator } from '../../../src/plugins/memory/consolidation.js';

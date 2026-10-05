@@ -1,4 +1,4 @@
-import { featureReply, featureFailure } from '../shared/feature-reply.js';
+import { featureReply, featureFailure } from '../../shared/feature-reply.js';
 import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
 import { renderStudyProgressImage } from './progress-card.js';
 import { randomBytes } from 'node:crypto';
@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { Context, Logger, Schema, type Fragment, type Session } from 'koishi';
 import type { NativeFeatureChatServiceLike } from '../../types/native-feature-chat.js';
 import '../../types/native-feature-chat.js';
-import { FeatureCommands } from '../shared/feature-commands.js';
+import { FeatureCommands } from '../../shared/feature-commands.js';
 import { ChaoxingAnswerService, formatAnswerDraft, formatWrongAnswers } from './answer-service.js';
 import { ChaoxingAuthService } from './auth-service.js';
 import { ChaoxingCatalogService } from './catalog-service.js';

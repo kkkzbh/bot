@@ -1,4 +1,4 @@
-import '../shared/chatluna-init.js';
+import '../../shared/chatluna-init.js';
 import { createAttachmentImportTool, createGroupFilesTool } from './workspace-tools.js';
 import {
   type BaseMessage,
@@ -16,9 +16,9 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { getMessageContent, getMimeTypeFromSource } from 'koishi-plugin-chatluna/utils/string';
 import type { ChatLunaTool, ChatLunaToolRunnable } from 'koishi-plugin-chatluna/llm-core/platform/types';
-import { contributeToDialogue } from '../shared/dialogue-contributor.js';
-import type { PromptFragment } from '../shared/prompt-context/index.js';
-import { transcribeAudio } from '../shared/voice/input.js';
+import { contributeToDialogue } from '../../shared/dialogue-contributor.js';
+import type { PromptFragment } from '../../shared/prompt-context/index.js';
+import { transcribeAudio } from '../../shared/voice/input.js';
 import {
   createAmbiguousResolutionText,
   createAttachmentCatalogText,

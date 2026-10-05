@@ -1,4 +1,4 @@
-import { casualizeChatPunctuation, sanitizeStructuredReplyText } from '../../shared/outbound/index.js';
+import { casualizeChatPunctuation, sanitizeStructuredReplyText } from '../../../shared/outbound/index.js';
 import type { StructuredReply, StructuredReplyMessage } from './types.js';
 
 export class StructuredReplyDeliverabilityError extends Error {

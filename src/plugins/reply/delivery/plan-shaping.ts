@@ -5,7 +5,7 @@ import {
   type OutboundMessagePlan,
   type OutboundMessageSegment,
   type ReplyTransportPlan,
-} from '../../shared/outbound/index.js';
+} from '../../../shared/outbound/index.js';
 import { type ReplyCompilerOutputProtocol } from '../pipeline/compiler.js';
 import { type ResolvedAction } from '../pipeline/types.js';
 import { type ReplyDeliveryPlannedUnit } from './checkpoint-store.js';

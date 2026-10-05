@@ -1,5 +1,5 @@
 import type { Logger, Session } from 'koishi';
-import { resolveReplyQueueKey } from '../shared/outbound/index.js';
+import { resolveReplyQueueKey } from '../../shared/outbound/index.js';
 import type { MemoryEpisode, MemoryFact, MemoryProfile } from '../../types/memory.js';
 import { conversationLabel, type MemoryAccess } from './access.js';
 import type { MemoryStore, Ranked } from './store.js';

@@ -5,7 +5,7 @@ import {
   AdminAccessPolicy,
   AdminHttpError,
   createRequestId,
-} from '../shared/internal-access-policy.js';
+} from '../../shared/internal-access-policy.js';
 
 type ConsoleWebSocket = Parameters<WebSocketLayer['accept']>[0];
 

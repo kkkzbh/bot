@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createChatLunaResolver } from '../../../src/plugins/model-runtime/binding-resolver.js';
-import type { ModelRuntimeSnapshot } from '../../../src/plugins/model-config/index.js';
-import { createValidModelConfigDraft } from '../model-config/fixtures.js';
+import type { ModelRuntimeSnapshot } from '../../../src/model-config/index.js';
+import { createValidModelConfigDraft } from '../../model-config/fixtures.js';
 
 function createSnapshot(): ModelRuntimeSnapshot {
   const draft = createValidModelConfigDraft();

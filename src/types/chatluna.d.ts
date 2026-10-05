@@ -6,7 +6,7 @@ declare module 'koishi' {
   }
 }
 
-import type { ModelContextPayload } from '../plugins/shared/presets/trace.js';
+import type { ModelContextPayload } from '../shared/presets/trace.js';
 declare module 'koishi' { interface Events { 'qqbot/model-context'(payload: ModelContextPayload): Promise<void> } }
 import type { ModelUsagePayload } from 'koishi-plugin-chatluna/llm-core/platform/usage';
 declare module 'koishi' { interface Events { 'qqbot/model-usage'(payload: ModelUsagePayload): Promise<void> } }

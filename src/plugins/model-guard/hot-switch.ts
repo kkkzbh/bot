@@ -1,4 +1,4 @@
-import type { ResolvedModelTarget } from '../model-config/index.js';
+import type { ResolvedModelTarget } from '../../model-config/index.js';
 
 export type MainChatRoomModelLike = {
   model?: string;

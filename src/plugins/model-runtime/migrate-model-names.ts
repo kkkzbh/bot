@@ -1,6 +1,6 @@
 import type { Context } from 'koishi';
 import type {} from 'koishi-plugin-chatluna/services/chat';
-import { canonicalModelName, type ModelRuntimeSnapshot } from '../model-config/index.js';
+import { canonicalModelName, type ModelRuntimeSnapshot } from '../../model-config/index.js';
 
 export async function migrateNativeModelNames(ctx: Context, snapshot: ModelRuntimeSnapshot) {
   const key = 'qqbot.native-model-names.v1';

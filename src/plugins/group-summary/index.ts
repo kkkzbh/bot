@@ -1,7 +1,7 @@
 import { Context, Schema } from 'koishi';
-import { FeatureCommands, commandDelivery } from '../shared/feature-commands.js';
-import type { ModelRuntimeClient } from '../model-config/index.js';
-import { featureFailure } from '../shared/feature-reply.js';
+import { FeatureCommands, commandDelivery } from '../../shared/feature-commands.js';
+import type { ModelRuntimeClient } from '../../model-config/index.js';
+import { featureFailure } from '../../shared/feature-reply.js';
 import { GroupSummaryError, type GroupSummaryConfig, type GroupSummaryResult } from '../../types/group-summary.js';
 import { ensureGroupSummaryTables } from './schema.js';
 import { GroupSummaryService, summaryDiagnostic, summaryScope } from './service.js';

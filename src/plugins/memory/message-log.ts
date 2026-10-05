@@ -1,7 +1,7 @@
 import type { Context, Session } from 'koishi';
-import { resolveReplyQueueKey } from '../shared/outbound/index.js';
-import { createKeyedStrandRunner } from '../shared/outbound/strand.js';
-import { readSessionMessageContent, resolveSessionDisplayName } from '../shared/session/index.js';
+import { resolveReplyQueueKey } from '../../shared/outbound/index.js';
+import { createKeyedStrandRunner } from '../../shared/outbound/strand.js';
+import { readSessionMessageContent, resolveSessionDisplayName } from '../../shared/session/index.js';
 import type { MemoryConfig, MemoryMessage, ReplyDeliveredEvent } from '../../types/memory.js';
 import { TABLES } from './schema.js';
 

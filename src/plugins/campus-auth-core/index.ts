@@ -1,7 +1,7 @@
 import { Context, Logger, Schema } from 'koishi';
 import type { CampusAuthServiceLike } from '../../types/campus-auth.js';
 import '../../types/campus-auth.js';
-import { loadOrCreateKek, resolveKekPath } from '../shared/credential-crypto.js';
+import { loadOrCreateKek, resolveKekPath } from '../../shared/credential-crypto.js';
 import { renderCampusBindPage } from './bind-page.js';
 import { renderCampusLocationActionPage } from './action-page.js';
 import { CampusAuthService } from './service.js';
@@ -11,6 +11,7 @@ import { CampusAuthUserError } from './types.js';
 
 export * from './types.js';
 export { CampusAuthService } from './service.js';
+export { nearestRange, requireUsableLocation, wgs84ToBd09, type GeoPoint, type GeoRange } from './location.js';
 
 export const name = 'campus-auth-core';
 export const inject = ['server', 'database'] as const;

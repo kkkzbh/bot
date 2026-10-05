@@ -1,5 +1,5 @@
 import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
-import { featureReply, featureViewText } from '../shared/feature-reply.js';
+import { featureReply, featureViewText } from '../../shared/feature-reply.js';
 import { h } from 'koishi';
 
 export interface SecondClassPuppeteerLike {

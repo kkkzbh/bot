@@ -7,9 +7,9 @@ import { Context, h, type Session } from 'koishi';
 import { apply } from '../../../src/plugins/native-feature-chat/index.js';
 import { commandHandler } from '../../support/koishi-command-fixture.js';
 import { apply as applyPolicy, Config as PolicyConfig } from '../../../src/plugins/feature-policy/index.js';
-import { featureReply } from '../../../src/plugins/shared/feature-reply.js';
-import { FeatureCommands, commandDelivery, commandHandoff } from '../../../src/plugins/shared/feature-commands.js';
-import { beginPromptAssemblyTurn, clearPromptAssemblyTurn, peekPromptFragments } from '../../../src/plugins/shared/prompt-context/index.js';
+import { featureReply } from '../../../src/shared/feature-reply.js';
+import { FeatureCommands, commandDelivery, commandHandoff } from '../../../src/shared/feature-commands.js';
+import { beginPromptAssemblyTurn, clearPromptAssemblyTurn, peekPromptFragments } from '../../../src/shared/prompt-context/index.js';
 import type { NativeFeatureChatServiceLike, NativeFeatureReplyInput } from '../../../src/types/native-feature-chat.js';
 import { DialogueContributors } from '../../../src/plugins/reply/dialogue/contributors.js';
 

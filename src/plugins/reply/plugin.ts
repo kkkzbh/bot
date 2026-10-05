@@ -1,5 +1,5 @@
 import { nativeOutputForDelivery } from './native-output.js';
-import '../shared/chatluna-init.js';
+import '../../shared/chatluna-init.js';
 import { readReplyProviderHttpFailure } from './provider-failure.js';
 import { resolveNativeToolMask } from './native-tools.js';
 import { fileUploadReceipt } from './delivery/file-receipt.js';
@@ -17,20 +17,20 @@ import {
   extractFirstIncomingVoice,
   mergeVoiceInputText,
   transcribeAudio,
-} from '../shared/voice/index.js';
+} from '../../shared/voice/index.js';
 import {
   createKeyedStrandRunner,
   resolveReplyActorKey,
   resolveReplyQueueKey,
-} from '../shared/outbound/index.js';
-import { beginPromptAssemblyTurn } from '../shared/prompt-context/index.js';
-import { resolveChatLunaRoomLike } from '../shared/chatluna-conversation.js';
-import { normalizeReplyChatMode } from '../shared/reply-chat-mode.js';
+} from '../../shared/outbound/index.js';
+import { beginPromptAssemblyTurn } from '../../shared/prompt-context/index.js';
+import { resolveChatLunaRoomLike } from '../../shared/chatluna-conversation.js';
+import { normalizeReplyChatMode } from '../../shared/reply-chat-mode.js';
 import { StructuredReplyCompilerError, StructuredReplyEmptyModelOutputError } from './pipeline/compiler.js';
 import { ReplyOrchestratorService } from './pipeline/orchestrator.js';
 import { buildReplyTurnInput, normalizeReplyRouteHint } from './pipeline/context-builder.js';
-import { buildModelReplyOutputContract } from '../shared/llm/index.js';
-import { CanonicalModelBindingResolver, type ResolvedModelTarget } from '../model-config/index.js';
+import { buildModelReplyOutputContract } from '../../shared/llm/index.js';
+import { CanonicalModelBindingResolver, type ResolvedModelTarget } from '../../model-config/index.js';
 import { type TurnInput } from './pipeline/types.js';
 import { ReplyRuntime, type ReplyRunMode, type ReplyRuntimeRoomLike } from './runtime/index.js';
 import {
@@ -61,7 +61,7 @@ import { recoverReplyDeliveryCheckpoints } from './delivery/recovery.js';
 import { DialogueContributors } from './dialogue/contributors.js';
 import { registerTurnMetadata } from './prompt/turn-metadata.js';
 import type { DialogueTurn } from '../../types/dialogue.js';
-import { isReplyChatPlatform } from '../shared/session/index.js';
+import { isReplyChatPlatform } from '../../shared/session/index.js';
 import { assertVoiceRuntimeConfig, toRuntimeConfig, type Config } from './config.js';
 import {
   applyPreparedTurnInput,

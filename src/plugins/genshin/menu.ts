@@ -1,5 +1,5 @@
-import { featureReply } from '../shared/feature-reply.js';
-import { featureMenuContext } from '../shared/feature-menu.js';
+import { featureReply } from '../../shared/feature-reply.js';
+import { featureMenuContext } from '../../shared/feature-menu.js';
 import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

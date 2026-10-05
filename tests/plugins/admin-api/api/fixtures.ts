@@ -5,11 +5,11 @@ import { apply, type Config } from '../../../../src/plugins/admin-api/index.js';
 import {
   type ScheduledRestartHandle
 } from '../../../../src/plugins/admin-api/server.js';
-import { ModelConfigError } from '../../../../src/plugins/model-config/index.js';
-import type { RedactedResolvedBinding } from '../../../../src/plugins/model-config/types.js';
+import { ModelConfigError } from '../../../../src/model-config/index.js';
+import type { RedactedResolvedBinding } from '../../../../src/model-config/types.js';
 import {
   type ContextPresetDefinitionV1
-} from '../../../../src/plugins/shared/presets/schema.js';
+} from '../../../../src/shared/presets/schema.js';
 import { createTemporaryDirectory } from '../../../support/temporary-directory.js';
 
 vi.mock('koishi', async () => (await import('node:module')).createRequire(import.meta.url)('koishi'));

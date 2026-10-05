@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import { loadRolePreset, parseRolePreset } from '../../../src/plugins/presets/compiler.js';
-import { resolveRoutineState } from '../../../src/plugins/shared/presets/routine.js';
+import { resolveRoutineState } from '../../../src/shared/presets/routine.js';
 import { buildUserContextReference, resolvePersonaRoutineState } from '../../../src/plugins/reply/prompt/turn-context.js';
 
 const routine = [

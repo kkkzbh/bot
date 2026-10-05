@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { redactAdminLogContent } from '../plugins/shared/log-redaction.js';
+import { redactAdminLogContent } from '../shared/log-redaction.js';
 import type { BotApplicationStatus, BotServiceStatus } from '../types/admin.js';
 import { AdminRuntimeManager } from '../plugins/admin-api/server.js';
-import { AdminHttpError } from '../plugins/shared/internal-access-policy.js';
+import { AdminHttpError } from '../shared/internal-access-policy.js';
 
 export function applicationStatus(units: BotServiceStatus[]): BotApplicationStatus {
   const target = units.find((unit) => unit.unit === 'qqbot.target');

@@ -27,7 +27,7 @@ import {
   encryptEnvelopeJson,
   loadOrCreateKek,
   type CredentialKek
-} from '../../../src/plugins/shared/credential-crypto.js';
+} from '../../../src/shared/credential-crypto.js';
 import { createTemporaryDirectory } from '../../support/temporary-directory.js';
 
 vi.mock('koishi', async () => (await import('node:module')).createRequire(import.meta.url)('koishi'));

@@ -1,8 +1,8 @@
 import type { Session } from 'koishi';
 import type { PromptFragmentPolicyServiceLike } from '../../prompt-fragment-policy/index.js';
-import { beginPromptAssemblyTurn, registerPromptFragment } from '../../shared/prompt-context/index.js';
-import type { RoleRoutineSlot } from '../../shared/presets/schema.js';
-import { resolveSessionDisplayName } from '../../shared/session/index.js';
+import { beginPromptAssemblyTurn, registerPromptFragment } from '../../../shared/prompt-context/index.js';
+import type { RoleRoutineSlot } from '../../../shared/presets/schema.js';
+import { resolveSessionDisplayName } from '../../../shared/session/index.js';
 import { getNaturalTriggerState } from '../../triggers/group-natural/index.js';
 import type { DialogueTurn } from '../../../types/dialogue.js';
 import {

@@ -7,7 +7,7 @@ import {
   encryptEnvelopeJson,
   sha256Hex,
   type CredentialKek,
-} from '../shared/credential-crypto.js';
+} from '../../shared/credential-crypto.js';
 import { CampusAuthStore } from './store.js';
 import type {
   CampusAuthActiveCredential,

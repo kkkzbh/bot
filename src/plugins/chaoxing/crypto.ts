@@ -6,7 +6,7 @@ import {
   loadOrCreateKek,
   resolveKekPath,
   type CredentialKek,
-} from '../shared/credential-crypto.js';
+} from '../../shared/credential-crypto.js';
 
 const SCHEMA_VERSION = 1;
 

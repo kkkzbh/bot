@@ -1,5 +1,5 @@
 import { HumanMessage, type MessageContent, type MessageContentComplex } from '@langchain/core/messages';
-import { markVoiceInputText, mergeVoiceInputText } from '../shared/voice/index.js';
+import { markVoiceInputText, mergeVoiceInputText } from '../../shared/voice/index.js';
 import type { RealtimeMessageEntry } from './types.js';
 
 function formatSpeakerName(name: string): string {

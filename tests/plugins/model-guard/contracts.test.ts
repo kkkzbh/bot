@@ -6,21 +6,21 @@ import {
 import {
   buildModelReplyOutputContract,
   buildModelRequestOverrides,
-} from '../../../src/plugins/shared/llm/index.js';
+} from '../../../src/shared/llm/index.js';
 import {
   buildChatReplyV1OutputContractLines,
   buildChatReplyV1FinalInstruction,
   buildNativeJsonOutputContractLines,
   buildReplySemanticContractLines,
-} from '../../../src/plugins/shared/llm/reply-output-contract.js';
-import { buildStructuredReplyJsonSchema } from '../../../src/plugins/shared/llm/structured-reply-schema.js';
+} from '../../../src/shared/llm/reply-output-contract.js';
+import { buildStructuredReplyJsonSchema } from '../../../src/shared/llm/structured-reply-schema.js';
 import { syncRoomModelToMainBinding } from '../../../src/plugins/model-guard/hot-switch.js';
 import {
   deriveOneBotAvatarUrl,
   resolveSessionAvatarUrl,
   resolveSessionDisplayName,
   resolveSessionQqNick,
-} from '../../../src/plugins/shared/session/index.js';
+} from '../../../src/shared/session/index.js';
 import { createTestModelRuntime } from '../../support/model-runtime-fixture.js';
 
 describe('canonical main chat reply contract', () => {

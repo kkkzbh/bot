@@ -1,10 +1,10 @@
-import type { VoiceOutputLanguage } from '../../shared/voice/language.js';
+import type { VoiceOutputLanguage } from '../../../shared/voice/language.js';
 export {
   extractFirstIncomingVoice,
   extractTextContentWithoutVoice,
   mergeVoiceInputText,
   type IncomingVoiceElement,
-} from '../../shared/voice/index.js';
+} from '../../../shared/voice/index.js';
 
 const NEGATIVE_STYLE_KEYWORDS = [
   '与你无关',

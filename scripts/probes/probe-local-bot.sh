@@ -626,7 +626,7 @@ async function main() {
             throw new Error('canonical model-config main.chat binding is not dedicated')
           }
           const mainModel = mainBinding.canonicalModel.trim()
-          const { canonicalModelName } = process.mainModule.require(process.cwd() + '/dist/plugins/model-config/resolver.js')
+          const { canonicalModelName } = process.mainModule.require(process.cwd() + '/dist/model-config/resolver.js')
           const canonicalModels = new Set(
             (Array.isArray(modelSnapshot.models) ? modelSnapshot.models : []).map(
               (model) => canonicalModelName({ id: model.connectionId }, model)

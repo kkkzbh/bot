@@ -3,8 +3,8 @@ import type { AdminLogEntry } from '../../admin/contracts/index.js';
 
 const DEFAULT_CAPACITY = 1_000;
 type AdminLogListener = (entry: AdminLogEntry) => void;
-import { configuredSecretValues, redactAdminLogContent } from '../shared/log-redaction.js';
-export { redactAdminLogContent } from '../shared/log-redaction.js';
+import { configuredSecretValues, redactAdminLogContent } from '../../shared/log-redaction.js';
+export { redactAdminLogContent } from '../../shared/log-redaction.js';
 
 export class AdminLogService {
   private readonly entries: AdminLogEntry[] = [];

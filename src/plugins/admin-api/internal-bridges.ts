@@ -1,8 +1,8 @@
 import { Readable } from 'node:stream';
 import type { Context, Logger } from 'koishi';
 import type {} from '@koishijs/plugin-server';
-import { CopilotOAuthBridgeService } from '../copilot-oauth/index.js';
-import { CodexOAuthBridgeService } from '../codex-oauth/index.js';
+import { CopilotOAuthBridgeService } from '../../copilot-oauth/index.js';
+import { CodexOAuthBridgeService } from '../../codex-oauth/index.js';
 import {
   parseQqVoiceBridgeRequest,
   QqVoiceBridgeHttpError,
