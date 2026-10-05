@@ -15,6 +15,7 @@
 | 网页工具 | `web-run-`：Schema、能力生命周期、提供方、编排、PDF 与引用 |
 | 部署 | `deploy-runtime.test.ts` 验证事务恢复和生成产物；`deploy-ownership.test.ts` 执行权限模块；`deploy-backup-retention.test.ts` 验证两份历史保留、锁与清理边界 |
 | 群聊总结 | `group-summary.test.ts` 验证真实 SQLite 消息池、分批总结、送达后消费和并发边界 |
+| 对话链 | `chat-chain-order.test.ts` 在 ChatLuna 真实内置中间件图上装载本项目插件，验证一轮回复的执行顺序，以及关闭可选插件后链仍可构建 |
 
 `*-fixture.ts` 保存各业务共享的最小准备过程，用例继续直接导入待测模块。包含框架模拟注册的 fixture 必须通过文件首行的副作用导入先于运行时模块加载，随后再导入所需辅助函数；整理导入时保留这个顺序。
 
