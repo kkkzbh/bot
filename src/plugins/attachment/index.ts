@@ -16,11 +16,8 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { getMessageContent, getMimeTypeFromSource } from 'koishi-plugin-chatluna/utils/string';
 import type { ChatLunaTool, ChatLunaToolRunnable } from 'koishi-plugin-chatluna/llm-core/platform/types';
-import {
-  resolveChatLunaRoomLike,
-  type QqbotChatLunaContextOptionsLike,
-} from '../shared/chatluna-conversation.js';
-import { registerPromptFragment } from '../shared/prompt-context/index.js';
+import { contributeToDialogue } from '../shared/dialogue-contributor.js';
+import type { PromptFragment } from '../shared/prompt-context/index.js';
 import { transcribeAudio } from '../shared/voice/input.js';
 import {
   createAmbiguousResolutionText,
@@ -46,7 +43,6 @@ import '../../types/attachment.js';
 
 const logger = new Logger('qqbot-attachment');
 const execFileAsync = promisify(execFile);
-const CHAT_CHAIN_CONTINUE = 2;
 const DEFAULT_REPLAY_MAX_REFS = 5;
 
 export const name = 'qqbot-attachment';
@@ -120,12 +116,6 @@ type ContextWithAttachment = Context & {
     getTempFile: (id: string) => Promise<StorageTempFileLike | null>;
   };
   chatluna: {
-    chatChain?: {
-      middleware: (name: string, middleware: (session: unknown, context: unknown) => Promise<number>, owner: Context) => {
-        after: (name: string) => any;
-        before: (name: string) => any;
-      };
-    };
     contextManager?: {
       inject: (options: {
         name: string;
@@ -1161,18 +1151,18 @@ export class AttachmentService implements QqbotAttachmentServiceLike {
   }
 }
 
-function applyPromptFragments(
-  conversationId: string,
+function collectPromptFragments(
   userText: string,
   recent: QqbotAttachmentRecord[],
   resolution: QqbotResolvedAttachmentSelection,
-): void {
+): PromptFragment[] {
+  const fragments: PromptFragment[] = [];
   const shouldExposeRecentCatalog =
     recent.length > 0 &&
     mentionsAttachmentReference(userText) &&
     resolution.selected.length < 1;
   if (shouldExposeRecentCatalog) {
-    registerPromptFragment(conversationId, {
+    fragments.push({
       source: 'qqbot_recent_attachments',
       title: 'Recent Attachments',
       authority: 'reference',
@@ -1188,7 +1178,7 @@ function applyPromptFragments(
 
   const ambiguousText = createAmbiguousResolutionText(resolution);
   if (ambiguousText) {
-    registerPromptFragment(conversationId, {
+    fragments.push({
       source: 'qqbot_attachment_resolution',
       title: 'Attachment Resolution',
       authority: 'reference',
@@ -1200,8 +1190,8 @@ function applyPromptFragments(
         value: ambiguousText,
       },
     });
-    return;
   }
+  return fragments;
 }
 
 const AttachmentReplayToolSchema = z.object({
@@ -1265,21 +1255,13 @@ export function apply(ctx: Context, config: Config): void {
     serviceCtx.qqbotAttachment = service;
   }
 
-  let attachmentRuntimeRegistered = false;
+  let toolsRegistered = false;
   const toolDisposers: Array<() => void> = [];
 
-  const ensureAttachmentRuntimeRegistered = (): boolean => {
-    if (attachmentRuntimeRegistered) return true;
-    const chain = serviceCtx.chatluna.chatChain;
-    const contextManager = serviceCtx.chatluna.contextManager;
+  const ensureToolsRegistered = (): void => {
+    if (toolsRegistered) return;
     const registerTool = serviceCtx.chatluna.platform?.registerTool?.bind(serviceCtx.chatluna.platform);
-    if (!chain) return false;
-    if (!contextManager) {
-      throw new Error('attachment requires chatluna.contextManager.');
-    }
-    if (!registerTool) {
-      throw new Error('attachment requires chatluna.platform.registerTool.');
-    }
+    if (!registerTool) return;
 
     toolDisposers.push(registerTool(
       'qqbot_attachment_replay',
@@ -1296,113 +1278,77 @@ export function apply(ctx: Context, config: Config): void {
         authorization: (session) => Boolean(session?.userId), createTool: () => tool,
       }));
     }
-
-    chain
-      .middleware('qqbot_attachment_archive', async (_rawSession, rawContext) => {
-        const context = rawContext as {
-          options?: QqbotChatLunaContextOptionsLike & {
-            inputMessage?: BaseMessage & {
-              additional_kwargs?: Record<string, unknown>;
-            };
-          };
-        };
-
-        const conversationId = normalizeText(resolveChatLunaRoomLike(context.options)?.conversationId);
-        const inputMessage = context.options?.inputMessage;
-        if (!conversationId || !inputMessage) {
-          return CHAT_CHAIN_CONTINUE;
-        }
-
-        const refs = await service.archiveMessageAttachments({
-          conversationId,
-          message: inputMessage,
-        });
-
-        if (refs.length > 0) {
-          await service.rewriteArchivedInputMessage(inputMessage, refs);
-        }
-
-        return CHAT_CHAIN_CONTINUE;
-      }, ctx)
-      .after('transform_chat_message')
-      .before('qqbot_turn_context');
-
-    chain
-      .middleware('qqbot_attachment_context', async (_rawSession, rawContext) => {
-        const context = rawContext as {
-          options?: QqbotChatLunaContextOptionsLike & {
-            inputMessage?: BaseMessage;
-          };
-        };
-
-        const conversationId = normalizeText(resolveChatLunaRoomLike(context.options)?.conversationId);
-        const inputMessage = context.options?.inputMessage;
-        if (!conversationId || !inputMessage) {
-          return CHAT_CHAIN_CONTINUE;
-        }
-
-        const userText = getMessageContent(inputMessage.content).trim();
-        const recent = await service.listRecentAttachments(conversationId, runtime.recentCatalogSize);
-        const resolution = await service.resolveReferencedAttachments({
-          conversationId,
-          userText,
-          limit: runtime.maxInjectCount,
-          recent,
-        });
-
-        applyPromptFragments(conversationId, userText, recent, resolution);
-
-        if (resolution.ambiguous.length > 0 || resolution.selected.length < 1) {
-          return CHAT_CHAIN_CONTINUE;
-        }
-
-        const hydrated = await service.buildAttachmentProjectionMessages({
-          attachments: resolution.selected,
-        });
-
-        if (hydrated.messages.length > 0) {
-          for (const message of hydrated.messages) {
-            message.additional_kwargs = { ...message.additional_kwargs, qqbot_context: { ttl: 'turn' } };
-          }
-          contextManager.inject({
-            conversationId,
-            name: 'read_files_context',
-            value: hydrated.messages,
-            once: true,
-            stage: 'injections',
-          });
-          logger.debug(
-            'attachment projection injected: %s',
-            JSON.stringify({
-              conversationId,
-              attachmentProjectionCount: hydrated.projections.length,
-              skipped: hydrated.skipped,
-            }),
-          );
-        }
-
-        return CHAT_CHAIN_CONTINUE;
-      }, ctx)
-      .after('qqbot_attachment_archive')
-      .after('qqbot_turn_context');
-
-    logger.info(
-      'attachment context loaded: maxInjectCount=%d recentCatalogSize=%d projectionTextChars=%d',
-      runtime.maxInjectCount,
-      runtime.recentCatalogSize,
-      runtime.projectionTextChars,
-    );
-    attachmentRuntimeRegistered = true;
-    return true;
+    toolsRegistered = true;
   };
 
-  ctx.on('ready', () => {
-    ensureAttachmentRuntimeRegistered();
+  contributeToDialogue(ctx, 'attachment-archive', async ({ conversationId, options }) => {
+    const inputMessage = options.inputMessage;
+    if (!inputMessage) return;
+    const refs = await service.archiveMessageAttachments({
+      conversationId,
+      message: inputMessage,
+    });
+    if (refs.length > 0) {
+      await service.rewriteArchivedInputMessage(inputMessage, refs);
+    }
   });
 
-  ctx.on('chatluna/chat-chain-added', () => {
-    ensureAttachmentRuntimeRegistered();
+  contributeToDialogue(ctx, 'attachment-context', async ({ conversationId, options }) => {
+    const inputMessage = options.inputMessage;
+    if (!inputMessage) return;
+    const contextManager = serviceCtx.chatluna.contextManager;
+    if (!contextManager) {
+      throw new Error('attachment requires chatluna.contextManager.');
+    }
+
+    const userText = getMessageContent(inputMessage.content).trim();
+    const recent = await service.listRecentAttachments(conversationId, runtime.recentCatalogSize);
+    const resolution = await service.resolveReferencedAttachments({
+      conversationId,
+      userText,
+      limit: runtime.maxInjectCount,
+      recent,
+    });
+    const fragments = collectPromptFragments(userText, recent, resolution);
+    if (resolution.ambiguous.length > 0 || resolution.selected.length < 1) {
+      return fragments;
+    }
+
+    const hydrated = await service.buildAttachmentProjectionMessages({
+      attachments: resolution.selected,
+    });
+    if (hydrated.messages.length > 0) {
+      for (const message of hydrated.messages) {
+        message.additional_kwargs = { ...message.additional_kwargs, qqbot_context: { ttl: 'turn' } };
+      }
+      contextManager.inject({
+        conversationId,
+        name: 'read_files_context',
+        value: hydrated.messages,
+        once: true,
+        stage: 'injections',
+      });
+      logger.debug(
+        'attachment projection injected: %s',
+        JSON.stringify({
+          conversationId,
+          attachmentProjectionCount: hydrated.projections.length,
+          skipped: hydrated.skipped,
+        }),
+      );
+    }
+    return fragments;
   });
+
+  logger.info(
+    'attachment context loaded: maxInjectCount=%d recentCatalogSize=%d projectionTextChars=%d',
+    runtime.maxInjectCount,
+    runtime.recentCatalogSize,
+    runtime.projectionTextChars,
+  );
+
+  ctx.on('ready', ensureToolsRegistered);
+  ctx.on('chatluna/chat-chain-added', ensureToolsRegistered);
 
   ctx.on('dispose', () => {
     while (toolDisposers.length > 0) {

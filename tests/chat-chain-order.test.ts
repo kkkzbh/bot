@@ -38,21 +38,32 @@ describe('qqbot middlewares on the ChatLuna chat chain', () => {
     for (const [earlier, later] of TURN_SEQUENCE.slice(1).map((name, index) => [TURN_SEQUENCE[index], name])) {
       expect(levelOf(levels, earlier), `${earlier} before ${later}`).toBeLessThan(levelOf(levels, later));
     }
-    expect(levelOf(levels, 'transform_chat_message')).toBeLessThan(levelOf(levels, 'qqbot_attachment_archive'));
-    expect(levelOf(levels, 'qqbot_attachment_archive')).toBeLessThan(levelOf(levels, 'qqbot_reply_runtime_prepare'));
-    for (const contributor of ['qqbot_sticker_policy', 'qqbot_native_feature_capabilities', 'qqbot_user_memory', 'qqbot_attachment_context']) {
-      expect(levelOf(levels, contributor), contributor).toBeLessThan(levelOf(levels, 'qqbot_reply_transport_policy'));
-    }
+    expect(levelOf(levels, 'transform_chat_message')).toBeLessThan(levelOf(levels, 'qqbot_reply_runtime_prepare'));
     expect(levelOf(levels, 'group-natural-trigger')).toBeLessThan(levelOf(levels, 'allow_reply'));
   });
 
-  it.each(['memory', 'native-feature-chat'] as const)('keeps the chain buildable when %s is disabled', async (disabled) => {
+  it('leaves the chat chain to the reply turn; features contribute through the reply plugin', async () => {
+    const levels = (await createChatChainHarness(ALL_PLUGINS)).levels();
+    const ours = levels.flat().filter((name) => name.startsWith('qqbot_') || name === 'chatluna_model_guard');
+    expect(ours.sort()).toEqual([
+      'chatluna_model_guard',
+      'qqbot_reply_history_compression',
+      'qqbot_reply_plan_executor',
+      'qqbot_reply_prompt_compiler',
+      'qqbot_reply_request_guard',
+      'qqbot_reply_runtime_prepare',
+      'qqbot_reply_transport_policy',
+      'qqbot_turn_context',
+    ]);
+  });
+
+  it.each(['sticker', 'attachment', 'memory', 'native-feature-chat'] as const)('keeps the chain buildable when %s is disabled', async (disabled) => {
     const harness = await createChatChainHarness(ALL_PLUGINS.filter((plugin) => plugin !== disabled));
     expect(() => harness.levels()).not.toThrow();
   });
 
-  // Known defect: reply orders itself against these plugins' middleware names without injecting them.
-  it.fails.each(['sticker', 'model-guard'] as const)('keeps the chain buildable when %s is disabled', async (disabled) => {
+  // Known defect: reply orders itself against model-guard's middleware names without injecting it.
+  it.fails.each(['model-guard'] as const)('keeps the chain buildable when %s is disabled', async (disabled) => {
     const harness = await createChatChainHarness(ALL_PLUGINS.filter((plugin) => plugin !== disabled));
     expect(() => harness.levels()).not.toThrow();
   });

@@ -87,6 +87,7 @@ export async function createChatChainHarness(plugins: ChatChainPlugin[]) {
     ChatChain: new (ctx: unknown, config: unknown) => ChatChain;
   };
   const events = new Map<string, Array<(...args: unknown[]) => unknown>>();
+  const scopes: Array<{ deps: string[]; apply: (scope: unknown) => unknown }> = [];
   const chatluna = permissive<Record<string, unknown>>({});
   const ctx = permissive<Record<string, any>>({
     baseDir: process.cwd(),
@@ -97,7 +98,8 @@ export async function createChatChainHarness(plugins: ChatChainPlugin[]) {
       events.set(name, [...(events.get(name) ?? []), handler]);
       return () => undefined;
     },
-    effect: (dispose: () => unknown) => dispose,
+    effect: (execute: () => unknown) => execute(),
+    inject: (deps: string[], apply: (scope: unknown) => unknown) => { scopes.push({ deps, apply }); },
     set(name: string, value: unknown) { this[name] = value; },
     logger: () => ({ info() {}, warn() {}, error() {}, debug() {} }),
   });
@@ -115,6 +117,10 @@ export async function createChatChainHarness(plugins: ChatChainPlugin[]) {
     'group-natural': () => applyGroupNatural(ctx as never),
   };
   for (const plugin of plugins) appliers[plugin]();
+  // Koishi enters an injected scope once every service it names is available.
+  for (const scope of scopes) {
+    if (scope.deps.every((dep) => Object.prototype.hasOwnProperty.call(ctx, dep))) scope.apply(ctx);
+  }
   for (const event of ['ready', 'chatluna/chat-chain-added']) {
     for (const handler of events.get(event) ?? []) await handler();
   }

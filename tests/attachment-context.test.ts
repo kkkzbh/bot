@@ -1,11 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { HumanMessage } from '@langchain/core/messages';
 import type { QqbotAttachmentRecord } from '../src/types/attachment.js';
 import { resolveReferencedAttachmentsFromCatalog } from '../src/plugins/attachment/resolution.js';
-
-const promptContextMocks = vi.hoisted(() => ({
-  registerPromptFragment: vi.fn(),
-}));
 
 vi.mock('koishi', () => {
   type MockSchemaNode = {
@@ -72,19 +68,11 @@ vi.mock('koishi-plugin-chatluna/llm-core/platform/types', () => ({
   },
 }));
 
-vi.mock('../src/plugins/shared/prompt-context/index.js', () => ({
-  registerPromptFragment: promptContextMocks.registerPromptFragment,
-}));
-
 vi.mock('../src/plugins/shared/voice/input.js', () => ({
   transcribeAudio: vi.fn(),
 }));
 
 import { AttachmentService, apply } from '../src/plugins/attachment/index.js';
-
-beforeEach(() => {
-  promptContextMocks.registerPromptFragment.mockClear();
-});
 
 function createRecord(input: Partial<QqbotAttachmentRecord> & Pick<QqbotAttachmentRecord, 'refId' | 'conversationId' | 'kind'>): QqbotAttachmentRecord {
   return {
@@ -432,12 +420,7 @@ describe('attachment multimodal projection', () => {
 });
 
 type AttachmentEventHandler = () => Promise<unknown> | unknown;
-type AttachmentChainMiddleware = (session: unknown, context: unknown) => Promise<number>;
-type AttachmentChainConstraint = {
-  name: string;
-  kind: 'after' | 'before';
-  target: string;
-};
+type DialogueContributor = (turn: Record<string, unknown>) => Promise<Array<{ source: string }> | void>;
 
 function attachmentConfig() {
   return {
@@ -454,41 +437,23 @@ function attachmentConfig() {
 }
 
 function createAttachmentLifecycleHarness(options: {
-  chatChainInitially?: boolean;
+  platformInitially?: boolean;
   contextManager?: boolean;
   attachments?: QqbotAttachmentRecord[];
 } = {}) {
   const events = new Map<string, AttachmentEventHandler[]>();
-  const chainMiddlewares = new Map<string, AttachmentChainMiddleware>();
-  const constraints: AttachmentChainConstraint[] = [];
+  const contributors = new Map<string, DialogueContributor>();
   const disposeTool = vi.fn();
-  const chatChain = {
-    middleware: vi.fn((name: string, middleware: AttachmentChainMiddleware) => {
-      chainMiddlewares.set(name, middleware);
-      const builder = {
-        after: (target: string) => {
-          constraints.push({ name, kind: 'after', target });
-          return builder;
-        },
-        before: (target: string) => {
-          constraints.push({ name, kind: 'before', target });
-          return builder;
-        },
-      };
-      return builder;
-    }),
+  const platform = {
+    registerTool: vi.fn(() => disposeTool),
+    findModel: vi.fn(() => ({ value: { capabilities: [] } })),
   };
-  const chatluna: Record<string, unknown> = {
-    platform: {
-      registerTool: vi.fn(() => disposeTool),
-      findModel: vi.fn(() => ({ value: { capabilities: [] } })),
-    },
-  };
+  const chatluna: Record<string, unknown> = {};
   if (options.contextManager !== false) {
     chatluna.contextManager = { inject: vi.fn() };
   }
-  if (options.chatChainInitially !== false) {
-    chatluna.chatChain = chatChain;
+  if (options.platformInitially !== false) {
+    chatluna.platform = platform;
   }
 
   const ctx = {
@@ -501,8 +466,16 @@ function createAttachmentLifecycleHarness(options: {
       createTempFile: vi.fn(),
       getTempFile: vi.fn(),
     },
+    qqbotDialogue: {
+      register: (name: string, contributor: DialogueContributor) => {
+        contributors.set(name, contributor);
+        return () => contributors.delete(name);
+      },
+    },
     provide: vi.fn(),
     set: vi.fn(),
+    effect: (execute: () => unknown) => execute(),
+    inject: (_deps: string[], scope: (ctx: unknown) => void) => scope(ctx),
     on: vi.fn((name: string, handler: AttachmentEventHandler) => {
       const bucket = events.get(name) ?? [];
       bucket.push(handler);
@@ -519,40 +492,36 @@ function createAttachmentLifecycleHarness(options: {
   };
 
   return {
-    chainMiddlewares,
-    chatChain,
     chatluna,
-    constraints,
-    ctx,
+    contribute: (name: 'attachment-archive' | 'attachment-context', conversationId: string, inputMessage: unknown) =>
+      contributors.get(name)?.({
+        session: {},
+        conversationId,
+        room: { conversationId },
+        options: { inputMessage },
+      }),
     disposeTool,
+    platform,
     runHook,
-    setChatChainAvailable: () => {
-      chatluna.chatChain = chatChain;
+    setPlatformAvailable: () => {
+      chatluna.platform = platform;
     },
   };
 }
 
+const sources = (fragments: Array<{ source: string }> | void) => (fragments ?? []).map((fragment) => fragment.source);
+
 describe('attachment ChatLuna lifecycle', () => {
-  it('registers archive/context middlewares when ChatLuna adds the chat chain', async () => {
-    const harness = createAttachmentLifecycleHarness({ chatChainInitially: false });
+  it('registers its tools once when the ChatLuna platform becomes available', async () => {
+    const harness = createAttachmentLifecycleHarness({ platformInitially: false });
 
     await harness.runHook('ready');
+    expect(harness.platform.registerTool).not.toHaveBeenCalled();
 
-    expect(harness.chainMiddlewares.size).toBe(0);
-    expect((harness.chatluna.platform as { registerTool: ReturnType<typeof vi.fn> }).registerTool).not.toHaveBeenCalled();
-
-    harness.setChatChainAvailable();
+    harness.setPlatformAvailable();
     await harness.runHook('chatluna/chat-chain-added');
-
-    expect(harness.chainMiddlewares.get('qqbot_attachment_archive')).toBeTypeOf('function');
-    expect(harness.chainMiddlewares.get('qqbot_attachment_context')).toBeTypeOf('function');
-    expect(harness.chatChain.middleware).toHaveBeenCalledTimes(2);
-    expect((harness.chatluna.platform as { registerTool: ReturnType<typeof vi.fn> }).registerTool).toHaveBeenCalledTimes(3);
-
     await harness.runHook('chatluna/chat-chain-added');
-
-    expect(harness.chatChain.middleware).toHaveBeenCalledTimes(2);
-    expect((harness.chatluna.platform as { registerTool: ReturnType<typeof vi.fn> }).registerTool).toHaveBeenCalledTimes(3);
+    expect(harness.platform.registerTool).toHaveBeenCalledTimes(3);
 
     await harness.runHook('dispose');
     expect(harness.disposeTool).toHaveBeenCalledTimes(3);
@@ -560,34 +529,16 @@ describe('attachment ChatLuna lifecycle', () => {
 
   it('does not attach request metadata when the current turn has no attachments', async () => {
     const harness = createAttachmentLifecycleHarness();
-    await harness.runHook('ready');
-
-    const archive = harness.chainMiddlewares.get('qqbot_attachment_archive');
     const message = new HumanMessage({ content: '没有附件时不写额外请求元数据' }) as HumanMessage & {
       additional_kwargs?: Record<string, unknown>;
     };
 
-    await archive?.({}, {
-      options: {
-        conversation: {
-          conversationId: 'conv-attachment-resolution',
-          conversation: {
-            id: 'conv-attachment-resolution',
-          },
-        },
-        inputMessage: message,
-      },
-    });
+    await harness.contribute('attachment-archive', 'conv-attachment-resolution', message);
 
     expect(message.additional_kwargs ?? {}).toEqual({});
-    expect(harness.constraints).toContainEqual({
-      name: 'qqbot_attachment_archive',
-      kind: 'after',
-      target: 'transform_chat_message',
-    });
   });
 
-  it('injects referenced attachment context from ChatLuna conversation resolution without legacy room data', async () => {
+  it('injects referenced attachment context for the turn', async () => {
     const attachment = createRecord({
       refId: 'att_conv1234',
       conversationId: 'conv-attachment-context',
@@ -595,24 +546,12 @@ describe('attachment ChatLuna lifecycle', () => {
       filename: 'conv-only.png',
     });
     const harness = createAttachmentLifecycleHarness({ attachments: [attachment] });
-    await harness.runHook('ready');
 
-    const contextMiddleware = harness.chainMiddlewares.get('qqbot_attachment_context');
-    const inputMessage = new HumanMessage({ content: '继续看 att_conv1234' });
-
-    await contextMiddleware?.({}, {
-      options: {
-        conversation: {
-          conversationId: 'conv-attachment-context',
-          effectiveModel: 'openai/gpt-4.1',
-          conversation: {
-            id: 'conv-attachment-context',
-            model: 'stale-model',
-          },
-        },
-        inputMessage,
-      },
-    });
+    const fragments = await harness.contribute(
+      'attachment-context',
+      'conv-attachment-context',
+      new HumanMessage({ content: '继续看 att_conv1234' }),
+    );
 
     expect((harness.chatluna.contextManager as { inject: ReturnType<typeof vi.fn> }).inject).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -621,19 +560,7 @@ describe('attachment ChatLuna lifecycle', () => {
         stage: 'injections',
       }),
     );
-    expect(promptContextMocks.registerPromptFragment).not.toHaveBeenCalledWith(
-      'conv-attachment-context',
-      expect.objectContaining({ source: 'qqbot_attachment_resolution' }),
-    );
-    expect(promptContextMocks.registerPromptFragment).not.toHaveBeenCalledWith(
-      'conv-attachment-context',
-      expect.objectContaining({ source: 'qqbot_recent_attachments' }),
-    );
-    expect(harness.constraints).toContainEqual({
-      name: 'qqbot_attachment_context',
-      kind: 'after',
-      target: 'qqbot_attachment_archive',
-    });
+    expect(sources(fragments)).toEqual([]);
   });
 
   it('keeps recent attachment catalog for ambiguous references that need clarification', async () => {
@@ -653,31 +580,14 @@ describe('attachment ChatLuna lifecycle', () => {
       }),
     ];
     const harness = createAttachmentLifecycleHarness({ attachments });
-    await harness.runHook('ready');
 
-    const contextMiddleware = harness.chainMiddlewares.get('qqbot_attachment_context');
-    const inputMessage = new HumanMessage({ content: '那个 pdf 里写了什么？' });
-
-    await contextMiddleware?.({}, {
-      options: {
-        conversation: {
-          conversationId: 'conv-attachment-ambiguous',
-          conversation: {
-            id: 'conv-attachment-ambiguous',
-          },
-        },
-        inputMessage,
-      },
-    });
-
-    expect(promptContextMocks.registerPromptFragment).toHaveBeenCalledWith(
+    const fragments = await harness.contribute(
+      'attachment-context',
       'conv-attachment-ambiguous',
-      expect.objectContaining({ source: 'qqbot_recent_attachments' }),
+      new HumanMessage({ content: '那个 pdf 里写了什么？' }),
     );
-    expect(promptContextMocks.registerPromptFragment).toHaveBeenCalledWith(
-      'conv-attachment-ambiguous',
-      expect.objectContaining({ source: 'qqbot_attachment_resolution' }),
-    );
+
+    expect(sources(fragments)).toEqual(['qqbot_recent_attachments', 'qqbot_attachment_resolution']);
     expect((harness.chatluna.contextManager as { inject: ReturnType<typeof vi.fn> }).inject).not.toHaveBeenCalled();
   });
 
@@ -689,30 +599,21 @@ describe('attachment ChatLuna lifecycle', () => {
       filename: 'old-screen.png',
     });
     const harness = createAttachmentLifecycleHarness({ attachments: [attachment] });
-    await harness.runHook('ready');
 
-    const contextMiddleware = harness.chainMiddlewares.get('qqbot_attachment_context');
-    const inputMessage = new HumanMessage({ content: '今天晚上吃什么？' });
+    const fragments = await harness.contribute(
+      'attachment-context',
+      'conv-attachment-noise',
+      new HumanMessage({ content: '今天晚上吃什么？' }),
+    );
 
-    await contextMiddleware?.({}, {
-      options: {
-        conversation: {
-          conversationId: 'conv-attachment-noise',
-          conversation: {
-            id: 'conv-attachment-noise',
-          },
-        },
-        inputMessage,
-      },
-    });
-
-    expect(promptContextMocks.registerPromptFragment).not.toHaveBeenCalled();
+    expect(sources(fragments)).toEqual([]);
     expect((harness.chatluna.contextManager as { inject: ReturnType<typeof vi.fn> }).inject).not.toHaveBeenCalled();
   });
 
-  it('fails fast when ChatLuna exposes a chain without contextManager', async () => {
+  it('fails the turn when ChatLuna exposes no contextManager', async () => {
     const harness = createAttachmentLifecycleHarness({ contextManager: false });
 
-    await expect(harness.runHook('ready')).rejects.toThrow('attachment requires chatluna.contextManager.');
+    await expect(harness.contribute('attachment-context', 'conv-x', new HumanMessage({ content: 'hi' })))
+      .rejects.toThrow('attachment requires chatluna.contextManager.');
   });
 });

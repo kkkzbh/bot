@@ -11,6 +11,7 @@ import { featureReply } from '../src/plugins/shared/feature-reply.js';
 import { FeatureCommands, commandDelivery, commandHandoff } from '../src/plugins/shared/feature-commands.js';
 import { beginPromptAssemblyTurn, clearPromptAssemblyTurn, peekPromptFragments } from '../src/plugins/shared/prompt-context/index.js';
 import type { NativeFeatureChatServiceLike, NativeFeatureReplyInput } from '../src/types/native-feature-chat.js';
+import { DialogueContributors } from '../src/plugins/reply/dialogue/contributors.js';
 
 vi.mock('koishi', async () => (await import('node:module')).createRequire(import.meta.url)('koishi'));
 const require = createRequire(import.meta.url);
@@ -20,7 +21,7 @@ let ctx: Context;
 let directory: string;
 let service: NativeFeatureChatServiceLike;
 let chatluna: any;
-let middleware: (session: Session, context: unknown) => Promise<number>;
+let dialogue: DialogueContributors;
 const unregisterTool = vi.fn();
 
 function session(changes: Record<string, unknown> = {}): Session {
@@ -45,14 +46,14 @@ beforeEach(async () => {
   directory = await mkdtemp(join(process.cwd(), '.runtime/tmp/feature-history-'));
   ctx = new Context();
   ctx.plugin(require('@koishijs/plugin-database-sqlite').default, { path: join(directory, 'history.db') });
-  const chain = { after: () => chain, before: () => chain };
   chatluna = {
     platform: { registerTool: vi.fn(() => unregisterTool) },
     conversation: { resolveConversation: vi.fn(async (s: Session) => ({ conversationId: s.isDirect ? `private-${s.userId}` : s.channelId })) },
     conversationRuntime: { clearConversationCache: vi.fn(async () => true), withConversationLock: async (_id: string, fn: () => Promise<unknown>) => fn() },
-    chatChain: { middleware: vi.fn((_name, fn) => { middleware = fn; return chain; }) },
   };
   ctx.provide('chatluna', chatluna);
+  dialogue = new DialogueContributors();
+  ctx.provide('qqbotDialogue', dialogue);
   apply(ctx);
   service = ctx.nativeFeatureChat!;
   await ctx.start();
@@ -161,7 +162,7 @@ it('registers the tool and injects its entry point without loading full manuals 
   service.registerCapability({ id: 'test', title: '测试', description: '测试说明', commands: [], availableIn: () => true, matchesCommand: () => false, buildReference: () => '长篇插件手册' });
   expect(chatluna.platform.registerTool).toHaveBeenCalledWith('qqbot_feature_help', expect.objectContaining({ createTool: expect.any(Function) }));
   beginPromptAssemblyTurn('group');
-  await middleware(session(), { options: { conversation: { conversationId: 'group', conversation: { id: 'group' } } } });
+  await dialogue.contextualize({ session: session(), conversationId: 'group', room: { conversationId: 'group' }, options: {} });
   const [fragment] = peekPromptFragments('group');
   expect(fragment).toMatchObject({ authority: 'reference', trust: 'trusted', ttl: 'turn' });
   expect(fragment.payload.value).toContain('qqbot_feature_help');

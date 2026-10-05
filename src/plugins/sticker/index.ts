@@ -1,27 +1,19 @@
-import '../shared/chatluna-init.js';
 import { Context, Logger, Schema, type Session } from 'koishi';
 import {
   loadStickerCatalog,
   type LoadedStickerCatalog,
   type StickerCapabilityState,
 } from './selection.js';
-import {
-  resolveChatLunaRoomLike,
-  type QqbotChatLunaContextOptionsLike,
-} from '../shared/chatluna-conversation.js';
+import { contributeToDialogue } from '../shared/dialogue-contributor.js';
 import type { ModelRuntimeClient } from '../model-config/index.js';
 import {
   StickerMaintenanceService,
   type StickerMaintenanceServiceLike,
 } from './maintenance.js';
 
-const ChatLunaChains = require('koishi-plugin-chatluna/chains') as {
-  ChainMiddlewareRunStatus: { STOP: number; CONTINUE: number };
-};
-
 export const name = 'chatluna-sticker';
 export const inject = {
-  required: ['chatluna', 'modelRuntime'],
+  required: ['modelRuntime'],
 } as const;
 export {
   createStickerHistoryLine,
@@ -57,25 +49,8 @@ type SessionWithStickerState = Session & {
   };
 };
 
-type MiddlewareContextLike = {
-  options?: QqbotChatLunaContextOptionsLike;
-};
-
-type ChainHookBuilder = {
-  after: (name: string) => ChainHookBuilder;
-  before: (name: string) => unknown;
-};
-
-type ChatLunaLike = {
-  chatChain?: {
-    middleware: (name: string, middleware: (session: unknown, context: unknown) => Promise<number>, owner: Context) => ChainHookBuilder;
-  };
-};
-
 type ContextWithChatLuna = Context & {
-  chatluna?: ChatLunaLike;
   modelRuntime: ModelRuntimeClient;
-  get?: (name: string) => unknown;
   provide?: (name: string) => void;
   set?: (name: string, value: unknown) => void;
 };
@@ -88,11 +63,6 @@ function setStickerCapabilityState(session: SessionWithStickerState, capability:
   const current = session.state ?? {};
   current.qqSticker = capability;
   session.state = current;
-}
-
-function resolveChatLunaService(ctx: ContextWithChatLuna): ChatLunaLike | undefined {
-  const byGetter = typeof ctx.get === 'function' ? (ctx.get('chatluna') as ChatLunaLike | undefined) : undefined;
-  return byGetter ?? ctx.chatluna;
 }
 
 function loadRuntimeStickerCatalog(): LoadedStickerCatalog | null {
@@ -153,41 +123,11 @@ export function apply(ctx: Context, config: Config): void {
   });
   provideStickerMaintenance(runtimeCtx, maintenance);
 
-  let policyRegistered = false;
-  const ensurePolicyRegistered = (): boolean => {
-    if (policyRegistered) return true;
-    const chatluna = resolveChatLunaService(ctx as ContextWithChatLuna);
-    const chain = chatluna?.chatChain;
-    if (!chain) return false;
-
-    chain
-      .middleware('qqbot_sticker_policy', async (rawSession, rawContext) => {
-        const session = rawSession as SessionWithStickerState;
-        const context = rawContext as MiddlewareContextLike;
-        if (!isReplyPlanSessionAvailable(session)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        if (!session.userId || session.userId === session.bot?.selfId) {
-          return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        }
-
-        const room = resolveChatLunaRoomLike(context.options);
-        const preset = room?.preset?.trim() || null;
-        const { state } = resolveStickerCapabilityArtifacts(preset);
-        setStickerCapabilityState(session, state);
-        return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-      }, ctx)
-      .after('resolve_conversation')
-      .after('read_chat_message')
-      .before('lifecycle-handle_command');
-    policyRegistered = true;
-    return true;
-  };
-
-  ctx.on('ready', () => {
-    ensurePolicyRegistered();
-  });
-
-  ctx.on('chatluna/chat-chain-added', () => {
-    ensurePolicyRegistered();
+  contributeToDialogue(ctx, 'sticker', ({ session, room }) => {
+    if (!isReplyPlanSessionAvailable(session)) return;
+    if (!session.userId || session.userId === session.bot?.selfId) return;
+    const { state } = resolveStickerCapabilityArtifacts(room.preset?.trim() || null);
+    setStickerCapabilityState(session as SessionWithStickerState, state);
   });
 }
 

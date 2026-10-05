@@ -542,9 +542,7 @@ function createPluginConversationFromRoom(room: Record<string, unknown>): Record
 }
 
 async function flushMicrotasks(): Promise<void> {
-  await Promise.resolve();
-  await Promise.resolve();
-  await Promise.resolve();
+  for (let tick = 0; tick < 20; tick++) await Promise.resolve();
 }
 
 function createReplyV2Response(

@@ -18,17 +18,25 @@ const { ChatChain } = require('koishi-plugin-chatluna/chains');
 
 describe('ChatLuna extension lifecycle', () => {
   it.each([
-    ['reply', reply.apply, 6],
-    ['sticker', sticker.apply, 1],
-    ['model-guard', modelGuard.apply, 2],
-    ['attachment', attachment.apply, 2],
-    ['native-feature-chat', nativeFeature.apply, 1],
-  ] as const)('removes %s handlers on every unload before registering its replacement', async (name, apply, count) => {
+    ['reply', reply.apply, 6, []],
+    ['sticker', sticker.apply, 0, ['sticker']],
+    ['model-guard', modelGuard.apply, 2, []],
+    ['attachment', attachment.apply, 0, ['attachment-archive', 'attachment-context']],
+    ['native-feature-chat', nativeFeature.apply, 0, ['native-features']],
+  ] as const)('removes %s handlers on every unload before registering its replacement', async (name, apply, count, contributorNames) => {
     mkdirSync(resolve('.runtime/tmp'), { recursive: true });
     const directory = mkdtempSync(resolve('.runtime/tmp/plugin-reload-'));
     const app = new Context();
     const chain = new ChatChain(app, {});
     const tools = new Map<string, unknown>();
+    const contributors = new Set<string>();
+    const qqbotDialogue = {
+      register(contributor: string) {
+        expect(contributors.has(contributor)).toBe(false);
+        contributors.add(contributor);
+        return () => contributors.delete(contributor);
+      },
+    };
     const models = createTestModelRuntime();
     const chatluna = {
       chatChain: chain,
@@ -48,10 +56,11 @@ describe('ChatLuna extension lifecycle', () => {
       model: { extend: () => {} },
       featurePolicy: {}, naturalTriggerConfig: {}, toolPolicy: {}, promptFragmentPolicy: {},
       modelRuntime: models.modelRuntime, modelConfig: models.modelConfig,
-      chatluna_storage: {}, qqbotAttachment: {},
+      chatluna_storage: {}, qqbotAttachment: {}, qqbotDialogue,
     };
     for (const [key, value] of Object.entries(services)) {
       if (name === 'attachment' && key === 'qqbotAttachment') continue;
+      if (name === 'reply' && key === 'qqbotDialogue') continue;
       app.provide(key, value, true);
     }
     const config = name === 'reply'
@@ -68,10 +77,12 @@ describe('ChatLuna extension lifecycle', () => {
         await app.lifecycle.flush();
         expect(handlerNames()).toHaveLength(count);
         expect(new Set(handlerNames()).size).toBe(count);
+        expect([...contributors]).toEqual(contributorNames);
         fork.dispose();
         await app.lifecycle.flush();
         expect(handlerNames()).toEqual([]);
         expect(tools.size).toBe(0);
+        expect(contributors.size).toBe(0);
         fork = undefined;
       }
     } finally {

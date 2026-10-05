@@ -1,9 +1,7 @@
-import '../shared/chatluna-init.js';
-import { Schema, type Context, type Session } from 'koishi';
+import { Schema, type Context } from 'koishi';
 import type { ChatLunaService } from 'koishi-plugin-chatluna/services/chat';
 import type { ModelRuntimeClient } from '../model-config/index.js';
-import { resolveChatLunaRoomLike, type QqbotChatLunaContextOptionsLike } from '../shared/chatluna-conversation.js';
-import { registerPromptFragment } from '../shared/prompt-context/index.js';
+import { contributeToDialogue } from '../shared/dialogue-contributor.js';
 import type { MemoryConfig } from '../../types/memory.js';
 import type { MemoryAdminServiceLike } from '../../admin/contracts/memory.js';
 import { MemoryAdminService } from './admin.js';
@@ -19,16 +17,6 @@ import { MemorySegmenter, nextNightlyAt } from './segmenter.js';
 import { MemoryStore } from './store.js';
 import { createMemoryTools } from './tools.js';
 import { MemoryExtractionWorker } from './worker.js';
-
-const ChatLunaChains = require('koishi-plugin-chatluna/chains') as { ChainMiddlewareRunStatus: { CONTINUE: number } };
-
-interface ChainBuilder {
-  after(name: string): ChainBuilder;
-  before(name: string): ChainBuilder;
-}
-interface ChatChainLike {
-  middleware(name: string, run: (session: unknown, context: unknown) => Promise<number>, ctx: Context): ChainBuilder;
-}
 
 export const name = 'memory';
 export const inject = { required: ['database'], optional: ['modelRuntime', 'chatluna', 'puppeteer'] } as const;
@@ -142,45 +130,29 @@ export function apply(ctx: Context, config: Config): void {
   };
   ctx.on('ready', scheduleConsolidation);
 
-  let chatRegistered = false;
-  const registerChat = () => {
-    const chatluna = (ctx as Context & { chatluna?: ChatLunaService }).chatluna;
-    const chain = chatluna?.chatChain as unknown as ChatChainLike | undefined;
-    if (chatRegistered || !chatluna || !chain) return;
-    chatRegistered = true;
-    chain.middleware('qqbot_user_memory', async (rawSession: unknown, rawContext: unknown) => {
-      const session = rawSession as Session;
-      const context = rawContext as { options?: QqbotChatLunaContextOptionsLike & { inputMessage?: { content?: unknown } } };
-      const conversationId = resolveChatLunaRoomLike(context.options)?.conversationId;
-      if (!conversationId) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-      try {
-        const { context: memory, factIds } = await recallForTurn(store, session, context.options?.inputMessage?.content, logger);
-        if (memory) {
-          registerPromptFragment(conversationId, {
-            source: 'qqbot_user_memory', title: 'Long-term Memory', authority: 'reference', trust: 'untrusted',
-            ttl: 'turn', channel: 'required', payload: { kind: 'json', value: memory },
-          });
-          store.markRecalled(factIds).catch((error) => logger.warn('memory recall bookkeeping failed: %s', describe(error)));
-        }
-      } catch (error) {
-        logger.warn('memory recall failed: conversation=%s error=%s', conversationId, describe(error));
-      }
-      return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-    }, ctx)
-      .after('qqbot_turn_context')
-      .before('qqbot_reply_prompt_compiler')
-      .before('lifecycle-handle_command');
+  contributeToDialogue(ctx, 'memory', async ({ session, conversationId, options }) => {
+    try {
+      const { context: memory, factIds } = await recallForTurn(store, session, options.inputMessage?.content, logger);
+      if (!memory) return;
+      store.markRecalled(factIds).catch((error) => logger.warn('memory recall bookkeeping failed: %s', describe(error)));
+      return [{
+        source: 'qqbot_user_memory', title: 'Long-term Memory', authority: 'reference', trust: 'untrusted',
+        ttl: 'turn', channel: 'required', payload: { kind: 'json', value: memory },
+      }];
+    } catch (error) {
+      logger.warn('memory recall failed: conversation=%s error=%s', conversationId, describe(error));
+    }
+  });
+  ctx.inject(['chatluna'], (scoped) => {
+    const chatluna = (scoped as Context & { chatluna: ChatLunaService }).chatluna;
     for (const [toolName, tool] of Object.entries(createMemoryTools(store))) {
-      ctx.effect(() => chatluna.platform.registerTool(toolName, {
+      scoped.effect(() => chatluna.platform.registerTool(toolName, {
         name: toolName, description: tool.description, selector: () => true,
         authorization: (session) => session?.platform === 'onebot', createTool: tool.create,
         meta: { source: 'extension', group: 'memory', tags: ['memory'] },
       }));
     }
-    logger.info('memory recall and tools registered.');
-  };
-  ctx.on('ready', registerChat);
-  ctx.on('chatluna/chat-chain-added', registerChat);
+  });
 }
 
 declare module 'koishi' {

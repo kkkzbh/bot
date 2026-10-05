@@ -1,4 +1,3 @@
-import '../shared/chatluna-init.js';
 import {
   AIMessage,
   HumanMessage,
@@ -17,29 +16,16 @@ import {
   type ChatLunaHistoryDatabaseLike,
   type ChatLunaHistoryServiceLike,
 } from '../shared/chatluna-history.js';
-import {
-  resolveChatLunaRoomLike,
-  type QqbotChatLunaContextOptionsLike,
-} from '../shared/chatluna-conversation.js';
-import { registerPromptFragment } from '../shared/prompt-context/index.js';
+import { contributeToDialogue } from '../shared/dialogue-contributor.js';
 import type { ChatLunaTool } from 'koishi-plugin-chatluna/llm-core/platform/types';
 import { createFeatureHelpTool, FeatureHelpRegistry, FEATURE_HELP_DESCRIPTION, FEATURE_HELP_TOOL } from './help.js';
 import { resolveSessionDisplayName } from '../shared/session/index.js';
 import { discardRealtimeMessageForSession } from '../realtime-message/index.js';
 
-const ChatLunaChains = require('koishi-plugin-chatluna/chains') as {
-  ChainMiddlewareRunStatus: { CONTINUE: number };
-};
-
 export const name = 'native-feature-chat';
 export const inject = { required: ['database', 'chatluna'] } as const;
 
 export interface Config {}
-
-type ChainHookBuilder = {
-  after(name: string): ChainHookBuilder;
-  before(name: string): ChainHookBuilder;
-};
 
 type ActiveConversationResolution = {
   conversationId?: string | null;
@@ -58,13 +44,6 @@ type NativeFeatureChatLuna = ChatLunaHistoryServiceLike & {
     ) => Promise<ActiveConversationResolution>;
   };
   platform: { registerTool(name: string, tool: ChatLunaTool): () => void };
-  chatChain?: {
-    middleware: (
-      name: string,
-      middleware: (session: unknown, context: unknown) => Promise<number>,
-      owner: Context,
-    ) => ChainHookBuilder;
-  };
 };
 
 type NativeFeatureContext = {
@@ -248,49 +227,20 @@ export function apply(ctx: Context, _config: Config = {}): void {
   });
   ctx.on('dispose', unregisterTool);
 
-  let runtimeRegistered = false;
-  const ensureRuntimeRegistered = (): boolean => {
-    if (runtimeRegistered) return true;
-    const chain = serviceCtx.chatluna.chatChain;
-    if (!chain) return false;
-
-    chain
-      .middleware('qqbot_native_feature_capabilities', async (rawSession, rawContext) => {
-        const session = rawSession as Session;
-        const context = rawContext as { options?: QqbotChatLunaContextOptionsLike };
-        const reference = service.buildCapabilityReference(session);
-        const conversationId = resolveChatLunaRoomLike(context.options)?.conversationId;
-        if (!reference || !conversationId) {
-          return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-        }
-
-        registerPromptFragment(conversationId, {
-          source: 'qqbot_native_features',
-          title: 'QQ Native Feature Capabilities',
-          authority: 'reference',
-          trust: 'trusted',
-          ttl: 'turn',
-          channel: 'nativeCapabilities',
-          payload: {
-            kind: 'text',
-            value: reference,
-          },
-        });
-        return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
-      }, ctx)
-      .after('qqbot_turn_context')
-      .before('qqbot_reply_transport_policy')
-      .before('lifecycle-handle_command');
-
-    runtimeRegistered = true;
-    logger.info('native feature capability middleware registered.');
-    return true;
-  };
-
-  ctx.on('ready', () => {
-    ensureRuntimeRegistered();
-  });
-  ctx.on('chatluna/chat-chain-added', () => {
-    ensureRuntimeRegistered();
+  contributeToDialogue(ctx, 'native-features', ({ session }) => {
+    const reference = service.buildCapabilityReference(session);
+    if (!reference) return;
+    return [{
+      source: 'qqbot_native_features',
+      title: 'QQ Native Feature Capabilities',
+      authority: 'reference',
+      trust: 'trusted',
+      ttl: 'turn',
+      channel: 'nativeCapabilities',
+      payload: {
+        kind: 'text',
+        value: reference,
+      },
+    }];
   });
 }

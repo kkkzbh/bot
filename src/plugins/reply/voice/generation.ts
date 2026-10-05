@@ -126,6 +126,8 @@ import {
   type ReplyDeliveryPlannedUnit,
 } from '../delivery/checkpoint-store.js';
 import { recoverReplyDeliveryCheckpoints } from '../delivery/recovery.js';
+import { DialogueContributors } from '../dialogue/contributors.js';
+import type { DialogueTurn } from '../../../types/dialogue.js';
 import { isReplyChatPlatform } from '../../shared/session/index.js';
 
 const ChatLunaChains = require('koishi-plugin-chatluna/chains') as {
@@ -2665,6 +2667,13 @@ function isReplyPlanSessionAvailable(session: Session): boolean {
   return isReplyChatPlatform(session.platform) && Boolean(session.channelId);
 }
 
+function resolveDialogueTurn(session: Session, context: MiddlewareContextLike): DialogueTurn | undefined {
+  const room = resolveChatLunaRoomLike(context.options);
+  const conversationId = room?.conversationId?.trim();
+  if (!room || !conversationId || !context.options) return undefined;
+  return { session, conversationId, room, options: context.options as DialogueTurn['options'] };
+}
+
 export function apply(ctx: Context, config: Config = {}): void {
   const runtime = toRuntimeConfig(config);
   assertVoiceRuntimeConfig(runtime);
@@ -2686,6 +2695,9 @@ export function apply(ctx: Context, config: Config = {}): void {
   }
   ctx.provide('qqbotVoice');
   ctx.set('qqbotVoice', runtime);
+  const dialogue = new DialogueContributors();
+  ctx.provide('qqbotDialogue');
+  ctx.set('qqbotDialogue', dialogue);
   registerModalityPreferenceTable(ctx.model);
   registerReplyDeliveryCheckpointTable(ctx.model);
   const resolveMainModelTarget = (): ResolvedModelTarget => {
@@ -3052,6 +3064,8 @@ export function apply(ctx: Context, config: Config = {}): void {
     const prepareBuilder = chain.middleware('qqbot_reply_runtime_prepare', async (rawSession, rawContext) => {
         const session = rawSession as SessionWithVoiceState;
         const context = rawContext as MiddlewareContextLike;
+        const dialogueTurn = resolveDialogueTurn(session, context);
+        if (dialogueTurn) await dialogue.ingest(dialogueTurn);
         if (!ownsQqReplyTransport(context.options?.invocation)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
         if (!isReplyPlanSessionAvailable(session)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
         if (!session.userId || session.userId === session.bot?.selfId) {
@@ -3141,6 +3155,16 @@ export function apply(ctx: Context, config: Config = {}): void {
     const policyBuilder = chain.middleware('qqbot_reply_transport_policy', async (rawSession, rawContext) => {
         const session = rawSession as SessionWithVoiceState;
         const context = rawContext as MiddlewareContextLike;
+        const dialogueTurn = resolveDialogueTurn(session, context);
+        if (dialogueTurn) {
+          try {
+            await dialogue.contextualize(dialogueTurn);
+          } catch (error) {
+            const activeRunId = getReplyRunId(session);
+            if (activeRunId) finishReplyRun(session, activeRunId);
+            throw error;
+          }
+        }
         if (!ownsQqReplyTransport(context.options?.invocation)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
         if (!isReplyPlanSessionAvailable(session)) return ChatLunaChains.ChainMiddlewareRunStatus.CONTINUE;
         if (!session.userId || session.userId === session.bot?.selfId) {
@@ -3173,7 +3197,6 @@ export function apply(ctx: Context, config: Config = {}): void {
         }
       }, ctx) as ChatLunaChainBuilderLike;
     policyBuilder.after('qqbot_turn_context');
-    policyBuilder.after('qqbot_sticker_policy');
     policyBuilder.before('lifecycle-handle_command');
 
     const promptCompilerBuilder = chain.middleware('qqbot_reply_prompt_compiler', async (rawSession, rawContext) => {
@@ -3277,7 +3300,6 @@ export function apply(ctx: Context, config: Config = {}): void {
       }, ctx) as ChatLunaChainBuilderLike;
     promptCompilerBuilder.after('qqbot_reply_transport_policy');
     promptCompilerBuilder.after('qqbot_turn_context');
-    promptCompilerBuilder.after('qqbot_sticker_policy');
     promptCompilerBuilder.before('lifecycle-handle_command');
 
     const requestGuardBuilder = chain.middleware('qqbot_reply_request_guard', async (rawSession, rawContext) => {
