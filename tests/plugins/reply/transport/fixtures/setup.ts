@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, vi } from 'vitest';
-import { resetSharedReplyTransportCapabilityCaches } from '../../../../../src/plugins/reply/voice/generation.js';
+import { resetSharedReplyTransportCapabilityCaches } from '../../../../../src/plugins/reply/voice/output.js';
 
 vi.mock('../../../../../src/plugins/reply/delivery/migrate-native-history.js', () => ({ migrateDeliveryMarkers: async () => { } }));
 

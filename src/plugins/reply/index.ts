@@ -1,24 +1,27 @@
-export { Config, apply, inject, name, type Config as ReplyConfig } from './voice/generation.js';
+export { apply, inject, name } from './plugin.js';
+export { Config, type Config as ReplyConfig, createVoiceRuntimeConfig, type RuntimeConfig } from './config.js';
 export {
   applyReplyOutputContract,
-  buildReplyTransportPlanFromResolvedActions,
   buildTurnCapabilitySnapshot,
-  createAudioDataUri,
-  createVoiceRuntimeConfig,
-  deliverStandaloneReplyPlan,
-  ensureCanSendRecord,
   ensureSupportedStructuredReplyModel,
-  isVoiceOutputConfigured,
   mergeReplyOverrideRequestParams,
+} from './prompt/turn-contract.js';
+export { buildReplyTransportPlanFromResolvedActions } from './delivery/plan-shaping.js';
+export { deliverStandaloneReplyPlan } from './delivery/deliver.js';
+export {
+  createAudioDataUri,
+  ensureCanSendRecord,
+  isVoiceOutputConfigured,
   resolveReplyCapabilitySnapshot,
   synthesizeVoice,
-  type OneBotBotLike,
-  type ReplyCapabilitySnapshot,
-  type ReplyInputMessageLike,
-  type ReplyOutputContractApplyOptions,
-  type ReplySessionLike,
-  type RuntimeConfig,
-} from './voice/generation.js';
+} from './voice/output.js';
+export type {
+  OneBotBotLike,
+  ReplyCapabilitySnapshot,
+  ReplyInputMessageLike,
+  ReplyOutputContractApplyOptions,
+  ReplySessionLike,
+} from './types.js';
 export { formatStructuredLogBlock } from './pipeline/debug.js';
 export { buildReplyTurnInput } from './pipeline/context-builder.js';
 export { ReplyOrchestratorService } from './pipeline/orchestrator.js';
