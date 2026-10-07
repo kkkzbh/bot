@@ -9,6 +9,7 @@ afterEach(() => roots.splice(0).forEach((root) => rmSync(root, { recursive: true
 const keyVariables = [
   'QQBOT_MODEL_CONFIG_KEK_PATH', 'HBU_JW_CREDENTIAL_KEK_PATH', 'CHAOXING_CREDENTIAL_KEK_PATH',
   'CAMPUS_AUTH_CREDENTIAL_KEK_PATH', 'GENSHIN_CREDENTIAL_KEK_PATH',
+  'NTE_CREDENTIAL_KEK_PATH',
 ];
 const stateNames = [
   'codex-chatgpt.oauth.json', 'codex-release-metadata.json',

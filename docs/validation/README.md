@@ -4,6 +4,7 @@
 
 | 日期 | 验证主题 |
 | --- | --- |
+| 2026-10-07 | [异环功能实现](nte-implementation-2026-10-07.md) |
 | 2026-10-05 | [测试目录组织](test-organization-2026-10-05.md) |
 | 2026-09-28 | [命令上下文覆盖](command-context-coverage-2026-09-28.md) |
 | 2026-09-27 | [命令上下文接入](command-context-integration-2026-09-27.md) |

@@ -4,6 +4,7 @@
 
 | 日期 | 主题 |
 | --- | --- |
+| 2026-10-07 | [异环功能与数据来源调研](nte-features-2026-10-07.md) |
 | 2026-09-27 | [命令上下文接入的设计依据](command-context-integration-2026-09-27.md) |
 | 2026-09-24 | [ChatLuna 原生实现与迁移设计](chatluna-native-core-2026-09-24.md) |
 | 2026-09-24 | [定时任务检查与选型](scheduler-review-2026-09-24.md) |

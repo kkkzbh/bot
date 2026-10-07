@@ -21,6 +21,7 @@ LLBOT_UNIT="${QQBOT_LLBOT_UNIT:-qqbot-llbot.service}"
 KOISHI_UNIT="${QQBOT_KOISHI_UNIT:-qqbot-koishi.service}"
 CLOUDFLARED_HBU_JW_UNIT="${QQBOT_CLOUDFLARED_HBU_JW_UNIT:-cloudflared-qqbot-hbu-jw.service}"
 CLOUDFLARED_GENSHIN_UNIT="${QQBOT_CLOUDFLARED_GENSHIN_UNIT:-cloudflared-qqbot-genshin.service}"
+CLOUDFLARED_NTE_UNIT="${QQBOT_CLOUDFLARED_NTE_UNIT:-cloudflared-qqbot-nte.service}"
 KOISHI_PORT="${KOISHI_PORT:-5141}"
 VERIFY_SCRIPT_DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 QQBOT_APP_DIR="${QQBOT_APP_DIR:-$(cd -- "${VERIFY_SCRIPT_DIR}/../.." && pwd)}"
@@ -202,6 +203,10 @@ print_full_diagnostics() {
   systemctl status "${CLOUDFLARED_GENSHIN_UNIT}" --no-pager >&2 || true
   echo "== ${CLOUDFLARED_GENSHIN_UNIT} logs ==" >&2
   journalctl -u "${CLOUDFLARED_GENSHIN_UNIT}" --no-pager -n 200 2>/dev/null || true
+  echo "== ${CLOUDFLARED_NTE_UNIT} status ==" >&2
+  systemctl status "${CLOUDFLARED_NTE_UNIT}" --no-pager >&2 || true
+  echo "== ${CLOUDFLARED_NTE_UNIT} logs ==" >&2
+  journalctl -u "${CLOUDFLARED_NTE_UNIT}" --no-pager -n 200 2>/dev/null || true
   print_koishi_diagnostics
 }
 
@@ -312,6 +317,7 @@ fi
 
 wait_until "${CLOUDFLARED_HBU_JW_UNIT} is active" systemd_unit_active "${CLOUDFLARED_HBU_JW_UNIT}"
 wait_until "${CLOUDFLARED_GENSHIN_UNIT} is active" systemd_unit_active "${CLOUDFLARED_GENSHIN_UNIT}"
+wait_until "${CLOUDFLARED_NTE_UNIT} is active" systemd_unit_active "${CLOUDFLARED_NTE_UNIT}"
 wait_until "${PMHQ_UNIT} is active" systemd_unit_active "${PMHQ_UNIT}"
 wait_until "${PMHQ_CONTAINER} is running" container_is_running
 wait_until "${PMHQ_CONTAINER} has no Podman restart policy" container_has_no_restart_policy

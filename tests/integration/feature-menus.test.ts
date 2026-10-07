@@ -63,6 +63,7 @@ describe('campus feature HTML menus', () => {
       '群聊总结',
       '记忆',
       '原神',
+      '异环',
     ]);
   });
 

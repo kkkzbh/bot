@@ -61,6 +61,14 @@ cloudflared tunnel token qqbot-hbu-jw | ssh km6 'install -d -m 700 /etc/cloudfla
 cloudflared tunnel token qqbot-genshin | ssh km6 'install -d -m 700 /etc/cloudflared && umask 177 && cat > /etc/cloudflared/qqbot-genshin.token'
 ```
 
+安装异环绑定页的 Cloudflare Tunnel 令牌：
+
+```bash
+cloudflared tunnel token qqbot-nte | ssh km6 'install -d -m 700 /etc/cloudflared && umask 177 && cat > /etc/cloudflared/qqbot-nte.token'
+```
+
+异环公开来源为 `https://nte.kkkzbh.cn`，通过名为 `qqbot-nte` 的远程管理 Tunnel 转发到 `http://127.0.0.1:5140`。Cloudflare DNS 使用代理 CNAME 指向对应的 `<tunnel-id>.cfargotunnel.com`。Tunnel 的首条 ingress 仅匹配该域名与 `^/nte/bind(/api/(state|sms|login|select))?$`，最后一条返回 `http_status:404`。绑定页凭据仍由应用校验；管理界面、其他业务路径和 WebSocket 不在公开路由中。
+
 ## 部署流程
 
 从本地工作区执行：
@@ -98,6 +106,8 @@ scripts/deploy/deploy.sh km6
 
 结构性配置变更通过 `scripts/deploy/migrations/` 中的显式迁移随部署执行，由 `prepare-console-config.mjs` 统一调用。生产配置完成某次迁移后，下一次发布删除该迁移及其测试；部署时若配置仍带有已退役迁移所处理的旧结构（`group:entry` 分组、`./dist/plugins/` 形式的插件键、自然触发 `configPath`），部署停止并提示先部署仍含该迁移的版本 `3ac9466`。`data/natural-trigger.json` 是早期自然触发设置的副本，运行时已不读取。
 
+异环插件的首次接入通过 `add-nte-plugin.mjs` 添加，已有异环配置和群过滤器保持运维值。安装器为 `NTE_CREDENTIAL_KEK_PATH` 准备持久路径和权限；`NTE_PUBLIC_BASE_URL` 需设置为允许 `/nte/bind` 及其 `/api/*` 的 HTTPS 来源。域名和远程 Tunnel ingress 按首次配置步骤准备；安装器生成使用令牌文件的异环 systemd 单元，纳入应用生命周期、部署快照恢复与健康检查。功能配置和账号联调边界见[异环说明](../../docs/features/nte.md)。
+
 自然触发的设置与监听合并为一个插件 `@qqbot/triggers-group-natural`。升级时，原 `@qqbot/natural-trigger-config` 条目保留别名、位置和全部设置并改用该插件，原监听条目删除；合并后的启用状态沿用原监听条目，监听条目已禁用或不存在时合并条目为禁用。监听条目自带非元数据设置时部署停止。回复插件把该插件提供的设置视为可选：插件禁用时，未提及机器人的群语音不进入转写，其余回复功能不受影响。
 
 插件开关、白名单、语言、定时规则、路由路径和数值使用 `koishi.yml` 中的显式值，默认值由插件 Schema 定义。通过原生配置页修改这些设置；环境变量用于密钥、服务端点、监听参数、存储位置和宿主进程启动配置。
@@ -132,9 +142,9 @@ scripts/deploy/deploy.sh km6
 
 | 操作 | 组件 |
 | --- | --- |
-| 启动 | PMHQ、LLBot、Koishi、已配置的 CPU ASR/TTS、两个公开 Tunnel |
-| 停止 | PMHQ、LLBot、Koishi、已配置的 CPU ASR/TTS、两个公开 Tunnel |
-| 重启 | LLBot、Koishi、已配置的 CPU ASR/TTS 和两个 Tunnel；PMHQ 中的 QQ 登录进程保持运行 |
+| 启动 | PMHQ、LLBot、Koishi、已配置的 CPU ASR/TTS、三个公开 Tunnel |
+| 停止 | PMHQ、LLBot、Koishi、已配置的 CPU ASR/TTS、三个公开 Tunnel |
+| 重启 | LLBot、Koishi、已配置的 CPU ASR/TTS 和三个 Tunnel；PMHQ 中的 QQ 登录进程保持运行 |
 
 应用控制器汇总全部组件状态。目标已启动但组件停止或失败时，整体标为降级；并发生命周期操作，以及未完成部署事务期间的操作，都会被拒绝。
 
@@ -150,6 +160,7 @@ qqbot.target
   qqbot-voice-asr.service   CPU 语音识别，shared/.env.voice-asr 存在时启用
   cloudflared-qqbot-hbu-jw.service
   cloudflared-qqbot-genshin.service
+  cloudflared-qqbot-nte.service
 ```
 
 `qqbot.target` 是内部应用进程组，单独停止它会保留 PMHQ；管理页的停止操作包含 PMHQ。维护重启 LLBot 时 Koishi 保持运行。`hbu-webvpn-agent` 是由外部管理的共享依赖。
@@ -161,10 +172,11 @@ Quadlet 统一管理 PMHQ 生命周期。健康检查在 `/health` 成功后通�
 ## 运维操作
 
 ```bash
-ssh km6 'systemctl status qqbot-control.service qqbot.target qqbot-pmhq.service qqbot-llbot.service qqbot-koishi.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service --no-pager'
+ssh km6 'systemctl status qqbot-control.service qqbot.target qqbot-pmhq.service qqbot-llbot.service qqbot-koishi.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service cloudflared-qqbot-nte.service --no-pager'
 ssh km6 'journalctl -u qqbot-koishi.service -f'
 ssh km6 'journalctl -u cloudflared-qqbot-hbu-jw.service -f'
 ssh km6 'journalctl -u cloudflared-qqbot-genshin.service -f'
+ssh km6 'journalctl -u cloudflared-qqbot-nte.service -f'
 ssh km6 'systemctl restart qqbot-llbot.service qqbot-koishi.service'
 ssh km6 'systemctl restart qqbot.target'
 ssh km6 'systemctl stop qqbot.target qqbot-pmhq.service'

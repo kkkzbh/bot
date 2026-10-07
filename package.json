@@ -56,6 +56,7 @@
     "@qqbot/koishi-plugin-model-guard": "link:dist/plugins/model-guard",
     "@qqbot/koishi-plugin-model-runtime": "link:dist/plugins/model-runtime",
     "@qqbot/koishi-plugin-native-feature-chat": "link:dist/plugins/native-feature-chat",
+    "@qqbot/koishi-plugin-nte": "link:dist/plugins/nte",
     "@qqbot/koishi-plugin-oj-tools": "link:dist/plugins/oj-tools",
     "@qqbot/koishi-plugin-presets": "link:dist/plugins/presets",
     "@qqbot/koishi-plugin-prompt-fragment-policy": "link:dist/plugins/prompt-fragment-policy",

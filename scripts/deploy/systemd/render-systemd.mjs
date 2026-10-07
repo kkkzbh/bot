@@ -32,6 +32,7 @@ const envServer = `${sharedDir}/.env.server`;
 const envRuntime = `${sharedDir}/.env.runtime`;
 const cloudflaredHbuJwTokenFile = resolve(envValue('QQBOT_CLOUDFLARED_HBU_JW_TOKEN_FILE', '/etc/cloudflared/qqbot-hbu-jw.token'));
 const cloudflaredGenshinTokenFile = resolve(envValue('QQBOT_CLOUDFLARED_GENSHIN_TOKEN_FILE', '/etc/cloudflared/qqbot-genshin.token'));
+const cloudflaredNteTokenFile = resolve(envValue('QQBOT_CLOUDFLARED_NTE_TOKEN_FILE', '/etc/cloudflared/qqbot-nte.token'));
 const hbuWebVpnBrokerCredential = resolve(envValue('QQBOT_HBU_WEBVPN_BROKER_CREDENTIAL', '/etc/credstore.encrypted/hbu-webvpn-broker.cred'));
 const cloudflaredOriginUrl = envValue('QQBOT_CLOUDFLARED_ORIGIN_URL', 'http://127.0.0.1:5140');
 const app = quote(appDir);
@@ -40,6 +41,7 @@ const server = quote(envServer);
 const runtime = quote(envRuntime);
 const hbuJwToken = quote(cloudflaredHbuJwTokenFile);
 const genshinToken = quote(cloudflaredGenshinTokenFile);
+const nteToken = quote(cloudflaredNteTokenFile);
 const hbuBrokerCredential = quote(hbuWebVpnBrokerCredential);
 const cloudflaredOrigin = quote(cloudflaredOriginUrl);
 const embeddingRuntime = JSON.parse(readFileSync(new URL('../provision/embedding-runtime.json', import.meta.url), 'utf8'));
@@ -324,6 +326,23 @@ RestartSec=5
 WantedBy=qqbot.target
 `);
 
+writeUnit(systemdDir, 'cloudflared-qqbot-nte.service', `
+[Unit]
+Description=Cloudflare Tunnel qqbot-nte
+After=network-online.target
+Wants=network-online.target
+PartOf=qqbot.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate --protocol http2 run --token-file ${nteToken} --url ${cloudflaredOrigin}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=qqbot.target
+`);
+
 writeUnit(systemdDir, 'qqbot-control.service', `
 [Unit]
 Description=QQBot Management
@@ -352,7 +371,7 @@ WantedBy=multi-user.target
 writeUnit(systemdDir, 'qqbot.target', `
 [Unit]
 Description=QQBot Application Stack Target
-Wants=qqbot-llbot.service qqbot-koishi.service qqbot-open-terminal.service qqbot-embedding.service qqbot-voice-tts.service qqbot-voice-asr.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service
+Wants=qqbot-llbot.service qqbot-koishi.service qqbot-open-terminal.service qqbot-embedding.service qqbot-voice-tts.service qqbot-voice-asr.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service cloudflared-qqbot-nte.service
 After=qqbot-llbot.service
 
 [Install]

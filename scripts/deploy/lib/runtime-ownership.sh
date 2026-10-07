@@ -98,7 +98,8 @@ prepare_koishi_kek_ownership() {
       HBU_JW_CREDENTIAL_KEK_PATH \
       CHAOXING_CREDENTIAL_KEK_PATH \
       CAMPUS_AUTH_CREDENTIAL_KEK_PATH \
-      GENSHIN_CREDENTIAL_KEK_PATH; do
+      GENSHIN_CREDENTIAL_KEK_PATH \
+      NTE_CREDENTIAL_KEK_PATH; do
       configured_path="${!variable:-}"
       if [[ -z "${configured_path}" || "${configured_path}" != /* ]]; then
         echo "[installer] ${variable} must be an absolute managed path" >&2

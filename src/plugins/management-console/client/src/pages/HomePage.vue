@@ -26,6 +26,7 @@ let timer: number | undefined;
 const unitNames: Partial<Record<BotServiceUnit, string>> = {
   'qqbot-pmhq.service': 'QQ 客户端', 'qqbot-llbot.service': 'QQ 接入', 'qqbot-koishi.service': '机器人',
   'cloudflared-qqbot-hbu-jw.service': '校园公网', 'cloudflared-qqbot-genshin.service': '原神公网',
+  'cloudflared-qqbot-nte.service': '异环公网',
   'qqbot-voice-tts.service': '语音合成', 'qqbot-voice-tts-tailnet.service': '语音网关',
   'qqbot-embedding.service': '记忆检索',
 };

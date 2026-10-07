@@ -1,0 +1,356 @@
+{
+  "home": {
+    "roleid": "100001",
+    "rolename": "演示鉴定师",
+    "avatar": "1003",
+    "lev": 45,
+    "worldlevel": 5,
+    "tycoonLevel": 18,
+    "roleloginDays": 120,
+    "charidCnt": 8,
+    "staminaValue": 186,
+    "staminaMaxValue": 240,
+    "citystaminaValue": 75,
+    "citystaminaMaxValue": 100,
+    "dayvalue": 60,
+    "weekcopiesremainCnt": 2,
+    "achieveProgress": {
+      "achievementCnt": 128,
+      "total": 300
+    },
+    "areaProgress": [
+      {
+        "id": "1",
+        "name": "海特洛",
+        "progress": 75,
+        "total": 100
+      }
+    ],
+    "realestate": {
+      "ownCnt": 1,
+      "total": 4
+    },
+    "vehicle": {
+      "ownCnt": 2,
+      "total": 6
+    },
+    "characters": [
+      {
+        "id": "1003",
+        "name": "早雾",
+        "alev": 60,
+        "slev": 2,
+        "likeabilitylev": 1250,
+        "awakenLev": 2,
+        "awakenEffect": [
+          "Effect1",
+          "Effect2"
+        ],
+        "elementType": "CHARACTER_ELEMENT_TYPE_PSYCHE",
+        "groupType": "CHARACTER_GROUP_TYPE_ONE",
+        "quality": "ITEM_QUALITY_ORANGE",
+        "properties": [
+          {
+            "id": "atk",
+            "name": "攻击力",
+            "value": "1234"
+          },
+          {
+            "id": "hp",
+            "name": "生命值",
+            "value": "18600"
+          }
+        ],
+        "skills": [
+          {
+            "id": "battle",
+            "name": "战斗技能",
+            "level": 6
+          }
+        ],
+        "citySkills": [],
+        "fork": {
+          "id": "",
+          "name": ""
+        },
+        "suit": {
+          "id": ""
+        }
+      }
+    ]
+  },
+  "characters": [
+    {
+      "id": "1003",
+      "name": "早雾",
+      "alev": 60,
+      "slev": 2,
+      "likeabilitylev": 1250,
+      "awakenLev": 2,
+      "awakenEffect": [
+        "Effect1",
+        "Effect2"
+      ],
+      "elementType": "CHARACTER_ELEMENT_TYPE_PSYCHE",
+      "groupType": "CHARACTER_GROUP_TYPE_ONE",
+      "quality": "ITEM_QUALITY_ORANGE",
+      "properties": [
+        {
+          "id": "atk",
+          "name": "攻击力",
+          "value": "1234"
+        },
+        {
+          "id": "hp",
+          "name": "生命值",
+          "value": "18600"
+        }
+      ],
+      "skills": [
+        {
+          "id": "battle",
+          "name": "战斗技能",
+          "level": 6
+        }
+      ],
+      "citySkills": [],
+      "fork": {
+        "id": "",
+        "name": ""
+      },
+      "suit": {
+        "id": ""
+      }
+    }
+  ],
+  "gacha": {
+    "roleid": "100001",
+    "luckTitle": "都市旅人",
+    "gachaDetails": [
+      {
+        "tab": "限定角色",
+        "drawCount": 120,
+        "rareCount": 2,
+        "average": "60.50",
+        "details": [
+          {
+            "charid": "1003",
+            "rareCount": 60,
+            "timeStamp": 1790812800000,
+            "time": "2026-10-01"
+          }
+        ]
+      }
+    ]
+  },
+  "areas": [
+    {
+      "id": "1",
+      "name": "海特洛",
+      "progress": 75,
+      "total": 100,
+      "detail": [
+        {
+          "name": "收集",
+          "progress": 15,
+          "total": 20
+        },
+        {
+          "name": "未解锁",
+          "progress": null,
+          "total": 5
+        }
+      ]
+    }
+  ],
+  "achievements": {
+    "achievementCnt": 128,
+    "total": 300,
+    "goldUmdCnt": 5,
+    "silverUmdCnt": 20,
+    "bronzeUmdCnt": 100,
+    "detail": [
+      {
+        "id": "battle",
+        "name": "战斗成就",
+        "progress": 12,
+        "total": 30
+      }
+    ]
+  },
+  "houses": [
+    {
+      "id": "house001",
+      "name": "海滨公寓",
+      "location": "海特洛",
+      "own": false,
+      "chars": "",
+      "fdetail": []
+    }
+  ],
+  "vehicles": {
+    "ownCnt": 1,
+    "total": 2,
+    "detail": [
+      {
+        "id": "vehicle007",
+        "name": "都市跑车",
+        "own": true,
+        "base": [
+          {
+            "name": "速度",
+            "value": "146"
+          }
+        ],
+        "advanced": [
+          {
+            "name": "加速",
+            "value": "3",
+            "max": "5"
+          }
+        ],
+        "models": []
+      },
+      {
+        "id": "vehicle008",
+        "name": "未拥有载具",
+        "own": false
+      }
+    ]
+  },
+  "sign-calendar": {
+    "state": {
+      "month": 10,
+      "day": 7,
+      "days": 6,
+      "todaySign": false,
+      "reSignCnt": 0
+    },
+    "rewards": [
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      },
+      {
+        "name": "甲硬币",
+        "num": 1000
+      }
+    ]
+  }
+}

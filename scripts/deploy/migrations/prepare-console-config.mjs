@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import YAML from 'yaml';
 import { migrateNaturalTriggerPlugin } from './migrate-natural-trigger-plugin.mjs';
+import { addNtePlugin } from './add-nte-plugin.mjs';
 
 // After adoption, runtime YAML is operator-owned and survives deployments.
 // Structural configuration upgrades are explicit migrations. Once production has applied one, the
@@ -40,7 +41,7 @@ export function prepareConsoleConfig(previous, template) {
   if (!keys.includes('config:native-config') || !enabled.includes('@qqbot/management-console:management-console')) {
     throw new Error('Native management configuration is incomplete; restore the management-console plugin before deploying.');
   }
-  return migrateNaturalTriggerPlugin(previous);
+  return addNtePlugin(migrateNaturalTriggerPlugin(previous), template);
 }
 
 if (process.argv[1]?.endsWith('/prepare-console-config.mjs')) {

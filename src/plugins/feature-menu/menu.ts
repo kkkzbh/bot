@@ -58,6 +58,7 @@ export function buildFeatureIndexMenuView(): FeatureMenuView {
           { keyword: '群聊总结', description: '分批整理群消息，总结后消费消息池', icon: 'list', accent: true },
           { keyword: '记忆', description: '查看个人画像、记忆与隐私设置', icon: 'user' },
           { keyword: '原神', description: '账号绑定、每日签到、兑换与抽卡记录', icon: 'radar', accent: true },
+          { keyword: '异环', description: '账号、角色、抽卡统计、资料与订阅提醒', icon: 'radar', accent: true },
         ],
       },
     ],

@@ -479,8 +479,11 @@ describe('server runtime artifact rendering', () => {
     expect(properties(target, 'Wants')[0].split(' ')).toEqual([
       'qqbot-llbot.service', 'qqbot-koishi.service', 'qqbot-open-terminal.service', 'qqbot-embedding.service',
       'qqbot-voice-tts.service', 'qqbot-voice-asr.service',
-      'cloudflared-qqbot-hbu-jw.service', 'cloudflared-qqbot-genshin.service',
+      'cloudflared-qqbot-hbu-jw.service', 'cloudflared-qqbot-genshin.service', 'cloudflared-qqbot-nte.service',
     ]);
+    const nteTunnel = readFileSync(join(systemdDir, 'cloudflared-qqbot-nte.service'), 'utf8');
+    expect(properties(nteTunnel, 'PartOf')).toEqual(['qqbot.target']);
+    expect(properties(nteTunnel, 'ExecStart')).toEqual(['/usr/local/bin/cloudflared tunnel --no-autoupdate --protocol http2 run --token-file /etc/cloudflared/qqbot-nte.token --url http://127.0.0.1:5140']);
     expect(properties(koishi, 'PartOf')).toEqual(['qqbot.target']);
     const tts = readFileSync(join(systemdDir, 'qqbot-voice-tts.service'), 'utf8');
     expect(properties(tts, 'User')).toEqual(['qqbot']);

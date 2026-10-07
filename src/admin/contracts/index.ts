@@ -92,6 +92,7 @@ export const serviceActionRequestSchema = z.object({
     'qqbot-koishi.service',
     'cloudflared-qqbot-hbu-jw.service',
     'cloudflared-qqbot-genshin.service',
+    'cloudflared-qqbot-nte.service',
     'qqbot-voice-tts.service',
     'qqbot-voice-asr.service',
     'qqbot-embedding.service',

@@ -103,6 +103,9 @@ importers:
       '@qqbot/koishi-plugin-native-feature-chat':
         specifier: link:dist/plugins/native-feature-chat
         version: link:dist/plugins/native-feature-chat
+      '@qqbot/koishi-plugin-nte':
+        specifier: link:dist/plugins/nte
+        version: link:dist/plugins/nte
       '@qqbot/koishi-plugin-oj-tools':
         specifier: link:dist/plugins/oj-tools
         version: link:dist/plugins/oj-tools
@@ -2484,6 +2487,7 @@ packages:
   cron-parser@4.9.0:
     resolution: {integrity: sha512-p0SaNjrHOnQeR8/VnfGbmg9te2kfyYSQ7Sc/j/6DtPL3JQvKxmjO9TSjNFpujqV3vEYYBvNNvXSxzyksBWAx1Q==}
     engines: {node: '>=12.0.0'}
+    deprecated: v4 is no longer maintained, upgrade to v5
 
   cron-parser@5.10.1:
     resolution: {integrity: sha512-pKRrRagItwk9rGIStcUyMxFX34x56zoX3KDf9HJ4ttwkXIK1qxK63EvXvEDmlxI9AdPJ+Y7TEKRftRlW5eSS7A==}

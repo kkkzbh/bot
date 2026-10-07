@@ -25,6 +25,7 @@
 | 群聊总结 | [群聊总结](features/group-summary.md) |
 | 用户记忆与向量检索 | [用户记忆](features/memory.md) |
 | 编程竞赛查询与排行榜 | [Codeforces](features/codeforces.md) |
+| 异环账号、查询、资料和订阅提醒 | [异环](features/nte.md) |
 
 ## 开发与维护
 

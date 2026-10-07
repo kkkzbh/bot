@@ -270,6 +270,9 @@ export const ADMIN_ENV_FIELDS: ManagedEnvField[] = [
   { key: 'CHAOXING_ANSWER_PROVIDER_API_KEY', label: '学习通答案源密钥', type: 'secret', section: 'features' },
   { key: 'GENSHIN_PUBLIC_BASE_URL', label: '原神绑定外部地址', type: 'text', section: 'features' },
   { key: 'GENSHIN_CREDENTIAL_KEK_PATH', label: '原神凭据 KEK 路径', type: 'text', section: 'features' },
+  { key: 'NTE_PUBLIC_BASE_URL', label: '异环绑定外部地址', type: 'text', section: 'features' },
+  { key: 'NTE_CREDENTIAL_KEK_PATH', label: '异环凭据 KEK 路径', type: 'text', section: 'features' },
+  { key: 'NTE_CACHE_DIR', label: '异环资料缓存目录', type: 'text', section: 'features' },
 ];
 
 export const ADMIN_ENV_KEYS = new Set(ADMIN_ENV_FIELDS.map((field) => field.key));
@@ -280,6 +283,7 @@ export const ADMIN_SERVICE_UNITS: readonly BotServiceUnit[] = [
   'qqbot-koishi.service',
   'cloudflared-qqbot-hbu-jw.service',
   'cloudflared-qqbot-genshin.service',
+  'cloudflared-qqbot-nte.service',
   'qqbot-voice-tts.service',
   'qqbot-voice-asr.service',
   'qqbot-embedding.service',
@@ -293,6 +297,7 @@ const ADMIN_SERVER_SERVICE_UNITS: readonly BotServiceUnit[] = [
   'qqbot-koishi.service',
   'cloudflared-qqbot-hbu-jw.service',
   'cloudflared-qqbot-genshin.service',
+  'cloudflared-qqbot-nte.service',
   'qqbot-embedding.service',
 ] as const;
 

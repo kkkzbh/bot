@@ -22,6 +22,7 @@ const names: Partial<Record<BotServiceUnit, string>> = {
   'qqbot-koishi.service': '机器人运行时',
   'cloudflared-qqbot-hbu-jw.service': '校园公网连接',
   'cloudflared-qqbot-genshin.service': '原神公网连接',
+  'cloudflared-qqbot-nte.service': '异环公网连接',
   'qqbot-voice-tts.service': '语音合成', 'qqbot-voice-tts-tailnet.service': '语音网关',
   'qqbot-embedding.service': '记忆检索',
 };

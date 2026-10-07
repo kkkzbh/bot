@@ -28,6 +28,7 @@ AGENT_DATA_ROOT="${DATA_DIR}/chatluna"
 PERSISTENT_AGENT_DIR="${AGENT_DATA_ROOT}/agents"
 CLOUDFLARED_HBU_JW_TOKEN_FILE="${QQBOT_CLOUDFLARED_HBU_JW_TOKEN_FILE:-/etc/cloudflared/qqbot-hbu-jw.token}"
 CLOUDFLARED_GENSHIN_TOKEN_FILE="${QQBOT_CLOUDFLARED_GENSHIN_TOKEN_FILE:-/etc/cloudflared/qqbot-genshin.token}"
+CLOUDFLARED_NTE_TOKEN_FILE="${QQBOT_CLOUDFLARED_NTE_TOKEN_FILE:-/etc/cloudflared/qqbot-nte.token}"
 HBU_WEBVPN_BROKER_CREDENTIAL="${QQBOT_HBU_WEBVPN_BROKER_CREDENTIAL:-/etc/credstore.encrypted/hbu-webvpn-broker.cred}"
 SYSTEMD_DIR="/etc/systemd/system"
 QUADLET_DIR="/etc/containers/systemd"
@@ -181,6 +182,7 @@ restore_offline_transaction() {
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-voice-asr" "${SYSTEMD_DIR}/qqbot-voice-asr.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-hbu-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-hbu-jw.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-genshin-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-genshin.service" || restore_failed=1
+      deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-nte-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-nte.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-target" "${SYSTEMD_DIR}/qqbot.target" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "journald-retention" "${JOURNALD_RETENTION_FILE}" || restore_failed=1
     fi
@@ -357,6 +359,13 @@ if [[ ! -s "${CLOUDFLARED_GENSHIN_TOKEN_FILE}" ]]; then
   exit 2
 fi
 chmod 600 "${CLOUDFLARED_GENSHIN_TOKEN_FILE}"
+
+if [[ ! -s "${CLOUDFLARED_NTE_TOKEN_FILE}" ]]; then
+  echo "[installer] missing Cloudflare tunnel token file: ${CLOUDFLARED_NTE_TOKEN_FILE}" >&2
+  echo "[installer] install the qqbot-nte token before deploying" >&2
+  exit 2
+fi
+chmod 600 "${CLOUDFLARED_NTE_TOKEN_FILE}"
 
 if [[ ! -s "${HBU_WEBVPN_BROKER_CREDENTIAL}" ]]; then
   echo "[installer] missing HBU WebVPN broker credential: ${HBU_WEBVPN_BROKER_CREDENTIAL}" >&2
@@ -557,6 +566,9 @@ ensure_server_env_defaults() {
   ensure_server_env_key "GENSHIN_PUBLIC_BASE_URL" "https://genshin.kkkzbh.cn"
   ensure_server_env_key "GENSHIN_BIND_TOKEN_TTL_MS" "600000"
   ensure_server_env_key "GENSHIN_CREDENTIAL_KEK_PATH" "${DATA_DIR}/genshin-credential-kek"
+  ensure_server_env_key "NTE_PUBLIC_BASE_URL" "https://nte.kkkzbh.cn"
+  ensure_server_env_key "NTE_CREDENTIAL_KEK_PATH" "${SHARED_DIR}/nte/credential-kek.key"
+  ensure_server_env_key "NTE_CACHE_DIR" "${DATA_DIR}/nte-cache"
   ensure_server_env_key "GENSHIN_AUTO_SIGN_ENABLED" "true"
   ensure_server_env_key "GENSHIN_AUTO_SIGN_CRON" '"10 9 * * *"'
   ensure_server_env_key "GENSHIN_TIMEZONE" "Asia/Shanghai"
@@ -847,6 +859,7 @@ deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-voice-tts"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-voice-asr" "${SYSTEMD_DIR}/qqbot-voice-asr.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-hbu-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-hbu-jw.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-genshin-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-genshin.service"
+deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-nte-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-nte.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-target" "${SYSTEMD_DIR}/qqbot.target"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "journald-retention" "${JOURNALD_RETENTION_FILE}"
 TRANSACTION_SNAPSHOT_COMPLETE=1
@@ -884,6 +897,7 @@ install -d -m 700 "${DATA_DIR}/open-terminal"
   QQBOT_JOURNALD_DROP_IN_DIR="${JOURNALD_DROP_IN_DIR}" \
   QQBOT_CLOUDFLARED_HBU_JW_TOKEN_FILE="${CLOUDFLARED_HBU_JW_TOKEN_FILE}" \
   QQBOT_CLOUDFLARED_GENSHIN_TOKEN_FILE="${CLOUDFLARED_GENSHIN_TOKEN_FILE}" \
+  QQBOT_CLOUDFLARED_NTE_TOKEN_FILE="${CLOUDFLARED_NTE_TOKEN_FILE}" \
   QQBOT_HBU_WEBVPN_BROKER_CREDENTIAL="${HBU_WEBVPN_BROKER_CREDENTIAL}" \
     node "${STAGE_QQBOT}/scripts/deploy/systemd/render-systemd.mjs"
 )

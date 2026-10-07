@@ -1,0 +1,21 @@
+{
+  "post": {
+    "postId": 495743,
+    "uid": 10100006,
+    "communityId": 2,
+    "columnId": 4,
+    "subject": "黑羽的特别馈赠",
+    "content": "<p>超自然都市开放世界RPG《异环》全新版本「祷歌为谁而诵」现已开启！</p>\n<p>\n <br>\n</p>\n<p>“魔女”已经降临，鉴定师，收下黑羽带来的特别馈赠吧！</p>\n<p><b>▼兑换码名称</b></p>\n<p>BLACKBIRDINNTE</p>\n<p><b>▼奖励内容</b></p>\n<p>方斯x10000、甲硬币x30000、异构单元x20</p>\n<p><b>▼截止时间</b></p>\n<p>2026年10月15日05:59</p>",
+    "structuredContent": "[{\"txt\":\"超自然都市开放世界RPG《异环》全新版本「祷歌为谁而诵」现已开启！\"},{\"txt\":\"\\n\"},{\"txt\":\"\\n\"},{\"txt\":\"“魔女”已经降临，鉴定师，收下黑羽带来的特别馈赠吧！\"},{\"txt\":\"\\n\"},{\"txt\":\"▼兑换码名称\",\"attributes\":{\"bold\":true}},{\"txt\":\"\\n\"},{\"txt\":\"BLACKBIRDINNTE\"},{\"txt\":\"\\n\"},{\"txt\":\"▼奖励内容\",\"attributes\":{\"bold\":true}},{\"txt\":\"\\n\"},{\"txt\":\"方斯x10000、甲硬币x30000、异构单元x20\"},{\"txt\":\"\\n\"},{\"txt\":\"▼截止时间\",\"attributes\":{\"bold\":true}},{\"txt\":\"\\n\"},{\"txt\":\"2026年10月15日05:59\"},{\"txt\":\"\\n\"}]",
+    "images": [],
+    "sendTime": 1790236291493,
+    "isDelete": false
+  },
+  "users": [
+    {
+      "nickname": "异环",
+      "officialMaster": true,
+      "uid": 10100006
+    }
+  ]
+}

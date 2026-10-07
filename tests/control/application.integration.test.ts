@@ -22,7 +22,7 @@ function fetchHttp(url: string, options: { headers?: Record<string, string>; met
   });
 }
 
-const units: BotServiceUnit[] = ['qqbot.target', 'qqbot-pmhq.service', 'qqbot-llbot.service', 'qqbot-koishi.service', 'cloudflared-qqbot-hbu-jw.service', 'cloudflared-qqbot-genshin.service'];
+const units: BotServiceUnit[] = ['qqbot.target', 'qqbot-pmhq.service', 'qqbot-llbot.service', 'qqbot-koishi.service', 'cloudflared-qqbot-hbu-jw.service', 'cloudflared-qqbot-genshin.service', 'cloudflared-qqbot-nte.service'];
 function statuses(active: boolean) {
   return units.map((unit) => parseSystemdShowOutput(`LoadState=loaded\nActiveState=${active ? 'active' : 'inactive'}\nSubState=${active ? 'running' : 'dead'}\nUnitFileState=enabled\nResult=success`, unit));
 }
