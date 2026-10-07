@@ -32,6 +32,10 @@ export interface NteSubscription extends NteDestination {
   enabledAt: number;
   lastError: string;
 }
+interface NteReminderDestination extends NteDestination {
+  id: number;
+  key: string;
+}
 interface NteAutomationEvent {
   id: number;
   key: string;
@@ -45,6 +49,7 @@ declare module 'koishi' {
   interface Tables {
     nte_subscription: NteSubscription;
     nte_automation_event: NteAutomationEvent;
+    nte_reminder_destination: NteReminderDestination;
   }
 }
 
@@ -62,7 +67,7 @@ export interface NteAutomationOptions {
   autoSignCron: string;
   timezone: string;
   now?: () => number;
-  deliver(destination: NteDestination, text: string): Promise<void>;
+  deliver(destination: NteSubscription, text: string): Promise<void>;
   available(destination: NteDestination): boolean;
 }
 
@@ -93,6 +98,10 @@ export class NteAutomation {
       id: 'unsigned', key: 'string', subscriptionId: 'unsigned', status: 'string',
       message: 'text', error: 'text', createdAt: 'double',
     }, { autoInc: true, unique: ['key'] });
+    ctx.model.extend('nte_reminder_destination', {
+      id: 'unsigned', key: 'string', ownerKey: 'string', platform: 'string', selfId: 'string',
+      userId: 'string', channelId: 'string', guildId: 'string', isDirect: 'boolean',
+    }, { autoInc: true, unique: ['key'] });
   }
 
   private exclusive<T>(run: () => Promise<T>): Promise<T> {
@@ -103,8 +112,36 @@ export class NteAutomation {
   }
 
   async list(destination: NteDestination): Promise<NteSubscription[]> {
-    const rows = await this.ctx.database.get('nte_subscription', { platform: destination.platform, selfId: destination.selfId, channelId: destination.channelId });
-    return rows.filter(row => row.ownerKey === destination.ownerKey || (!row.isDirect && isPublic(row.kind)));
+    return this.ctx.database.get('nte_subscription', {
+      platform: destination.platform, selfId: destination.selfId,
+      $or: [
+        { ownerKey: destination.ownerKey, $or: [{ kind: 'auto_sign' }, { kind: 'stamina' }] },
+        { channelId: destination.channelId, isDirect: destination.isDirect, $or: [{ kind: 'news' }, { kind: 'codes' }],
+          ...(destination.isDirect ? { ownerKey: destination.ownerKey } : {}) },
+      ],
+    });
+  }
+
+  async reminderDestination(source: NteDestination): Promise<NteDestination> {
+    const [saved] = await this.ctx.database.get('nte_reminder_destination', { key: reminderKey(source) });
+    return saved ? { ownerKey: saved.ownerKey, platform: saved.platform, selfId: saved.selfId, userId: saved.userId,
+      channelId: saved.channelId, guildId: saved.guildId, isDirect: saved.isDirect } : privateDestination(source);
+  }
+
+  /** Routing changes retain job identity, schedules, threshold episodes and delivery receipts. */
+  setReminderDestination(destination: NteDestination): Promise<void> {
+    return this.exclusive(async () => {
+      const key = reminderKey(destination);
+      await nteTransaction(this.ctx.database, async database => {
+        const [saved] = await database.get('nte_reminder_destination', { key });
+        if (saved) await database.set('nte_reminder_destination', { id: saved.id }, destination);
+        else await database.create('nte_reminder_destination', { ...destination, key });
+        await database.set('nte_subscription', {
+          ownerKey: destination.ownerKey, platform: destination.platform, selfId: destination.selfId,
+          $or: [{ kind: 'auto_sign' }, { kind: 'stamina' }],
+        }, destination);
+      });
+    });
   }
 
   async failures(subscriptionIds: number[]): Promise<NteAutomationEvent[]> {
@@ -132,7 +169,8 @@ export class NteAutomation {
       if (kind === 'news') state.seen = (await this.content.announcements()).map(item => item.id);
       if (kind === 'codes') state.seen = (await this.content.codes()).filter(item => item.status === 'announced').map(codeKey);
       const now = this.now();
-      const value = { ...destination, key, kind, enabled: true, state, enabledAt: now,
+      const target = isPublic(kind) ? destination : await this.reminderDestination(destination);
+      const value = { ...target, key, kind, enabled: true, state, enabledAt: now,
         nextAt: kind === 'auto_sign' ? this.nextSign(now) : now, lastError: '' };
       if (existing) await nteTransaction(this.ctx.database, database => database.set('nte_subscription', { id: existing.id }, value));
       else await nteTransaction(this.ctx.database, database => database.create('nte_subscription', value));
@@ -142,7 +180,10 @@ export class NteAutomation {
   /** Cancel account work before unlinking, serialized against any current poll/send. */
   removeAccountTasks(ownerKey: string): Promise<void> {
     return this.exclusive(async () => {
-      await nteTransaction(this.ctx.database, database => database.set('nte_subscription', { ownerKey, $or: [{ kind: 'auto_sign' }, { kind: 'stamina' }] }, { enabled: false, state: {}, lastError: '' }));
+      await nteTransaction(this.ctx.database, async database => {
+        await database.set('nte_subscription', { ownerKey, $or: [{ kind: 'auto_sign' }, { kind: 'stamina' }] }, { enabled: false, state: {}, lastError: '' });
+        await database.remove('nte_reminder_destination', { ownerKey });
+      });
     });
   }
 
@@ -258,9 +299,16 @@ export class NteAutomation {
 
 function digest(text: string): string { return createHash('sha256').update(text).digest('hex'); }
 function isPublic(kind: NteSubscriptionKind): boolean { return kind === 'news' || kind === 'codes'; }
+export function privateDestination(source: NteDestination): NteDestination {
+  return { ...source, channelId: `private:${source.userId}`, guildId: '', isDirect: true };
+}
+function reminderKey(destination: NteDestination): string {
+  return digest(JSON.stringify([destination.platform, destination.selfId, destination.ownerKey]));
+}
 function subscriptionKey(destination: NteDestination, kind: NteSubscriptionKind): string {
-  return digest(JSON.stringify([destination.platform, destination.selfId, destination.channelId, destination.isDirect,
-    isPublic(kind) && !destination.isDirect ? 'group' : destination.ownerKey, kind]));
+  const identity = isPublic(kind) ? destination : privateDestination(destination);
+  return digest(JSON.stringify([identity.platform, identity.selfId, identity.channelId, identity.isDirect,
+    isPublic(kind) && !identity.isDirect ? 'group' : identity.ownerKey, kind]));
 }
 function codeKey(code: NteCode): string { return `${code.region}:${code.code}`; }
 function localDate(now: number, timeZone: string): string {

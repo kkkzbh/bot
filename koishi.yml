@@ -193,10 +193,6 @@ plugins:
       $label: 娱乐与工具
       "@qqbot/nte:nte":
         $label: 异环
-        $filter:
-          $eq:
-            - $: isDirect
-            - true
         publicBaseUrl: ${{ env.NTE_PUBLIC_BASE_URL || ('http://127.0.0.1:' + (+env.KOISHI_PORT || 5140)) }}
         kekPath: ${{ env.NTE_CREDENTIAL_KEK_PATH || './.runtime/nte/credential-kek.key' }}
         cacheDir: ${{ env.NTE_CACHE_DIR || './.runtime/nte/cache' }}

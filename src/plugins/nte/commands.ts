@@ -8,6 +8,7 @@ export type NteCommand =
   | { kind: 'news'; id?: string }
   | { kind: 'codes'; all: boolean }
   | { kind: 'subscription'; subscription: NteSubscriptionKind; enabled: boolean; threshold?: number }
+  | { kind: 'reminder_destination'; target?: 'private' | 'group' }
   | { kind: 'invalid'; message: string };
 
 export const NTE_MENU_ITEMS = [
@@ -22,8 +23,9 @@ export const NTE_MENU_ITEMS = [
   { command: '异环公告 [编号] / 异环兑换码 [全部]', description: '官方资讯与有来源的兑换码' },
   { command: '异环配队 [角色] / 异环日历', description: '官方配队资料与活动时间' },
   { command: '异环养成 <角色> <当前等级> <目标等级>', description: '计算角色升级所需材料' },
-  { command: '异环自动签到 <开启/关闭>', description: '每天为当前绑定角色签到，结果发到私聊' },
-  { command: '异环体力提醒 <开启/关闭> [百分比]', description: '达到阈值私聊提醒，默认 90%' },
+  { command: '异环自动签到 <开启/关闭>', description: '每天为当前绑定角色签到，结果按提醒设置发送' },
+  { command: '异环体力提醒 <开启/关闭> [百分比]', description: '达到阈值提醒，默认 90%' },
+  { command: '异环提醒 [私聊/本群]', description: '查看或切换个人提醒发送位置，默认私聊' },
   { command: '异环订阅 / 异环取消订阅 <公告/兑换码>', description: '订阅新消息，群订阅由管理员设置' },
   { command: '异环订阅状态', description: '查看订阅、运行结果与发送异常' },
 ];

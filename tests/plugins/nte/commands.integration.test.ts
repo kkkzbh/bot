@@ -31,6 +31,8 @@ it('keeps binding secrets out of history and requires group administration for s
   const binding = vi.spyOn(NteService.prototype, 'startBinding').mockResolvedValue({ url: 'https://bind.example/nte/bind?token=secret-token', expiresAt: Date.now() + 60_000 });
   const role = { uid: '100001', nickname: '玩家', serverId: null, serverName: null };
   const confirm = vi.spyOn(NteService.prototype, 'confirm').mockResolvedValue({ ownerKey: 'onebot:42', centerUid: '888', role, roles: [role] });
+  vi.spyOn(NteService.prototype, 'getAccount').mockResolvedValue({ ownerKey: 'onebot:42', centerUid: '888', role, roles: [role] });
+  const sign = vi.spyOn(NteService.prototype, 'sign').mockResolvedValue([{ kind: 'game', status: 'ok', message: '' }]);
   vi.spyOn(NteContentService.prototype, 'announcements').mockResolvedValue([]);
   try {
     await ctx.start();
@@ -66,5 +68,28 @@ it('keeps binding secrets out of history and requires group administration for s
     expect((await ctx.database.get('nte_subscription', {}))[0].enabled).toBe(false);
     await send(message('异环体力提醒 开启 101', true));
     expect(replies.at(-1)?.contextText).toContain('1 到 100');
+    await send(message('异环签到', false));
+    expect(sign).toHaveBeenCalledExactlyOnceWith('onebot:42');
+    expect(replies.at(-1)?.contextText).toContain('签到成功');
+    await send(message('异环提醒 本群', true));
+    expect(replies.at(-1)?.success).toBe(false);
+    expect(await ctx.database.get('nte_reminder_destination', {})).toHaveLength(0);
+    await send(message('异环自动签到 开启', false));
+    expect(replies.at(-1)?.contextText).toContain('结果发送到私聊');
+    await send(message('异环提醒 本群', false));
+    expect(replies.at(-1)?.contextText).toContain('已设为本群');
+    await send(message('异环体力提醒 开启', true));
+    expect(replies.at(-1)?.contextText).toContain('群聊（group1）');
+    const jobs = await ctx.database.get('nte_subscription', { $or: [{ kind: 'auto_sign' }, { kind: 'stamina' }] });
+    expect(jobs).toHaveLength(2);
+    expect(jobs.every(row => !row.isDirect && row.channelId === 'group1')).toBe(true);
+    await send(message('异环订阅状态', true));
+    expect(replies.at(-1)?.contextText).toContain('个人提醒位置：群聊（group1）');
+    await send(message('异环提醒 私聊', false));
+    expect(replies.at(-1)?.contextText).toContain('已设为私聊');
+    await send(message('异环提醒', false));
+    expect(replies.at(-1)?.contextText).toContain('个人提醒发送到私聊');
+    await send(message('异环提醒 所有群', false));
+    expect(replies.at(-1)?.success).toBe(false);
   } finally { await ctx.stop(); }
 });

@@ -11,7 +11,7 @@ import { NteRenderer, type NteRenderedCard } from './render.js';
 import { registerNteRoutes } from './routes.js';
 import { errorDiagnostic, safeError } from './errors.js';
 import { NTE_MENU_ITEMS, publicSubscription, queryCommand, toggleArgument, type NteCommand } from './commands.js';
-import { NteAutomation, NTE_SUBSCRIPTION_LABELS, formatDate, formatSignResults, type NteDestination } from './automation.js';
+import { NteAutomation, NTE_SUBSCRIPTION_LABELS, formatDate, formatSignResults, privateDestination, type NteDestination } from './automation.js';
 import type { NteRole } from './contracts.js';
 import { NteAssetCache } from './assets.js';
 
@@ -75,8 +75,10 @@ export function apply(ctx: Context, config: Config): void {
     deliver: async (destination, text) => {
       const bot = botFor(destination);
       if (!bot) throw new Error('机器人当前不可用。');
+      const message = !destination.isDirect && (destination.kind === 'auto_sign' || destination.kind === 'stamina')
+        ? [h.at(destination.userId), h.text(`\n${text}`)] : h.text(text);
       const ids = destination.isDirect ? await bot.sendPrivateMessage(destination.userId, h.text(text))
-        : await bot.sendMessage(destination.channelId, h.text(text), destination.guildId || undefined);
+        : await bot.sendMessage(destination.channelId, message, destination.guildId || undefined);
       if (!ids.length) throw new Error('平台未返回消息发送回执。');
     },
   });
@@ -101,7 +103,6 @@ export function apply(ctx: Context, config: Config): void {
   async function handle(session: Session, command: NteCommand): Promise<FeatureCommandResult> {
     const ownerKey = `${session.platform}:${session.userId}`;
     const destination = destinationFor(session);
-    const personal = destinationFor(session, true);
     switch (command.kind) {
       case 'invalid': return featureFailure(command.message);
       case 'menu': return card(await renderer.menu(NTE_MENU_ITEMS));
@@ -187,16 +188,25 @@ export function apply(ctx: Context, config: Config): void {
       case 'subscription': {
         const isPublic = command.subscription === 'news' || command.subscription === 'codes';
         if (isPublic && !session.isDirect && !await canManageGroup(session)) return featureFailure('群公告与兑换码订阅由群主或管理员设置。');
-        await automation.set(isPublic ? destination : personal, command.subscription, command.enabled, command.threshold);
-        return `${NTE_SUBSCRIPTION_LABELS[command.subscription]}已${command.enabled ? '开启' : '关闭'}${command.enabled && !isPublic ? '，结果发送到私聊' : ''}${command.enabled && command.subscription === 'stamina' ? `，阈值 ${command.threshold ?? 90}%` : ''}。`;
+        await automation.set(destination, command.subscription, command.enabled, command.threshold);
+        const target = !isPublic ? await automation.reminderDestination(destination) : destination;
+        return `${NTE_SUBSCRIPTION_LABELS[command.subscription]}已${command.enabled ? '开启' : '关闭'}${command.enabled && !isPublic ? `，结果发送到${destinationLabel(target, destination)}` : ''}${command.enabled && command.subscription === 'stamina' ? `，阈值 ${command.threshold ?? 90}%` : ''}。`;
+      }
+      case 'reminder_destination': {
+        if (command.target === 'group' && session.isDirect) return featureFailure('请在目标群 @机器人发送“异环提醒 本群”。');
+        if (command.target) {
+          const target = command.target === 'private' ? privateDestination(destination) : destination;
+          await automation.setReminderDestination(target);
+          return `个人提醒已设为${destinationLabel(target, destination)}（自动签到结果、体力提醒）。`;
+        }
+        return `个人提醒发送到${destinationLabel(await automation.reminderDestination(destination), destination)}。\n发送“异环提醒 私聊”或在目标群发送“异环提醒 本群”切换。`;
       }
       case 'subscription_status': {
         const rows = await automation.list(destination);
-        if (!destination.isDirect) rows.push(...await automation.list(personal));
-        const unique = [...new Map(rows.map(row => [row.id, row])).values()];
-        if (!unique.length) return '暂无异环订阅。发送“异环”查看可开启的提醒。';
-        const failures = await automation.failures(unique.map(row => row.id));
-        return [...unique.map(row => `${NTE_SUBSCRIPTION_LABELS[row.kind]} · ${row.enabled ? '开启' : '关闭'} · ${row.isDirect ? '私聊' : '本群'}${row.kind === 'stamina' ? ` · ${row.state.threshold ?? 90}%` : ''}${row.lastError ? `\n最近错误：${row.lastError}` : ''}`),
+        const route = `个人提醒位置：${destinationLabel(await automation.reminderDestination(destination), destination)}`;
+        if (!rows.length) return `${route}\n暂无异环订阅。发送“异环”查看可开启的提醒。`;
+        const failures = await automation.failures(rows.map(row => row.id));
+        return [route, ...rows.map(row => `${NTE_SUBSCRIPTION_LABELS[row.kind]} · ${row.enabled ? '开启' : '关闭'} · ${destinationLabel(row, destination)}${row.kind === 'stamina' ? ` · ${row.state.threshold ?? 90}%` : ''}${row.lastError ? `\n最近错误：${row.lastError}` : ''}`),
           ...failures.map(event => `发送结果未确认（${formatDate(event.createdAt)}）：${event.error || '发送过程中服务停止'}\n${event.message}`),
         ].join('\n\n');
       }
@@ -224,9 +234,12 @@ export function apply(ctx: Context, config: Config): void {
 
 function card(result: NteRenderedCard) { return featureReply(h.image(result.image, 'image/png'), result.contextText); }
 function roleLabel(role: NteRole): string { return `${role.nickname} · ${role.uid}${role.serverName ? `（${role.serverName}）` : ''}`; }
-function destinationFor(session: Session, privateOnly = false): NteDestination {
+function destinationLabel(target: NteDestination, current: NteDestination): string {
+  return target.isDirect ? '私聊' : !current.isDirect && target.channelId === current.channelId ? '本群' : `群聊（${target.guildId || target.channelId}）`;
+}
+function destinationFor(session: Session): NteDestination {
   if (!session.platform || !session.selfId || !session.userId) throw new Error('当前会话缺少账号身份。');
-  const isDirect = privateOnly || session.isDirect;
+  const isDirect = session.isDirect;
   if (!isDirect && !session.channelId) throw new Error('当前会话缺少群聊身份。');
   return { ownerKey: `${session.platform}:${session.userId}`, platform: session.platform, selfId: session.selfId,
     userId: session.userId, channelId: isDirect ? `private:${session.userId}` : session.channelId!,
@@ -265,10 +278,15 @@ function registerCommands(commands: FeatureCommands<NteCommand>): void {
       const enabled = toggleArgument(value);
       return enabled === null ? { kind: 'invalid', message: '请发送“异环自动签到 开启”或“异环自动签到 关闭”。' } : { kind: 'subscription', subscription: 'auto_sign', enabled };
     })
-    .add('异环体力提醒 <开关> [百分比]', '设置双体力私聊提醒', (value, percent) => {
+    .add('异环体力提醒 <开关> [百分比]', '设置双体力提醒', (value, percent) => {
       const enabled = toggleArgument(value);
       if (enabled === null || (percent !== undefined && !/^\d+$/.test(percent))) return { kind: 'invalid', message: '用法：异环体力提醒 <开启/关闭> [1至100的整数百分比]。' };
       return { kind: 'subscription', subscription: 'stamina', enabled, threshold: percent === undefined ? 90 : Number(percent) };
+    })
+    .add('异环提醒 [位置]', '查看或切换个人提醒发送位置', value => {
+      if (value === undefined) return { kind: 'reminder_destination' };
+      if (value === '私聊' || value === '本群') return { kind: 'reminder_destination', target: value === '私聊' ? 'private' : 'group' };
+      return { kind: 'invalid', message: '请发送“异环提醒 私聊”，或在目标群发送“异环提醒 本群”。' };
     })
     .add('异环订阅 <类型>', '订阅公告或兑换码', value => {
       const subscription = publicSubscription(value);

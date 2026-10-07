@@ -179,3 +179,81 @@ it('keeps subscription writes outside a concurrently failing account transaction
     expect(await f.ctx.database.get('nte_sign_attempt', {})).toEqual([]);
   } finally { await f.close(); }
 });
+
+it('defaults group-created personal jobs to private and moves both jobs without resetting schedules or receipts', async () => {
+  const f = await fixture();
+  const other = { ...group, ownerKey: 'onebot:43', userId: '43' };
+  try {
+    await f.jobs.set(group, 'stamina', true);
+    await f.jobs.set(group, 'auto_sign', true);
+    await f.jobs.set(group, 'news', true);
+    await f.jobs.set(other, 'stamina', true);
+    await f.jobs.tick();
+    expect(f.delivery.mock.calls.map(([target]) => [target.userId, target.isDirect, target.channelId]))
+      .toEqual([['42', true, 'private:42'], ['43', true, 'private:43']]);
+    const before = (await f.jobs.list(privateChat)).map(({ id, key, kind, state, nextAt, enabledAt }) => ({ id, key, kind, state, nextAt, enabledAt }));
+    await f.jobs.setReminderDestination(group);
+    await f.restart();
+    expect(await f.jobs.reminderDestination(privateChat)).toEqual(group);
+    expect((await f.jobs.list(privateChat)).map(({ id, key, kind, state, nextAt, enabledAt }) => ({ id, key, kind, state, nextAt, enabledAt }))).toEqual(before);
+    expect(await f.jobs.list(privateChat)).toMatchObject([
+      { kind: 'stamina', isDirect: false, channelId: 'group1' }, { kind: 'auto_sign', isDirect: false, channelId: 'group1' },
+    ]);
+    expect(await f.jobs.list(other)).toHaveLength(2); // Own job and shared group news only.
+    expect((await f.jobs.list(other)).find(row => row.kind === 'stamina')).toMatchObject({ ownerKey: 'onebot:43', isDirect: true });
+    f.advance(); await f.jobs.tick();
+    expect(f.delivery).toHaveBeenCalledTimes(2); // Moving never replays a high episode.
+    f.setNow(Date.UTC(2026, 9, 7, 1, 10)); await f.jobs.tick();
+    expect(f.delivery.mock.calls.at(-1)?.[0]).toMatchObject({ kind: 'auto_sign', isDirect: false, channelId: 'group1', userId: '42' });
+    await f.jobs.setReminderDestination(privateChat);
+    await f.jobs.set(group, 'auto_sign', true); // Re-enabling from the group retains its stable job.
+    await f.jobs.tick();
+    expect(f.accounts.sign).toHaveBeenCalledTimes(1);
+    expect(await f.jobs.list(privateChat)).toHaveLength(2);
+    expect((await f.jobs.list(privateChat)).every(row => row.isDirect)).toBe(true);
+    expect((await f.ctx.database.get('nte_subscription', { kind: 'news' }))[0]).toMatchObject({ channelId: 'group1', isDirect: false });
+  } finally { await f.close(); }
+});
+
+it('remembers a chosen group before jobs exist and allows disabling from any conversation', async () => {
+  const f = await fixture();
+  const group2 = { ...group, channelId: 'group2', guildId: 'group2' };
+  try {
+    await f.jobs.setReminderDestination(group);
+    expect(await f.ctx.database.get('nte_subscription', {})).toHaveLength(0);
+    await f.restart();
+    await f.jobs.set(privateChat, 'stamina', true);
+    expect((await f.jobs.list(group2))[0]).toMatchObject({ isDirect: false, channelId: 'group1' });
+    await f.jobs.set(group2, 'stamina', false);
+    expect((await f.jobs.list(privateChat))[0].enabled).toBe(false);
+    await f.jobs.setReminderDestination(group2);
+    await f.jobs.set(privateChat, 'stamina', true);
+    await f.jobs.tick();
+    expect(f.delivery.mock.calls[0][0]).toMatchObject({ channelId: 'group2', isDirect: false });
+    expect(await f.ctx.database.get('nte_subscription', {})).toHaveLength(1);
+    await f.jobs.removeAccountTasks(privateChat.ownerKey);
+    expect(await f.jobs.reminderDestination(group2)).toEqual(privateChat);
+    await f.jobs.set(group2, 'stamina', true);
+    expect((await f.jobs.list(privateChat))[0]).toMatchObject({ isDirect: true, channelId: 'private:42' });
+  } finally { await f.close(); }
+});
+
+it('serializes destination changes behind in-flight deliveries', async () => {
+  const f = await fixture();
+  try {
+    await f.jobs.set(privateChat, 'stamina', true);
+    let release!: () => void;
+    let entered!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    f.delivery.mockImplementationOnce(async () => { entered(); await new Promise<void>(resolve => { release = resolve; }); });
+    const tick = f.jobs.tick(); await started;
+    let changed = false;
+    const change = f.jobs.setReminderDestination(group).then(() => { changed = true; });
+    await Promise.resolve(); expect(changed).toBe(false);
+    release(); await tick; await change;
+    expect(f.delivery.mock.calls[0][0].isDirect).toBe(true);
+    f.setData({ staminaValue: 20, staminaMaxValue: 100 }); f.advance(); await f.jobs.tick();
+    f.setData({ staminaValue: 95, staminaMaxValue: 100 }); f.advance(); await f.jobs.tick();
+    expect(f.delivery.mock.calls[1][0]).toMatchObject({ isDirect: false, channelId: 'group1' });
+  } finally { await f.close(); }
+});
