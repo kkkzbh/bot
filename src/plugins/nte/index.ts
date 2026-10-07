@@ -107,18 +107,16 @@ export function apply(ctx: Context, config: Config): void {
       case 'invalid': return featureFailure(command.message);
       case 'menu': return card(await renderer.menu(NTE_MENU_ITEMS));
       case 'bind': {
-        if (!session.isDirect) return '请私聊机器人发送“异环绑定”，在私聊中领取绑定链接。';
         const result = await service.startBinding(ownerKey);
-        return featureReply(h.text(`请打开链接验证塔吉多账号并选择游戏角色：\n${result.url}\n有效期至 ${formatDate(result.expiresAt)}。\n页面显示确认码后，回到此私聊发送“异环确认 <确认码>”。`), '已私聊发送异环绑定链接；用户需在网页验证并回到私聊提交确认码。');
+        return featureReply(h.text(`请打开链接验证塔吉多账号并选择游戏角色：\n${result.url}\n有效期至 ${formatDate(result.expiresAt)}。\n页面显示确认码后，用领取链接的 QQ 账号发送“异环确认 <确认码>”${session.isDirect ? '' : '（群聊需 @机器人）'}。`), '已在当前会话发送异环绑定链接；用户需在网页验证，并用领取链接的 QQ 账号提交确认码。');
       }
       case 'confirm': {
-        if (!session.isDirect) return featureFailure('请回到领取绑定链接的私聊发送确认码。');
         const account = await service.confirm(ownerKey, command.value);
         return `异环绑定完成：${roleLabel(account.role)}`;
       }
       case 'account': {
         const account = await service.getAccount(ownerKey);
-        if (!account) return '尚未绑定异环账号，请私聊发送“异环绑定”。';
+        if (!account) return '尚未绑定异环账号，请发送“异环绑定”。';
         return ['已绑定角色', ...account.roles.map(role => `${role.uid === account.role.uid ? '当前 · ' : ''}${roleLabel(role)}`), '发送“异环切换 <UID>”切换角色。'].join('\n');
       }
       case 'switch': {

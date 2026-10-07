@@ -91,6 +91,7 @@ export function renderNteBindPage(options: NteBindPageOptions): string {
 
   <section id="view-confirm" class="panel" hidden>
     <p class="label">回到 QQ 原会话，发送：</p>
+    <p class="muted">请使用领取链接的 QQ 账号；在群聊中需先 @机器人。</p>
     <div class="code">
       <code id="confirm-command"></code>
       <button id="copy-button" class="btn btn-small" type="button">复制</button>
@@ -101,7 +102,7 @@ export function renderNteBindPage(options: NteBindPageOptions): string {
 
   <section id="view-awaiting" class="panel" hidden>
     <p class="label">角色已选择，等待 QQ 确认</p>
-    <p class="muted">请在 QQ 原会话发送页面先前显示的“异环确认”指令。如未记下确认码，请在 QQ 重新发送“异环绑定”获取新链接。</p>
+    <p class="muted">请用领取链接的 QQ 账号发送页面先前显示的“异环确认”指令，群聊中需 @机器人。如未记下确认码，请在 QQ 重新发送“异环绑定”获取新链接。</p>
   </section>
 
   <section id="view-done" class="panel panel-ok" hidden>

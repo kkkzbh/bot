@@ -45,18 +45,17 @@ it('keeps binding secrets out of history and requires group administration for s
       guildId: isDirect ? undefined : 'group1', isDirect, stripped: { content, atSelf: !isDirect },
       event: { member: { roles: roles.map(id => ({ id })) } }, observeUser: async () => ({ authority: 1 }),
     });
-    await send(message('异环绑定', false));
-    expect(binding).not.toHaveBeenCalled();
-    expect(replies.at(-1)?.contextText).toContain('私聊');
-    await send(message('异环绑定', true));
-    expect(binding).toHaveBeenCalledExactlyOnceWith('onebot:42');
-    expect(String(replies.at(-1)?.reply)).toContain('secret-token');
-    expect(replies.at(-1)?.contextText).not.toContain('secret-token');
-    await send(message('异环确认 123456', true));
-    expect(confirm).toHaveBeenCalledExactlyOnceWith('onebot:42', '123456');
-    expect(replies.at(-1)?.userText).toBe('异环确认 <确认码>');
-    expect(replies.at(-1)?.contextText).not.toContain('123456');
-    expect(replies.at(-1)?.contextText).not.toContain('null');
+    for (const isDirect of [false, true]) {
+      await send(message('异环绑定', isDirect));
+      expect(binding).toHaveBeenLastCalledWith('onebot:42');
+      expect(String(replies.at(-1)?.reply)).toContain('secret-token');
+      expect(replies.at(-1)?.contextText).not.toContain('secret-token');
+      await send(message('异环确认 123456', isDirect));
+      expect(confirm).toHaveBeenLastCalledWith('onebot:42', '123456');
+      expect(replies.at(-1)?.userText).toBe('异环确认 <确认码>');
+      expect(replies.at(-1)?.contextText).not.toContain('123456');
+      expect(replies.at(-1)?.contextText).not.toContain('null');
+    }
     await send(message('异环订阅 公告', false));
     expect(replies.at(-1)?.success).toBe(false);
     expect(await ctx.database.get('nte_subscription', {})).toHaveLength(0);
