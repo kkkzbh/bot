@@ -7,7 +7,8 @@ export interface QqVoiceBridgeRequest {
   targetId: string;
   text: string;
   speaker?: string;
-  style?: 'auto' | VoiceStyle;
+  style: VoiceStyle;
+  language: 'zh';
 }
 
 export interface QqVoiceBridgeResponse {
@@ -41,8 +42,8 @@ function normalizeTargetId(value: unknown): string {
   return String(value ?? '').trim();
 }
 
-function normalizeStyle(value: unknown): 'auto' | VoiceStyle | null {
-  return value === 'auto' || value === 'white' || value === 'black' ? value : null;
+function normalizeStyle(value: unknown): VoiceStyle | null {
+  return value === 'white' || value === 'black' ? value : null;
 }
 
 function normalizeSpeaker(value: unknown): string {
@@ -124,9 +125,12 @@ export function parseQqVoiceBridgeRequest(payload: unknown): QqVoiceBridgeReques
     throw new QqVoiceBridgeHttpError(400, 'unsupported_speaker', 'only sakiko is supported in bridge mode');
   }
 
-  const style = normalizeStyle(payload.style ?? 'auto');
+  const style = normalizeStyle(payload.style);
   if (!style) {
-    throw new QqVoiceBridgeHttpError(400, 'invalid_style', 'style must be auto, white, or black');
+    throw new QqVoiceBridgeHttpError(400, 'invalid_style', 'style must be white or black');
+  }
+  if (payload.language !== 'zh') {
+    throw new QqVoiceBridgeHttpError(400, 'invalid_language', 'language must be zh');
   }
 
   const text = normalizeText(payload.text);
@@ -140,6 +144,7 @@ export function parseQqVoiceBridgeRequest(payload: unknown): QqVoiceBridgeReques
     text,
     speaker,
     style,
+    language: payload.language,
   };
 }
 
@@ -149,7 +154,6 @@ export async function sendVoiceByBridge(ctx: Context, request: QqVoiceBridgeRequ
     refreshCanSendRecord,
     isVoiceOutputConfigured,
     normalizeVoiceSynthesisText,
-    pickVoiceStyle,
     synthesizeVoice,
   } = await import('../reply/index.js');
   const runtime = ctx.qqbotVoice;
@@ -166,7 +170,7 @@ export async function sendVoiceByBridge(ctx: Context, request: QqVoiceBridgeRequ
     throw new QqVoiceBridgeHttpError(503, 'tts_not_configured', 'QQ_VOICE_TTS_API_KEY is not configured');
   }
 
-  const normalizedText = normalizeVoiceSynthesisText(request.text);
+  const normalizedText = normalizeVoiceSynthesisText(request.text, request.language);
   if (!normalizedText) {
     throw new QqVoiceBridgeHttpError(400, 'invalid_text', 'normalized text is empty');
   }
@@ -180,13 +184,10 @@ export async function sendVoiceByBridge(ctx: Context, request: QqVoiceBridgeRequ
     throw new QqVoiceBridgeHttpError(409, 'record_unavailable', 'current bot cannot send voice records');
   }
 
-  const requestedStyle = request.style === 'white' || request.style === 'black' || request.style === 'auto'
-    ? request.style
-    : 'auto';
-  const resolvedStyle = requestedStyle === 'auto' ? pickVoiceStyle(normalizedText) : requestedStyle;
+  const resolvedStyle = request.style;
   let wav: Uint8Array;
   try {
-    wav = await synthesizeVoice(runtime, normalizedText, resolvedStyle);
+    wav = await synthesizeVoice(runtime, { text: normalizedText, style: resolvedStyle, language: request.language });
   } catch (error) {
     throw new QqVoiceBridgeHttpError(502, 'tts_failed', (error as Error).message || 'failed to synthesize voice');
   }

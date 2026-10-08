@@ -199,6 +199,8 @@ ssh km6 'bash /opt/qqbot/app/qqbot/scripts/deploy/verify.sh full'
 
 服务器模板采用 CPU FP32 和六个计算线程。回复插件在每次请求中传入 `voiceOutputLanguage`（zh、ja、en 或 auto）；在配置页修改语言或语音风格后直接生效。`VOICE_TTS_TEXT_LANG` 仅用于没有指定语言的请求。
 
+桌面 QQ 的 `sound` TTS 面板通过 `/api/internal/qq-voice/v1/send` 发送中文语音，请求必须带 `language: zh` 和 `style: black | white`。面板启动时默认黑祥，可切换白祥；语言和声线由此次手动请求指定，机器人自动回复继续使用回复插件配置。网关限制每次最多 200 个字符，超限错误会在面板中显示具体上限。
+
 `qqbot-voice-tts.service` 属于 `qqbot.target`，模型健康后才完成启动，失败后自动重启。进程组上限为 6 GiB，禁用交换空间，合成一次只处理一个请求；Koishi 在该服务之后启动。缺少 `.env.voice-tts` 时跳过这一可选服务，配置完成后纳入应用操作和运行日志。部署验收检查 CPU 模型就绪状态，服务单元随其他应用单元一并快照与恢复。
 
 修改网关配置后重启 `qqbot-voice-tts.service`；修改机器人共享环境后重启 `qqbot-koishi.service`。语言、风格等插件设置通过控制台保存并热重载。在 km6 使用 `curl -fsS http://127.0.0.1:5162/healthz` 检查模型健康。

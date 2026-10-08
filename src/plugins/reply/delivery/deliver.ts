@@ -327,7 +327,7 @@ async function prepareVoiceDeliveries(args: {
         }
 
         const style = runtime.voiceStyle === 'auto' ? pickVoiceStyle(text) : runtime.voiceStyle;
-        const wav = await synthesizeVoice(runtime, text, style);
+        const wav = await synthesizeVoice(runtime, { text, style, language: runtime.voiceOutputLanguage });
         const durationMs = estimateWavDurationMs(wav);
         if (durationMs == null) {
           throw new VoiceOutputError({

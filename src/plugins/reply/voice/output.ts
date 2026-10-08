@@ -2,6 +2,7 @@ import { Logger, type Session } from 'koishi';
 import { normalizeVoiceSynthesisText } from './tts.js';
 import { resolveReplyQueueKey } from '../../../shared/outbound/index.js';
 import { type RuntimeConfig } from '../config.js';
+import type { VoiceOutputLanguage } from '../../../shared/voice/language.js';
 import { extractOneBotFailureDetails } from '../delivery/onebot-errors.js';
 import { getReplyCapabilitySnapshot, setReplyCapabilitySnapshot } from '../runtime/session-state.js';
 import {
@@ -55,20 +56,33 @@ export function readProviderCode(value: unknown): string | undefined {
   return normalized ? normalized.slice(0, 80) : undefined;
 }
 
-async function readHttpProviderCode(response: Response): Promise<string | undefined> {
+async function readHttpFailure(response: Response): Promise<{ providerCode?: string; detail?: string }> {
   const body = (await response.text()).slice(0, 8_192).trim();
-  if (!body) return undefined;
+  if (!body) return {};
   try {
-    return readProviderCode(JSON.parse(body));
+    const payload = JSON.parse(body);
+    const providerCode = readProviderCode(payload);
+    const textLimit = Array.isArray(payload?.detail) && payload.detail.find((issue: any) =>
+      issue?.type === 'string_too_long' && issue.loc?.[0] === 'body' && issue.loc?.[1] === 'text'
+      && Number.isInteger(issue.ctx?.max_length) && issue.ctx.max_length > 0);
+    return {
+      providerCode,
+      ...(textLimit ? { detail: `语音文本最多 ${textLimit.ctx.max_length} 个字符，请缩短后重试。` } : {}),
+    };
   } catch {
-    return undefined;
+    return {};
   }
 }
 
+export interface VoiceSynthesisInput {
+  text: string;
+  style: 'white' | 'black';
+  language: VoiceOutputLanguage;
+}
+
 export async function synthesizeVoice(
-  runtime: RuntimeConfig,
-  text: string,
-  style: 'white' | 'black',
+  runtime: Pick<RuntimeConfig, 'ttsBaseUrl' | 'ttsApiKey' | 'synthTimeoutMs'>,
+  input: VoiceSynthesisInput,
   signal?: AbortSignal,
 ): Promise<Uint8Array> {
   if (!runtime.ttsBaseUrl) {
@@ -96,24 +110,24 @@ export async function synthesizeVoice(
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        text,
+        text: input.text,
         speaker: 'sakiko',
-        style,
-        language: runtime.voiceOutputLanguage,
+        style: input.style,
+        language: input.language,
         format: 'wav',
       }),
       signal: controller.signal,
     });
 
     if (!response.ok) {
-      const providerCode = await readHttpProviderCode(response);
+      const { providerCode, detail } = await readHttpFailure(response);
       throw new VoiceOutputError({
         code: 'tts_synthesis_http',
         stage: 'synthesis',
         operation: 'tts.synthesize',
         httpStatus: response.status,
         ...(providerCode ? { providerCode } : {}),
-      }, `TTS synthesis failed with HTTP ${response.status}${providerCode ? ` (${providerCode})` : ''}.`);
+      }, `${detail ? `${detail} ` : ''}TTS synthesis failed with HTTP ${response.status}${providerCode ? ` (${providerCode})` : ''}.`);
     }
 
     return new Uint8Array(await response.arrayBuffer());
@@ -333,7 +347,7 @@ export async function runTtsHealthProbe(
       });
       healthy = response.ok;
       if (!healthy) {
-        const providerCode = await readHttpProviderCode(response);
+        const { providerCode } = await readHttpFailure(response);
         detail = `HTTP ${response.status}${providerCode ? ` ${providerCode}` : ''}`;
         failure = {
           code: 'tts_health_http',

@@ -74,7 +74,7 @@ describe('reply transport / capabilities', () => {
       sendVoiceByBridge({ bots: [bot], qqbotVoice: voiceRuntime } as never, {
         chatType: 'private',
         targetId: 'u1',
-        text: '你好',
+        text: '你好', language: 'zh', style: 'black',
       }),
     ).rejects.toMatchObject({
       status: 503,
@@ -93,7 +93,7 @@ describe('reply transport / capabilities', () => {
       sendVoiceByBridge({ bots: [bot], qqbotVoice: voiceRuntime } as never, {
         chatType: 'private',
         targetId: 'u1',
-        text: '你好',
+        text: '你好', language: 'zh', style: 'black',
       }),
     ).rejects.toMatchObject({
       status: 503,
@@ -114,7 +114,7 @@ describe('reply transport / capabilities', () => {
       sendVoiceByBridge({ bots: [bot], qqbotVoice: voiceRuntime } as never, {
         chatType: 'group',
         targetId: '100',
-        text: '你好',
+        text: '你好', language: 'zh', style: 'black',
       }),
     ).rejects.toMatchObject({
       status: 409,
@@ -126,7 +126,7 @@ describe('reply transport / capabilities', () => {
     vi.stubEnv('QQ_VOICE_OUTPUT_ENABLED', 'true');
     const { bot, voiceRuntime } = createHarness({ pluginConfig: { outputEnabled: false } });
     await expect(sendVoiceByBridge({ bots: [bot], qqbotVoice: voiceRuntime } as never, {
-      chatType: 'private', targetId: 'u1', text: '你好',
+      chatType: 'private', targetId: 'u1', text: '你好', language: 'zh', style: 'black',
     })).rejects.toMatchObject({ status: 503, code: 'voice_output_disabled' });
     expect(bot.internal.canSendRecord).not.toHaveBeenCalled();
   });
