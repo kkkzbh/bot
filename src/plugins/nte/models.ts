@@ -1,3 +1,5 @@
+import type { NteLaohuAccount } from './client.js';
+
 export type NteChallengeStatus =
   | 'created'
   | 'sms_sent'
@@ -50,6 +52,8 @@ export interface NteAccount {
   centerUid: string;
   credentialCipher: string;
   credentialMeta: string;
+  loginCredentialCipher: string | null;
+  loginCredentialMeta: string | null;
   kekId: string;
   version: number;
   accessIssuedAt: number;
@@ -99,6 +103,7 @@ export interface NteCredentialPayload {
 
 /** Decrypted pending login result held by a challenge until QQ confirmation. */
 export interface NtePendingLogin extends NteCredentialPayload {
+  laohu: NteLaohuAccount;
   centerUid: string;
   issuedAt: number;
 }

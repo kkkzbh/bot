@@ -70,13 +70,14 @@ const PHASE_LABELS: Record<NteProviderPhase, string> = {
 };
 
 /** Local failure codes; upstream failures carry the provider's own `code` value instead. */
-export type NteLocalFailureCode = 'timeout' | 'network' | 'invalid_response' | 'role_mismatch' | 'unexpected_redirect' | 'response_size';
+export type NteLocalFailureCode = 'timeout' | 'network' | 'invalid_response' | 'role_mismatch' | 'account_mismatch' | 'unexpected_redirect' | 'response_size';
 
 const LOCAL_CODE_LABELS: Record<NteLocalFailureCode, string> = {
   timeout: '请求超时',
   network: '网络错误',
   invalid_response: '响应格式异常',
   role_mismatch: '返回的游戏角色与当前选择不一致',
+  account_mismatch: '返回的塔吉多账号与当前绑定不一致',
   unexpected_redirect: '认证接口返回了意外重定向',
   response_size: '接口响应超过允许大小',
 };

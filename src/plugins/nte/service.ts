@@ -10,7 +10,7 @@ import {
   sha256Hex,
   type CredentialKek,
 } from '../../shared/credential-crypto.js';
-import { NteClient, NteProviderError, type NteAuth, type NteProviderPhase } from './client.js';
+import { NteClient, NteProviderError, type NteAuth, type NteLaohuAccount, type NteProviderPhase, type NteTokens } from './client.js';
 import type {
   NteAccountInfo,
   NteBindingState,
@@ -70,6 +70,21 @@ export class NteUserError extends Error {
   constructor(readonly reason: NteUserErrorReason, message: string, options?: { cause?: unknown }) {
     super(message, options);
     this.name = 'NteUserError';
+  }
+}
+
+/** A terminal authorization failure retains diagnostics for both sign records and scheduled notifications. */
+export class NteReauthRequiredError extends NteUserError {
+  readonly phase: string;
+  readonly status: number | null;
+  readonly code: string | null;
+
+  constructor(failure: NteFailureDiagnostics) {
+    const details = [failure.status === null ? '' : `HTTP ${failure.status}`, failure.code === null ? '' : `上游代码 ${failure.code}`].filter(Boolean);
+    super('reauth_required', `${REAUTH_MESSAGE}${details.length ? `（${details.join('，')}）` : ''}`);
+    this.phase = failure.phase;
+    this.status = failure.status;
+    this.code = failure.code;
   }
 }
 
@@ -215,7 +230,7 @@ export class NteService {
         const session = await this.client.userCenterLogin(challenge.deviceId, laohu);
         const auth = { accessToken: session.accessToken, deviceId: challenge.deviceId };
         roles = (await this.client.gameRoles(auth)).roles;
-        pending = { ...session, deviceId: challenge.deviceId, issuedAt: this.now() };
+        pending = { ...session, laohu, deviceId: challenge.deviceId, issuedAt: this.now() };
       } catch (error) {
         await this.releaseLoginAttempt(challenge.id, attemptId, error);
         throw error;
@@ -299,9 +314,12 @@ export class NteService {
         if (!role) throw new Error(`nte challenge ${row.id} selected a role outside its role list`);
         const credential: NteCredentialPayload = { accessToken: pending.accessToken, refreshToken: pending.refreshToken, deviceId: pending.deviceId };
         const envelope = encryptEnvelopeJson(credential, accountAad(pending.centerUid), this.kek);
+        const loginEnvelope = encryptEnvelopeJson(pending.laohu, loginAad(pending.centerUid), this.kek);
         await tx.putAccountCredential(pending.centerUid, {
           credentialCipher: envelope.cipherText,
           credentialMeta: envelope.meta,
+          loginCredentialCipher: loginEnvelope.cipherText,
+          loginCredentialMeta: loginEnvelope.meta,
           kekId: this.kek.id,
           accessIssuedAt: pending.issuedAt,
           rolesJson: JSON.stringify(roles),
@@ -433,7 +451,7 @@ export class NteService {
     try {
       result = await this.authorized(owner.centerUid, action);
     } catch (error) {
-      if (!(error instanceof NteProviderError)) throw error;
+      if (!(error instanceof NteProviderError) && !(error instanceof NteReauthRequiredError)) throw error;
       failure = diagnostics(error);
       result = { status: 'failed', message: error.message };
     }
@@ -460,7 +478,7 @@ export class NteService {
   private async authorized<T>(centerUid: string, action: (auth: NteAuth) => Promise<T>): Promise<T> {
     const account = await this.store.read.account(centerUid);
     if (!account) throw notBound();
-    if (account.reauthRequiredAt !== null) throw new NteUserError('reauth_required', REAUTH_MESSAGE);
+    if (account.reauthRequiredAt !== null) throw accountReauthError(account);
     const fresh = this.now() - account.accessIssuedAt < NTE_ACCESS_TOKEN_TTL_MS;
     const auth = fresh ? this.accountAuth(account) : await this.refreshAccount(account);
     try {
@@ -493,10 +511,10 @@ export class NteService {
   private async rotateCredential(seen: NteAccount): Promise<NteAuth> {
     const latest = await this.store.read.account(seen.centerUid);
     if (!latest) throw notBound();
-    if (latest.reauthRequiredAt !== null) throw new NteUserError('reauth_required', REAUTH_MESSAGE);
+    if (latest.reauthRequiredAt !== null) throw accountReauthError(latest);
     if (latest.version !== seen.version) return this.accountAuth(latest);
     const credential = this.decryptAccount(latest);
-    let tokens;
+    let tokens: NteTokens;
     try {
       tokens = await this.client.refresh(credential.deviceId, credential.refreshToken);
     } catch (error) {
@@ -506,8 +524,23 @@ export class NteService {
         await this.recordAccountFailure(latest.centerUid, error);
         throw error;
       }
-      await this.store.exclusive((tx) => tx.markAccountReauthRequired(latest, diagnostics(error), this.now()));
-      throw new NteUserError('reauth_required', REAUTH_MESSAGE, { cause: error });
+      if (latest.loginCredentialCipher === null) {
+        await this.store.exclusive((tx) => tx.markAccountReauthRequired(latest, diagnostics(error), this.now()));
+        throw new NteReauthRequiredError(diagnostics(error));
+      }
+      if (latest.loginCredentialMeta === null) throw new Error('nte login credential metadata is missing');
+      const laohu = decryptEnvelopeJson<NteLaohuAccount>(latest.loginCredentialCipher, latest.loginCredentialMeta, loginAad(latest.centerUid), this.kek);
+      try {
+        const session = await this.client.userCenterLogin(credential.deviceId, laohu);
+        if (session.centerUid !== latest.centerUid) throw new NteProviderError('tajiduo_login', { code: 'account_mismatch' });
+        tokens = session;
+      } catch (loginError) {
+        if (!(loginError instanceof NteProviderError)) throw loginError;
+        await this.recordAccountFailure(latest.centerUid, loginError);
+        if (!loginError.authFailure) throw loginError;
+        await this.store.exclusive((tx) => tx.markAccountReauthRequired(latest, diagnostics(loginError), this.now()));
+        throw new NteReauthRequiredError(diagnostics(loginError));
+      }
     }
     const issuedAt = this.now();
     const envelope = encryptEnvelopeJson({ ...credential, ...tokens } satisfies NteCredentialPayload, accountAad(latest.centerUid), this.kek);
@@ -629,8 +662,13 @@ function parseRoles(json: string | null): NteRole[] {
   return JSON.parse(json) as NteRole[];
 }
 
-function diagnostics(error: NteProviderError): NteFailureDiagnostics {
+function diagnostics(error: NteProviderError | NteReauthRequiredError): NteFailureDiagnostics {
   return { phase: error.phase, status: error.status, code: error.code };
+}
+
+function accountReauthError(account: NteAccount): NteReauthRequiredError {
+  if (account.failurePhase === null) throw new Error('nte reauthorization state is missing failure diagnostics');
+  return new NteReauthRequiredError({ phase: account.failurePhase, status: account.failureStatus, code: account.failureCode });
 }
 
 function challengeDiagnostics(error: unknown): Partial<NteBindChallenge> {
@@ -645,6 +683,10 @@ function pendingAad(challenge: Pick<NteBindChallenge, 'id' | 'tokenHash'>): stri
 
 function accountAad(centerUid: string): string {
   return `nte:account-credential:v1:${centerUid}`;
+}
+
+function loginAad(centerUid: string): string {
+  return `nte:login-credential:v1:${centerUid}`;
 }
 
 function shanghaiDate(now: number): string {

@@ -78,6 +78,8 @@ export function ensureNteTables(ctx: Context): void {
     centerUid: 'string',
     credentialCipher: 'text',
     credentialMeta: 'text',
+    loginCredentialCipher: { type: 'text', nullable: true },
+    loginCredentialMeta: { type: 'text', nullable: true },
     kekId: 'string',
     version: 'unsigned',
     accessIssuedAt: 'double',
@@ -239,7 +241,7 @@ export class NteStoreOperations {
   /** Stores a fresh login, replacing any earlier credential for the same account. */
   async putAccountCredential(
     centerUid: string,
-    credential: Pick<NteAccount, 'credentialCipher' | 'credentialMeta' | 'kekId' | 'accessIssuedAt' | 'rolesJson'>,
+    credential: Pick<NteAccount, 'credentialCipher' | 'credentialMeta' | 'loginCredentialCipher' | 'loginCredentialMeta' | 'kekId' | 'accessIssuedAt' | 'rolesJson'>,
     now: number,
   ): Promise<void> {
     const existing = await this.account(centerUid);
@@ -259,7 +261,10 @@ export class NteStoreOperations {
   ): Promise<boolean> {
     const current = await this.account(seen.centerUid);
     if (!current || current.version !== seen.version || current.credentialCipher !== seen.credentialCipher) return false;
-    await this.database.set('nte_account', { id: current.id }, { ...credential, version: current.version + 1, updatedAt: now });
+    await this.database.set('nte_account', { id: current.id }, {
+      ...credential, version: current.version + 1, updatedAt: now,
+      reauthRequiredAt: null, failurePhase: null, failureStatus: null, failureCode: null, failureAt: null,
+    });
     return true;
   }
 

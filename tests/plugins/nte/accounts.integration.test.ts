@@ -7,6 +7,7 @@ import { decryptEnvelopeJson, loadOrCreateKek } from '../../../src/shared/creden
 import { NteProviderError } from '../../../src/plugins/nte/client.js';
 import { NTE_ACCESS_TOKEN_TTL_MS, NteService, NteUserError } from '../../../src/plugins/nte/service.js';
 import type { NteCredentialPayload } from '../../../src/plugins/nte/models.js';
+import { NteAutomation } from '../../../src/plugins/nte/automation.js';
 import { createTemporaryDirectory } from '../../support/temporary-directory.js';
 
 const require = createRequire(join(process.cwd(), 'package.json'));
@@ -187,6 +188,9 @@ describe('binding', () => {
       account.credentialCipher, account.credentialMeta, `nte:account-credential:v1:${CENTER_UID}`, loadOrCreateKek(join(directory, 'kek.key')),
     );
     expect(credential).toEqual({ accessToken: 'access-1', refreshToken: 'refresh-1', deviceId: expect.stringMatching(/^HT[0-9A-F]{14}$/) });
+    expect(decryptEnvelopeJson(
+      account.loginCredentialCipher!, account.loginCredentialMeta!, `nte:login-credential:v1:${CENTER_UID}`, loadOrCreateKek(join(directory, 'kek.key')),
+    )).toEqual({ userId: '9001', token: 'laohu-session-token' });
     const storedRows = await nteRows();
     for (const secret of [token, PHONE, confirmCode, 'access-1', 'refresh-1', 'laohu-session-token']) expect(storedRows).not.toContain(secret);
     await expect(service.getAccount(OWNER)).resolves.toEqual({ ownerKey: OWNER, centerUid: CENTER_UID, role: roles[1], roles });
@@ -382,21 +386,99 @@ describe('shared credentials', () => {
     expect(await challenge(token)).toMatchObject({ status: 'cancelled', pendingCipher: null });
   });
 
-  it('requires reauthorization after the refresh token is rejected without calling upstream again', async () => {
+  it('requires reauthorization when both session renewal and the saved login are rejected', async () => {
     await bound();
     now += NTE_ACCESS_TOKEN_TTL_MS;
     upstream.override('/usercenter/api/refreshToken', () => new Response('{"code":402,"msg":"expired"}', { status: 402 }));
+    upstream.override('/usercenter/api/login', () => new Response('{"code":401}', { status: 401 }));
 
     await expect(service.query(OWNER, 'home')).rejects.toEqual(userError('reauth_required'));
     const callsAfterRejection = upstream.calls.length;
-    await expect(service.sign(OWNER)).rejects.toEqual(userError('reauth_required'));
+    await expect(service.sign(OWNER)).resolves.toEqual([
+      expect.objectContaining({ kind: 'community', status: 'failed', message: expect.stringContaining('HTTP 401') }),
+      expect.objectContaining({ kind: 'game', status: 'failed', message: expect.stringContaining('异环绑定') }),
+    ]);
     expect(upstream.calls).toHaveLength(callsAfterRejection);
     expect((await ctx.database.get('nte_account', {}))[0]).toMatchObject({
-      reauthRequiredAt: now, failurePhase: 'refresh', failureStatus: 402, failureCode: '402',
+      reauthRequiredAt: now, failurePhase: 'tajiduo_login', failureStatus: 401, failureCode: '401',
     });
 
+    upstream.override('/usercenter/api/login', (_call, next) => next());
     await bound();
     await expect(service.query(OWNER, 'home')).resolves.toMatchObject({ kind: 'home' });
+  });
+
+  it('restores a session from encrypted login credentials once for concurrent queries after restart', async () => {
+    await bound();
+    await service.dispose();
+    service = new NteService(ctx, {
+      publicBaseUrl: 'https://bot.example.test', bindPath: '/nte/bind', kekPath: join(directory, 'kek.key'),
+      appVersion: '1.2.7', bindTtlMs: BIND_TTL_MS, requestIntervalMs: 0, fetchImpl: upstream.fetchImpl, now: () => now,
+    });
+    now += NTE_ACCESS_TOKEN_TTL_MS;
+    upstream.override('/usercenter/api/refreshToken', () => new Response('', { status: 402 }));
+    const entered = deferred();
+    const gate = deferred();
+    upstream.override('/usercenter/api/login', async (call, next) => {
+      expect(call.form).toEqual({ token: 'laohu-session-token', userIdentity: '9001', appId: '10551' });
+      entered.resolve();
+      await gate.promise;
+      return next();
+    });
+    const first = service.query(OWNER, 'home');
+    await entered.promise;
+    const second = service.query(OWNER, 'vehicles');
+    gate.resolve();
+    await expect(Promise.all([first, second])).resolves.toMatchObject([{ kind: 'home' }, { kind: 'vehicles' }]);
+    expect(upstream.count('/usercenter/api/refreshToken')).toBe(1);
+    expect(upstream.count('/usercenter/api/login')).toBe(2); // Initial binding and one automatic login.
+    const [account] = await ctx.database.get('nte_account', {});
+    expect(account).toMatchObject({ version: 2, accessIssuedAt: now, reauthRequiredAt: null, failurePhase: null });
+    expect(decryptEnvelopeJson<NteCredentialPayload>(
+      account.credentialCipher, account.credentialMeta, `nte:account-credential:v1:${CENTER_UID}`, loadOrCreateKek(join(directory, 'kek.key')),
+    )).toMatchObject({ accessToken: 'access-2', refreshToken: 'refresh-2' });
+    await service.query(OWNER, 'home');
+    expect(upstream.count('/usercenter/api/login')).toBe(2);
+  });
+
+  it.each(['refresh', 'login'] as const)('keeps authorization recoverable after a temporary %s outage', async phase => {
+    await bound();
+    now += NTE_ACCESS_TOKEN_TTL_MS;
+    upstream.override('/usercenter/api/refreshToken', (_call, next) => phase === 'login' ? new Response('', { status: 402 }) : next());
+    const path = phase === 'refresh' ? '/usercenter/api/refreshToken' : '/usercenter/api/login';
+    upstream.override(path, () => new Response('{"code":503}', { status: 503 }));
+    await expect(service.query(OWNER, 'home')).rejects.toMatchObject({ status: 503 });
+    expect((await ctx.database.get('nte_account', {}))[0]).toMatchObject({ reauthRequiredAt: null, version: 1, failureStatus: 503 });
+    if (phase === 'refresh') expect(upstream.count('/usercenter/api/login')).toBe(1);
+    upstream.override(path, (_call, next) => next());
+    await expect(service.query(OWNER, 'home')).resolves.toMatchObject({ kind: 'home' });
+    expect((await ctx.database.get('nte_account', {}))[0]).toMatchObject({ failurePhase: null, failureStatus: null });
+  });
+
+  it('rejects an automatic login for a different account without replacing the credential or issuing business calls', async () => {
+    await bound();
+    now += NTE_ACCESS_TOKEN_TTL_MS;
+    const [before] = await ctx.database.get('nte_account', {});
+    upstream.override('/usercenter/api/refreshToken', () => new Response('', { status: 402 }));
+    upstream.override('/usercenter/api/login', () => ok({ accessToken: 'wrong-access', refreshToken: 'wrong-refresh', uid: 999 }));
+    await expect(service.query(OWNER, 'home')).rejects.toMatchObject({ phase: 'tajiduo_login', code: 'account_mismatch' });
+    const [after] = await ctx.database.get('nte_account', {});
+    expect(after.credentialCipher).toBe(before.credentialCipher);
+    expect(upstream.count('/apihub/awapi/yh/roleHome')).toBe(0);
+  });
+
+  it('does not restore an account unbound while automatic login is in flight', async () => {
+    await bound();
+    now += NTE_ACCESS_TOKEN_TTL_MS;
+    upstream.override('/usercenter/api/refreshToken', () => new Response('', { status: 402 }));
+    const entered = deferred(); const gate = deferred();
+    upstream.override('/usercenter/api/login', async (_call, next) => { entered.resolve(); await gate.promise; return next(); });
+    const query = service.query(OWNER, 'home');
+    await entered.promise;
+    await service.unbind(OWNER);
+    gate.resolve();
+    await expect(query).rejects.toEqual(userError('not_bound'));
+    expect(await ctx.database.get('nte_account', {})).toEqual([]);
   });
 });
 
@@ -443,6 +525,43 @@ describe('roles and queries', () => {
 });
 
 describe('sign', () => {
+  it('signs both services after automatically restoring a revoked session', async () => {
+    await bound();
+    now += NTE_ACCESS_TOKEN_TTL_MS;
+    upstream.override('/usercenter/api/refreshToken', () => new Response('', { status: 402 }));
+    await expect(service.sign(OWNER)).resolves.toMatchObject([{ kind: 'community', status: 'ok' }, { kind: 'game', status: 'ok' }]);
+    expect(upstream.calls.find(call => call.path === '/apihub/awapi/sign')?.authorization).toBe('access-2');
+    expect(upstream.count('/usercenter/api/login')).toBe(2);
+    expect(await ctx.database.get('nte_sign_attempt', {})).toMatchObject([{ status: 'ok' }, { status: 'ok' }]);
+  });
+
+  it('records and delivers a daily failure when renewal fails and no saved login is available', async () => {
+    await bound();
+    await ctx.database.set('nte_account', { centerUid: CENTER_UID }, { loginCredentialCipher: null, loginCredentialMeta: null });
+    upstream.override('/usercenter/api/refreshToken', () => new Response('', { status: 402 }));
+    const messages: string[] = [];
+    const jobs = new NteAutomation(ctx, service, { announcements: async () => [], codes: async () => [] }, {
+      now: () => now, pollIntervalMs: 60_000, autoSignCron: '10 9 * * *', timezone: 'Asia/Shanghai',
+      available: () => true, deliver: async (_destination, text) => { messages.push(text); },
+    });
+    try {
+      await jobs.set({ ownerKey: OWNER, platform: 'onebot', selfId: 'bot', userId: '10001', channelId: '10001', guildId: '', isDirect: true }, 'auto_sign', true);
+      now = Date.UTC(2026, 9, 8, 1, 10);
+      await jobs.tick();
+      expect(messages).toHaveLength(1);
+      expect(messages[0]).toContain('HTTP 402');
+      expect(messages[0]).toContain('异环绑定');
+      expect(await ctx.database.get('nte_sign_attempt', {})).toMatchObject([
+        { kind: 'community', status: 'failed', phase: 'refresh', httpStatus: 402 },
+        { kind: 'game', status: 'failed', phase: 'refresh', httpStatus: 402 },
+      ]);
+      expect((await ctx.database.get('nte_subscription', {}))[0].lastError).toContain('HTTP 402');
+      await jobs.tick();
+      expect(messages).toHaveLength(1);
+      expect(upstream.count('/usercenter/api/login')).toBe(1);
+    } finally { await jobs.stop(); }
+  });
+
   it('reports community and game sign outcomes independently and keeps attempt diagnostics', async () => {
     await bound();
     upstream.override('/apihub/api/getSignState', () => ok(true));
