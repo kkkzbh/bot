@@ -108,11 +108,20 @@ export function apply(ctx: Context, config: Config): void {
       case 'menu': return card(await renderer.menu(NTE_MENU_ITEMS));
       case 'bind': {
         const result = await service.startBinding(ownerKey);
-        return featureReply(h.text(`请打开链接验证塔吉多账号并选择游戏角色：\n${result.url}\n有效期至 ${formatDate(result.expiresAt)}。\n页面显示确认码后，用领取链接的 QQ 账号发送“异环确认 <确认码>”${session.isDirect ? '' : '（群聊需 @机器人）'}。`), '已在当前会话发送异环绑定链接；用户需在网页验证，并用领取链接的 QQ 账号提交确认码。');
+        return featureReply(h.text(`请打开链接验证塔吉多账号并选择游戏角色：\n${result.url}\n有效期至 ${formatDate(result.expiresAt)}。\n页面显示确认码后，用领取链接的 QQ 账号发送“异环确认 <确认码>”${session.isDirect ? '' : '（群聊需 @机器人）'}。\n确认后立即签到，并开启每日自动签到。`), '已在当前会话发送异环绑定链接；用户需在网页验证，并用领取链接的 QQ 账号提交确认码。确认后立即签到并开启每日自动签到。');
       }
       case 'confirm': {
         const account = await service.confirm(ownerKey, command.value);
-        return `异环绑定完成：${roleLabel(account.role)}`;
+        const confirmed = `异环绑定完成：${roleLabel(account.role)}`;
+        try {
+          const results = await automation.signAfterBinding(destination);
+          const target = await automation.reminderDestination(destination);
+          const reply = featureText(`${confirmed}\n已开启每日自动签到，后续结果发送到${destinationLabel(target, destination)}。\n${formatSignResults(results)}`);
+          return results.some(result => result.status === 'failed') ? featureFailure(reply) : reply;
+        } catch (error) {
+          ctx.logger('nte').warn('绑定后自动签到初始化失败：%s', errorDiagnostic(error));
+          return featureFailure(`${confirmed}\n自动签到初始化失败：${safeError(error)}`);
+        }
       }
       case 'account': {
         const account = await service.getAccount(ownerKey);

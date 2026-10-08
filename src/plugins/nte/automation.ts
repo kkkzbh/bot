@@ -152,29 +152,46 @@ export class NteAutomation {
   }
 
   set(destination: NteDestination, kind: NteSubscriptionKind, enabled: boolean, threshold = 90): Promise<void> {
+    return this.exclusive(() => this.configureSubscription(destination, kind, enabled, threshold));
+  }
+
+  /** Confirming a binding enables daily signing and completes the first run in the command reply. */
+  signAfterBinding(destination: NteDestination): Promise<NteSignResult[]> {
     return this.exclusive(async () => {
-      if (!Number.isInteger(threshold) || threshold < 1 || threshold > 100) throw new Error('体力提醒阈值需为 1 到 100 的整数百分比。');
-      if (enabled && !isPublic(kind) && !await this.accounts.getAccount(destination.ownerKey)) {
-        throw new Error('请先发送“异环绑定”完成账号绑定。');
-      }
-      const key = subscriptionKey(destination, kind);
-      const [existing] = await this.ctx.database.get('nte_subscription', { key });
-      if (!enabled) {
-        if (existing) await nteTransaction(this.ctx.database, database => database.set('nte_subscription', { id: existing.id }, { enabled: false, lastError: '' }));
-        return;
-      }
-      if (existing?.enabled && (kind !== 'stamina' || existing.state.threshold === threshold)) return;
-      const state: SubscriptionState = kind === 'stamina' ? { threshold, high: [] } : {};
-      // Baseline at subscription time keeps old announcements out of the first delivery.
-      if (kind === 'news') state.seen = (await this.content.announcements()).map(item => item.id);
-      if (kind === 'codes') state.seen = (await this.content.codes()).filter(item => item.status === 'announced').map(codeKey);
-      const now = this.now();
-      const target = isPublic(kind) ? destination : await this.reminderDestination(destination);
-      const value = { ...target, key, kind, enabled: true, state, enabledAt: now,
-        nextAt: kind === 'auto_sign' ? this.nextSign(now) : now, lastError: '' };
-      if (existing) await nteTransaction(this.ctx.database, database => database.set('nte_subscription', { id: existing.id }, value));
-      else await nteTransaction(this.ctx.database, database => database.create('nte_subscription', value));
+      await this.configureSubscription(destination, 'auto_sign', true);
+      const key = subscriptionKey(destination, 'auto_sign');
+      // A stopped process leaves this job due so the next poll can finish the first run.
+      await nteTransaction(this.ctx.database, database => database.set('nte_subscription', { key }, { nextAt: this.now(), lastError: '' }));
+      const results = await this.accounts.sign(destination.ownerKey);
+      await nteTransaction(this.ctx.database, database => database.set('nte_subscription', { key }, {
+        nextAt: this.nextSign(this.now()), lastError: formatSignResults(results.filter(result => result.status === 'failed')),
+      }));
+      return results;
     });
+  }
+
+  private async configureSubscription(destination: NteDestination, kind: NteSubscriptionKind, enabled: boolean, threshold = 90): Promise<void> {
+    if (!Number.isInteger(threshold) || threshold < 1 || threshold > 100) throw new Error('体力提醒阈值需为 1 到 100 的整数百分比。');
+    if (enabled && !isPublic(kind) && !await this.accounts.getAccount(destination.ownerKey)) {
+      throw new Error('请先发送“异环绑定”完成账号绑定。');
+    }
+    const key = subscriptionKey(destination, kind);
+    const [existing] = await this.ctx.database.get('nte_subscription', { key });
+    if (!enabled) {
+      if (existing) await nteTransaction(this.ctx.database, database => database.set('nte_subscription', { id: existing.id }, { enabled: false, lastError: '' }));
+      return;
+    }
+    if (existing?.enabled && (kind !== 'stamina' || existing.state.threshold === threshold)) return;
+    const state: SubscriptionState = kind === 'stamina' ? { threshold, high: [] } : {};
+    // Baseline at subscription time keeps old announcements out of the first delivery.
+    if (kind === 'news') state.seen = (await this.content.announcements()).map(item => item.id);
+    if (kind === 'codes') state.seen = (await this.content.codes()).filter(item => item.status === 'announced').map(codeKey);
+    const now = this.now();
+    const target = isPublic(kind) ? destination : await this.reminderDestination(destination);
+    const value = { ...target, key, kind, enabled: true, state, enabledAt: now,
+      nextAt: kind === 'auto_sign' ? this.nextSign(now) : now, lastError: '' };
+    if (existing) await nteTransaction(this.ctx.database, database => database.set('nte_subscription', { id: existing.id }, value));
+    else await nteTransaction(this.ctx.database, database => database.create('nte_subscription', value));
   }
 
   /** Cancel account work before unlinking, serialized against any current poll/send. */

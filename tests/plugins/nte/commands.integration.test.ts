@@ -55,16 +55,22 @@ it('keeps binding secrets out of history and requires group administration for s
       expect(replies.at(-1)?.userText).toBe('异环确认 <确认码>');
       expect(replies.at(-1)?.contextText).not.toContain('123456');
       expect(replies.at(-1)?.contextText).not.toContain('null');
+      expect(replies.at(-1)?.contextText).toContain('已开启每日自动签到');
+      expect(replies.at(-1)?.contextText).toContain('后续结果发送到私聊');
+      expect(replies.at(-1)?.contextText).toContain('签到成功');
+      expect(sign).toHaveBeenLastCalledWith('onebot:42');
+      expect(await ctx.database.get('nte_subscription', { kind: 'auto_sign' })).toMatchObject([{ enabled: true, isDirect: true, userId: '42' }]);
     }
+    sign.mockClear();
     await send(message('异环订阅 公告', false));
     expect(replies.at(-1)?.success).toBe(false);
-    expect(await ctx.database.get('nte_subscription', {})).toHaveLength(0);
+    expect(await ctx.database.get('nte_subscription', { kind: 'news' })).toHaveLength(0);
     await send(message('异环订阅 公告', false, ['admin']));
-    expect(await ctx.database.get('nte_subscription', {})).toMatchObject([{ kind: 'news', enabled: true, channelId: 'group1', isDirect: false }]);
+    expect(await ctx.database.get('nte_subscription', { kind: 'news' })).toMatchObject([{ kind: 'news', enabled: true, channelId: 'group1', isDirect: false }]);
     await send(message('异环取消订阅 公告', false));
-    expect((await ctx.database.get('nte_subscription', {}))[0].enabled).toBe(true);
+    expect((await ctx.database.get('nte_subscription', { kind: 'news' }))[0].enabled).toBe(true);
     await send(message('异环取消订阅 公告', false, ['owner']));
-    expect((await ctx.database.get('nte_subscription', {}))[0].enabled).toBe(false);
+    expect((await ctx.database.get('nte_subscription', { kind: 'news' }))[0].enabled).toBe(false);
     await send(message('异环体力提醒 开启 101', true));
     expect(replies.at(-1)?.contextText).toContain('1 到 100');
     await send(message('异环签到', false));
@@ -90,5 +96,21 @@ it('keeps binding secrets out of history and requires group administration for s
     expect(replies.at(-1)?.contextText).toContain('个人提醒发送到私聊');
     await send(message('异环提醒 所有群', false));
     expect(replies.at(-1)?.success).toBe(false);
+
+    await send(message('异环自动签到 关闭', true));
+    confirm.mockRejectedValueOnce(new Error('确认码不正确'));
+    sign.mockClear();
+    await send(message('异环确认 000000', false));
+    expect(sign).not.toHaveBeenCalled();
+    expect((await ctx.database.get('nte_subscription', { kind: 'auto_sign' }))[0].enabled).toBe(false);
+    expect(replies.at(-1)?.contextText).toContain('确认码不正确');
+
+    sign.mockResolvedValueOnce([{ kind: 'game', status: 'failed', message: '游戏签到失败（HTTP 503）' }]);
+    await send(message('异环确认 123456', true));
+    expect(replies.at(-1)?.success).toBe(false);
+    expect(replies.at(-1)?.contextText).toContain('异环绑定完成');
+    expect(replies.at(-1)?.contextText).toContain('已开启每日自动签到');
+    expect(replies.at(-1)?.contextText).toContain('HTTP 503');
+    expect((await ctx.database.get('nte_subscription', { kind: 'auto_sign' }))[0]).toMatchObject({ enabled: true, lastError: expect.stringContaining('HTTP 503') });
   } finally { await ctx.stop(); }
 });

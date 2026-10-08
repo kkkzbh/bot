@@ -49,6 +49,56 @@ async function fixture() {
   };
 }
 
+it('signs on binding, persists daily signing and restores a disabled job at the chosen reminder destination', async () => {
+  const f = await fixture();
+  try {
+    await expect(f.jobs.signAfterBinding(group)).resolves.toMatchObject([{ status: 'ok' }, { status: 'failed' }]);
+    expect(f.accounts.sign).toHaveBeenCalledExactlyOnceWith(group.ownerKey);
+    const [first] = await f.jobs.list(group);
+    expect(first).toMatchObject({ kind: 'auto_sign', enabled: true, isDirect: true, userId: '42', nextAt: Date.UTC(2026, 9, 7, 1, 10), lastError: expect.stringContaining('HTTP 500') });
+    expect(f.delivery).not.toHaveBeenCalled(); // Initial result belongs to the confirmation reply.
+    await f.jobs.setReminderDestination(group);
+    await f.jobs.set(privateChat, 'auto_sign', false);
+    vi.mocked(f.accounts.sign).mockResolvedValue([{ kind: 'community', status: 'already_done', message: '' }, { kind: 'game', status: 'already_done', message: '' }]);
+    await f.jobs.signAfterBinding(privateChat);
+    expect(await f.jobs.list(group)).toMatchObject([{ id: first.id, enabled: true, isDirect: false, channelId: 'group1', lastError: '' }]);
+    await f.restart();
+    await f.jobs.tick();
+    expect(f.accounts.sign).toHaveBeenCalledTimes(2);
+    f.setNow(Date.UTC(2026, 9, 7, 1, 10));
+    await f.jobs.tick();
+    expect(f.accounts.sign).toHaveBeenCalledTimes(3);
+    expect(f.delivery.mock.calls[0][0]).toMatchObject({ isDirect: false, channelId: 'group1' });
+    await f.jobs.set(privateChat, 'auto_sign', false);
+    f.setNow(Date.UTC(2026, 9, 8, 1, 10));
+    await f.jobs.tick();
+    expect(f.accounts.sign).toHaveBeenCalledTimes(3);
+  } finally { await f.close(); }
+});
+
+it('persists unfinished binding sign work for the next poll and serializes it against polling', async () => {
+  const f = await fixture();
+  try {
+    let release!: () => void;
+    let started!: () => void;
+    const entered = new Promise<void>(resolve => { started = resolve; });
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    vi.mocked(f.accounts.sign).mockImplementationOnce(async () => { started(); await gate; throw new Error('interrupted initial sign'); });
+    const initial = f.jobs.signAfterBinding(group);
+    const failed = expect(initial).rejects.toThrow('interrupted initial sign');
+    await entered;
+    expect((await f.jobs.list(group))[0]).toMatchObject({ enabled: true, nextAt: START });
+    const poll = f.jobs.tick();
+    expect(f.accounts.sign).toHaveBeenCalledTimes(1);
+    release();
+    await failed;
+    await poll;
+    expect(f.accounts.sign).toHaveBeenCalledTimes(2);
+    expect(f.delivery).toHaveBeenCalledTimes(1);
+    expect((await f.jobs.list(group))[0].nextAt).toBe(Date.UTC(2026, 9, 7, 1, 10));
+  } finally { await f.close(); }
+});
+
 it('persists threshold episodes across restarts, unknown samples and uncertain deliveries', async () => {
   const f = await fixture();
   try {
