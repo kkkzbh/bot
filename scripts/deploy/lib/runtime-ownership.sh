@@ -149,6 +149,10 @@ prepare_runtime_ownership() {
   done
   chown root:qqbot "${SHARED_DIR}"
   chmod 1770 "${SHARED_DIR}"
+  chown -R root:root "${SHARED_DIR}/hbu"
+  chmod 700 "${SHARED_DIR}/hbu"
+  find "${SHARED_DIR}/hbu" -type f -exec chmod 600 {} +
+  chmod 700 "${DATA_DIR}/hbu" "${DATA_DIR}/hbu/webvpn" "${DATA_DIR}/hbu/sms"
   prepare_model_auth_runtime_ownership "${SHARED_DIR}"
   prepare_koishi_kek_ownership "${DATA_DIR}" "${SHARED_DIR}" "${ENV_SERVER}" "${ENV_RUNTIME}"
 }

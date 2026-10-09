@@ -163,7 +163,7 @@ qqbot.target
   cloudflared-qqbot-nte.service
 ```
 
-`qqbot.target` 是内部应用进程组，单独停止它会保留 PMHQ；管理页的停止操作包含 PMHQ。维护重启 LLBot 时 Koishi 保持运行。`hbu-webvpn-agent` 是由外部管理的共享依赖。
+`qqbot.target` 是内部应用进程组，单独停止它会保留 PMHQ；管理页的停止操作包含 PMHQ。维护重启 LLBot 时 Koishi 保持运行。河北大学接入由 `qqbot-hbu-webvpn`、`qqbot-sms-hub` 和 `cloudflared-qqbot-sms` 提供，均属于 `qqbot.target`，随 QQBot 启停与部署。
 
 Quadlet 统一管理 PMHQ 生命周期。健康检查在 `/health` 成功后通知 systemd 就绪，检查失败时终止容器并由 systemd 重启。专用 `/opt/qqbot/shared/.env.pmhq` 只保存 PMHQ 容器环境值，部署时以 `0600` 权限重新生成。PMHQ 的启动由 Quadlet 负责，Podman 全局重启策略助手不接管它。
 
@@ -255,3 +255,20 @@ ChatLuna 使用固定的官方 npm 版本，通过 `pnpm install --frozen-lockfi
 旧自动化插件的待执行任务已迁入原生 Trigger，`automation_job`、`automation_job_run` 与 `automation_task` 表不再有待执行记录，作为历史记录保留在 SQLite 中；迁移脚本已随之删除。
 
 验收覆盖对话创建、同一历史内执行、重启恢复、工具、所有权和 QQ 投递。周期提醒使用 `misfire: skip`；需要补执行一次的任务显式选择 `fire_once`。
+
+## 河北大学连接与短信
+
+源码位于 `services/hbu/`，运行入口位于 `scripts/runtime/hbu/`。教务插件通过经过认证的 `127.0.0.1:8789` 接入共享 WebVPN；每个学号保留独立 CAS 会话，查询通过全局事务队列切换并核验身份。
+
+- `qqbot-hbu-webvpn.service`：管理 WebVPN 会话、教务与学工访问，数据保存在 `/opt/qqbot/data/hbu/webvpn/`。
+- `qqbot-sms-hub.service`：持久接收 iPhone 短信并自动提交当前 WebVPN 验证码，数据库为 `/opt/qqbot/data/hbu/sms/messages.db`。
+- `cloudflared-qqbot-sms.service`：只公开 `https://sms.kkkzbh.cn/ingest`，读取接口通过 Tailnet 的 10001 端口访问。
+- `qqbot-hbu-provision.service`：按需配置 WebVPN 主账号；一次性令牌位于 `/run/qqbot-hbu-provision-token`。
+
+部署前在 `/opt/qqbot/shared/hbu/` 准备 `hbu-webvpn.cred`、`hbu-webvpn-session-key.cred`、`hbu-webvpn-broker.cred`、`hbu-cas.cred`、`sms-hub.json` 和 `sms-tunnel.token`。目录为 root 所有、0700，文件为 0600；systemd credentials 向服务注入内容，密钥不会进入环境文件。加密凭据的 systemd 名称分别为 `hbu-webvpn`、`hbu-session-key`、`hbu-webvpn-broker` 和 `hbu-cas`。
+
+`sms-hub.json` 包含独立的 `ingestToken`、`readToken`、回环 `agentOrigin` 与 `callbackUrl`。手机自动化 POST JSON `{"text":"短信正文"}` 到现有密钥地址，立即运行。WebVPN 验证短信按完整模板与发码时间匹配；CAS 短信提交到对应用户的 QQBot 验证流程。
+
+knix 从本仓库安装同步服务：`bash scripts/runtime/hbu/install-sms-sync.sh`。本机配置为 `~/.config/hbu-sms-sync/config.json`，同步数据游标位于 `~/.local/state/hbu-sms-sync/state.json`。服务持续等待新消息，电脑重新连接后补同步到 KDE 短信面板。
+
+管理入口为 `https://km6.tailc5664b.ts.net:10000/`，教务与学工入口分别为 8443 和 8444 端口。运行检查：`ssh km6 systemctl status qqbot-hbu-webvpn qqbot-sms-hub cloudflared-qqbot-sms`。

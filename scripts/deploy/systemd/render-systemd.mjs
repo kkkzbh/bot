@@ -33,7 +33,7 @@ const envRuntime = `${sharedDir}/.env.runtime`;
 const cloudflaredHbuJwTokenFile = resolve(envValue('QQBOT_CLOUDFLARED_HBU_JW_TOKEN_FILE', '/etc/cloudflared/qqbot-hbu-jw.token'));
 const cloudflaredGenshinTokenFile = resolve(envValue('QQBOT_CLOUDFLARED_GENSHIN_TOKEN_FILE', '/etc/cloudflared/qqbot-genshin.token'));
 const cloudflaredNteTokenFile = resolve(envValue('QQBOT_CLOUDFLARED_NTE_TOKEN_FILE', '/etc/cloudflared/qqbot-nte.token'));
-const hbuWebVpnBrokerCredential = resolve(envValue('QQBOT_HBU_WEBVPN_BROKER_CREDENTIAL', '/etc/credstore.encrypted/hbu-webvpn-broker.cred'));
+const hbuWebVpnBrokerCredential = resolve(envValue('QQBOT_HBU_WEBVPN_BROKER_CREDENTIAL', `${sharedDir}/hbu/hbu-webvpn-broker.cred`));
 const cloudflaredOriginUrl = envValue('QQBOT_CLOUDFLARED_ORIGIN_URL', 'http://127.0.0.1:5140');
 const app = quote(appDir);
 const data = quote(dataDir);
@@ -185,11 +185,141 @@ RestartSec=5
 WantedBy=qqbot.target
 `);
 
+writeUnit(systemdDir, 'qqbot-hbu-webvpn.service', `
+[Unit]
+Description=QQBot HBU WebVPN and academic access
+Wants=network-online.target
+After=network-online.target tailscaled.service
+PartOf=qqbot.target
+
+[Service]
+Type=exec
+User=qqbot
+Group=qqbot
+WorkingDirectory=${app}
+ExecStart=/usr/bin/node ${app}/services/hbu/main.mjs
+LoadCredentialEncrypted=hbu-webvpn:${sharedDir}/hbu/hbu-webvpn.cred
+LoadCredentialEncrypted=hbu-session-key:${sharedDir}/hbu/hbu-webvpn-session-key.cred
+LoadCredentialEncrypted=hbu-webvpn-broker:${hbuBrokerCredential}
+LoadCredentialEncrypted=hbu-cas:${sharedDir}/hbu/hbu-cas.cred
+Environment=STATE_DIRECTORY=${dataDir}/hbu/webvpn
+Environment=LISTEN_HOST=127.0.0.1
+Environment=LISTEN_PORT=8787
+Environment=TAILNET_HOST=km6.tailc5664b.ts.net
+Environment=BROKER_LISTEN_HOST=127.0.0.1
+Environment=BROKER_LISTEN_PORT=8789
+Environment=GATEWAY_LISTEN_HOST=127.0.0.1
+Environment=GATEWAY_LISTEN_PORT=8790
+Environment=GATEWAY_PUBLIC_ORIGIN=https://km6.tailc5664b.ts.net:8443
+Environment=STUDENT_AFFAIRS_GATEWAY_LISTEN_HOST=127.0.0.1
+Environment=STUDENT_AFFAIRS_GATEWAY_LISTEN_PORT=8791
+Environment=STUDENT_AFFAIRS_GATEWAY_PUBLIC_ORIGIN=https://km6.tailc5664b.ts.net:8444
+Environment=CAS_CALLBACK_PUBLIC_ORIGIN=https://km6.tailc5664b.ts.net:10000
+Environment=NODE_EXTRA_CA_CERTS=${appDir}/services/hbu/xcc-trust-ov-ssl-ca.pem
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=${dataDir}/hbu/webvpn
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=qqbot.target
+`);
+
+writeUnit(systemdDir, 'qqbot-sms-hub.service', `
+[Unit]
+Description=QQBot durable SMS ingress and HBU delivery
+After=network-online.target qqbot-hbu-webvpn.service
+Wants=network-online.target qqbot-hbu-webvpn.service
+PartOf=qqbot.target
+
+[Service]
+Type=exec
+User=qqbot
+Group=qqbot
+WorkingDirectory=${app}
+LoadCredential=config:${sharedDir}/hbu/sms-hub.json
+ExecStart=/usr/bin/node ${app}/scripts/runtime/hbu/sms-hub.mjs %d/config ${dataDir}/hbu/sms/messages.db
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=${dataDir}/hbu/sms
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=128M
+
+[Install]
+WantedBy=qqbot.target
+`);
+
+writeUnit(systemdDir, 'cloudflared-qqbot-sms.service', `
+[Unit]
+Description=QQBot public SMS ingress tunnel
+After=network-online.target qqbot-sms-hub.service
+Wants=network-online.target qqbot-sms-hub.service
+PartOf=qqbot.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+LoadCredential=tunnel-token:${sharedDir}/hbu/sms-tunnel.token
+ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate --edge-ip-version 4 run --token-file %d/tunnel-token
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=qqbot.target
+`);
+
+writeUnit(systemdDir, 'qqbot-hbu-provision.service', `
+[Unit]
+Description=QQBot HBU WebVPN credential setup
+Wants=network-online.target
+After=network-online.target tailscaled.service
+
+[Service]
+Type=exec
+User=root
+WorkingDirectory=${app}
+ExecStart=/usr/bin/node ${app}/services/hbu/provision.mjs
+LoadCredential=provision-token:/run/qqbot-hbu-provision-token
+Environment=HBU_CREDENTIAL_DIRECTORY=${sharedDir}/hbu
+Environment=LISTEN_HOST=127.0.0.1
+Environment=LISTEN_PORT=8788
+Environment=NODE_EXTRA_CA_CERTS=${appDir}/services/hbu/xcc-trust-ov-ssl-ca.pem
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=${sharedDir}/hbu
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+`);
+
 writeUnit(systemdDir, 'qqbot-koishi.service', `
 [Unit]
 Description=QQBot Koishi Service
-After=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service qqbot-voice-tts.service qqbot-voice-asr.service qqbot-embedding.service
-Wants=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service qqbot-voice-tts.service qqbot-voice-asr.service qqbot-embedding.service
+After=network-online.target qqbot-llbot.service qqbot-open-terminal.service qqbot-hbu-webvpn.service qqbot-voice-tts.service qqbot-voice-asr.service qqbot-embedding.service
+Wants=network-online.target qqbot-llbot.service qqbot-open-terminal.service qqbot-hbu-webvpn.service qqbot-voice-tts.service qqbot-voice-asr.service qqbot-embedding.service
 PartOf=qqbot.target
 
 [Service]
@@ -371,7 +501,7 @@ WantedBy=multi-user.target
 writeUnit(systemdDir, 'qqbot.target', `
 [Unit]
 Description=QQBot Application Stack Target
-Wants=qqbot-llbot.service qqbot-koishi.service qqbot-open-terminal.service qqbot-embedding.service qqbot-voice-tts.service qqbot-voice-asr.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service cloudflared-qqbot-nte.service
+Wants=qqbot-llbot.service qqbot-koishi.service qqbot-open-terminal.service qqbot-embedding.service qqbot-voice-tts.service qqbot-voice-asr.service cloudflared-qqbot-hbu-jw.service cloudflared-qqbot-genshin.service cloudflared-qqbot-nte.service qqbot-hbu-webvpn.service qqbot-sms-hub.service cloudflared-qqbot-sms.service
 After=qqbot-llbot.service
 
 [Install]

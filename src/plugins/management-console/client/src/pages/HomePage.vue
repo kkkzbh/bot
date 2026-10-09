@@ -29,6 +29,9 @@ const unitNames: Partial<Record<BotServiceUnit, string>> = {
   'cloudflared-qqbot-nte.service': '异环公网',
   'qqbot-voice-tts.service': '语音合成', 'qqbot-voice-tts-tailnet.service': '语音网关',
   'qqbot-embedding.service': '记忆检索',
+  'qqbot-hbu-webvpn.service': '校园连接',
+  'qqbot-sms-hub.service': '短信接收',
+  'cloudflared-qqbot-sms.service': '短信公网连接',
 };
 const stateText: Record<BotServiceRuntimeState, string> = { healthy: '运行正常', degraded: '部分组件异常', stopped: '已停止', unknown: '状态未知' };
 const tone = (state: BotServiceRuntimeState) => state === 'healthy' ? 'ok' : state === 'stopped' ? 'error' : state === 'degraded' ? 'warn' : '';

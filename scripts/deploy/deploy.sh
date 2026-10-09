@@ -138,6 +138,9 @@ verify_bundle() {
   require_bundle_entry "qqbot/services/voice-tts/wait-ready.py"
   require_bundle_entry "qqbot/services/voice-asr/app.py"
   require_bundle_entry "qqbot/services/voice-asr/wait-ready.py"
+  require_bundle_entry "qqbot/services/hbu/main.mjs"
+  require_bundle_entry "qqbot/services/hbu/public/index.html"
+  require_bundle_entry "qqbot/scripts/runtime/hbu/sms-hub.mjs"
 }
 
 ensure_server_env() {

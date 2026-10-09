@@ -257,6 +257,11 @@ request.on('error', () => process.exit(1));
 NODE
 }
 wait_until "dialogue runtime is ready" dialogue_runtime_ready
+wait_until "campus connection service is active" systemd_unit_active qqbot-hbu-webvpn.service
+wait_until "SMS receiver is active" systemd_unit_active qqbot-sms-hub.service
+wait_until "SMS tunnel is active" systemd_unit_active cloudflared-qqbot-sms.service
+wait_until "campus connection API is responding" node_http_probe http://127.0.0.1:8787/api/status "campus connection API"
+
 if [[ -f "${QQBOT_DATA_DIR}/../shared/.env.voice-tts" ]]; then
   wait_until "CPU voice service is active" systemd_unit_active qqbot-voice-tts.service
   voice_runtime_ready() {

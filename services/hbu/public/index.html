@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#163c73">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="HBU VPN">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icon-180.png">
+  <link rel="stylesheet" href="/style.css">
+  <title>HBU WebVPN</title>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="mark">河</div>
+      <div>
+        <h1>HBU WebVPN</h1>
+        <p>km6 会话与验证</p>
+      </div>
+    </header>
+
+    <section class="card status-card">
+      <div class="status-row">
+        <span id="status-dot" class="status-dot"></span>
+        <div>
+          <h2 id="status-title">正在连接</h2>
+          <p id="status-message">正在读取 km6 状态</p>
+        </div>
+      </div>
+      <p id="last-connected" class="muted"></p>
+      <button id="webvpn-login" type="button" class="hidden">重新登录 WebVPN</button>
+    </section>
+
+    <section id="challenge" class="card hidden" aria-live="polite"></section>
+
+    <section class="card" aria-live="polite">
+      <div class="status-row">
+        <span id="academic-status-dot" class="status-dot"></span>
+        <div>
+          <h2 id="academic-status-title">正在检查教务</h2>
+          <p id="academic-status-message">正在读取 CAS 与教务登录态</p>
+        </div>
+      </div>
+      <p id="academic-details" class="muted"></p>
+      <button id="academic-login" type="button">登录 CAS 并打开教务</button>
+      <button id="academic-resend" class="secondary hidden" type="button">重新发送验证码</button>
+      <div id="academic-manual-code" class="hidden">
+        <input id="academic-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="六位短信验证码">
+        <button id="academic-submit-code" class="secondary" type="button">手动提交验证码</button>
+      </div>
+      <button id="academic-shortcut" class="secondary" type="button">复制回调地址并打开快捷指令</button>
+      <p id="academic-feedback" class="muted"></p>
+    </section>
+
+    <section class="card">
+      <h2>iPhone 通知</h2>
+      <p id="install-hint" class="muted hidden">请先用 Safari“添加到主屏幕”，再从主屏幕打开并启用通知。</p>
+      <button id="enable-notifications" type="button">启用通知</button>
+      <button id="test-notification" class="secondary hidden" type="button">发送测试通知</button>
+      <p id="notification-status" class="muted"></p>
+    </section>
+  </main>
+  <script type="module" src="/app.js?v=20260806-2"></script>
+</body>
+</html>

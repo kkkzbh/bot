@@ -480,7 +480,24 @@ describe('server runtime artifact rendering', () => {
       'qqbot-llbot.service', 'qqbot-koishi.service', 'qqbot-open-terminal.service', 'qqbot-embedding.service',
       'qqbot-voice-tts.service', 'qqbot-voice-asr.service',
       'cloudflared-qqbot-hbu-jw.service', 'cloudflared-qqbot-genshin.service', 'cloudflared-qqbot-nte.service',
+      'qqbot-hbu-webvpn.service', 'qqbot-sms-hub.service', 'cloudflared-qqbot-sms.service',
     ]);
+    for (const name of ['qqbot-hbu-webvpn.service', 'qqbot-sms-hub.service', 'cloudflared-qqbot-sms.service']) {
+      const unit = readFileSync(join(systemdDir, name), 'utf8');
+      expect(properties(unit, 'PartOf')).toEqual(['qqbot.target']);
+      expect(properties(unit, 'WantedBy')).toEqual(['qqbot.target']);
+    }
+    const hbu = readFileSync(join(systemdDir, 'qqbot-hbu-webvpn.service'), 'utf8');
+    expect(properties(hbu, 'ExecStart')).toEqual([`/usr/bin/node ${appDir}/services/hbu/main.mjs`]);
+    expect(properties(hbu, 'ReadWritePaths')).toEqual([`${dataDir}/hbu/webvpn`]);
+    expect(properties(hbu, 'Environment')).toContain(`STATE_DIRECTORY=${dataDir}/hbu/webvpn`);
+    expect(properties(hbu, 'LoadCredentialEncrypted')).toContain(`hbu-webvpn-broker:${sharedDir}/hbu/hbu-webvpn-broker.cred`);
+    const sms = readFileSync(join(systemdDir, 'qqbot-sms-hub.service'), 'utf8');
+    expect(properties(sms, 'ExecStart')).toEqual([`/usr/bin/node ${appDir}/scripts/runtime/hbu/sms-hub.mjs %d/config ${dataDir}/hbu/sms/messages.db`]);
+    expect(properties(sms, 'LoadCredential')).toEqual([`config:${sharedDir}/hbu/sms-hub.json`]);
+    const smsTunnel = readFileSync(join(systemdDir, 'cloudflared-qqbot-sms.service'), 'utf8');
+    expect(properties(smsTunnel, 'LoadCredential')).toEqual([`tunnel-token:${sharedDir}/hbu/sms-tunnel.token`]);
+    expect(properties(smsTunnel, 'ExecStart')[0]).toContain('--token-file %d/tunnel-token');
     const nteTunnel = readFileSync(join(systemdDir, 'cloudflared-qqbot-nte.service'), 'utf8');
     expect(properties(nteTunnel, 'PartOf')).toEqual(['qqbot.target']);
     expect(properties(nteTunnel, 'ExecStart')).toEqual(['/usr/local/bin/cloudflared tunnel --no-autoupdate --protocol http2 run --token-file /etc/cloudflared/qqbot-nte.token --url http://127.0.0.1:5140']);
@@ -545,8 +562,8 @@ describe('server runtime artifact rendering', () => {
     expect(quadlet).toContain('HealthOnFailure=kill');
     expect(quadlet).toContain('Restart=on-failure');
     expect(llbot).toContain('Wants=network-online.target qqbot-pmhq.service');
-    expect(koishi).toContain('Wants=network-online.target qqbot-llbot.service qqbot-open-terminal.service hbu-webvpn-agent.service');
-    expect(koishi).toContain('LoadCredentialEncrypted=hbu-webvpn-broker:/etc/credstore.encrypted/hbu-webvpn-broker.cred');
+    expect(koishi).toContain('Wants=network-online.target qqbot-llbot.service qqbot-open-terminal.service qqbot-hbu-webvpn.service');
+    expect(koishi).toContain(`LoadCredentialEncrypted=hbu-webvpn-broker:${sharedDir}/hbu/hbu-webvpn-broker.cred`);
     expect(koishi).toContain('Environment=HBU_JW_WEBVPN_BROKER_TOKEN_FILE=%d/hbu-webvpn-broker');
     expect(koishi).toContain(`Environment=CHATLUNA_BUNDLED_CONTEXT_PRESET_DIR=${appDir}/data/chathub/context-presets`);
     expect(koishi).toContain(`Environment=CHATLUNA_RUNTIME_CONTEXT_PRESET_DIR=${dataDir}/chathub/context-presets`);

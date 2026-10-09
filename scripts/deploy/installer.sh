@@ -29,7 +29,7 @@ PERSISTENT_AGENT_DIR="${AGENT_DATA_ROOT}/agents"
 CLOUDFLARED_HBU_JW_TOKEN_FILE="${QQBOT_CLOUDFLARED_HBU_JW_TOKEN_FILE:-/etc/cloudflared/qqbot-hbu-jw.token}"
 CLOUDFLARED_GENSHIN_TOKEN_FILE="${QQBOT_CLOUDFLARED_GENSHIN_TOKEN_FILE:-/etc/cloudflared/qqbot-genshin.token}"
 CLOUDFLARED_NTE_TOKEN_FILE="${QQBOT_CLOUDFLARED_NTE_TOKEN_FILE:-/etc/cloudflared/qqbot-nte.token}"
-HBU_WEBVPN_BROKER_CREDENTIAL="${QQBOT_HBU_WEBVPN_BROKER_CREDENTIAL:-/etc/credstore.encrypted/hbu-webvpn-broker.cred}"
+HBU_WEBVPN_BROKER_CREDENTIAL="${QQBOT_HBU_WEBVPN_BROKER_CREDENTIAL:-${SHARED_DIR}/hbu/hbu-webvpn-broker.cred}"
 SYSTEMD_DIR="/etc/systemd/system"
 QUADLET_DIR="/etc/containers/systemd"
 JOURNALD_DROP_IN_DIR="/etc/systemd/journald.conf.d"
@@ -170,6 +170,7 @@ restore_offline_transaction() {
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "archives" "${DATA_DIR}/chatluna/archive" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "context-presets" "${DATA_DIR}/chathub/context-presets" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "role-presets" "${DATA_DIR}/chathub/role-presets" || restore_failed=1
+      deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "hbu-data" "${DATA_DIR}/hbu" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-config" "${DATA_DIR}/model-config.json" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-kek" "${SHARED_DIR}/model-config.kek" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-pmhq-container" "${QUADLET_DIR}/qqbot-pmhq.container" || restore_failed=1
@@ -183,6 +184,10 @@ restore_offline_transaction() {
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-hbu-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-hbu-jw.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-genshin-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-genshin.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-nte-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-nte.service" || restore_failed=1
+      deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-hbu-webvpn" "${SYSTEMD_DIR}/qqbot-hbu-webvpn.service" || restore_failed=1
+      deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-sms-hub" "${SYSTEMD_DIR}/qqbot-sms-hub.service" || restore_failed=1
+      deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-sms-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-sms.service" || restore_failed=1
+      deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-hbu-provision" "${SYSTEMD_DIR}/qqbot-hbu-provision.service" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-target" "${SYSTEMD_DIR}/qqbot.target" || restore_failed=1
       deployment_transaction_restore_snapshot_path "${TRANSACTION_PATHS_DIR}" "journald-retention" "${JOURNALD_RETENTION_FILE}" || restore_failed=1
     fi
@@ -372,6 +377,13 @@ if [[ ! -s "${HBU_WEBVPN_BROKER_CREDENTIAL}" ]]; then
   exit 2
 fi
 chmod 600 "${HBU_WEBVPN_BROKER_CREDENTIAL}"
+for hbu_file in hbu-webvpn.cred hbu-webvpn-session-key.cred hbu-cas.cred sms-hub.json sms-tunnel.token; do
+  if [[ ! -s "${SHARED_DIR}/hbu/${hbu_file}" ]]; then
+    echo "[installer] missing HBU service credential: ${hbu_file}" >&2
+    exit 2
+  fi
+done
+
 
 if ! command -v corepack >/dev/null 2>&1 && ! command -v npm >/dev/null 2>&1; then
   echo "[installer] missing command: corepack or npm" >&2
@@ -391,6 +403,8 @@ mkdir -p \
   "${DATA_DIR}/chathub/stickers" \
   "${DATA_DIR}/cache/pnpm-store" \
   "${DATA_DIR}/qqbot-home" \
+  "${DATA_DIR}/hbu/webvpn" \
+  "${DATA_DIR}/hbu/sms" \
   "${SHARED_DIR}" \
   "${INCOMING_DIR}" \
   "${STAGING_DIR}"
@@ -847,6 +861,7 @@ deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "dialogue" "${DA
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "archives" "${DATA_DIR}/chatluna/archive"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "context-presets" "${DATA_DIR}/chathub/context-presets"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "role-presets" "${DATA_DIR}/chathub/role-presets"
+deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "hbu-data" "${DATA_DIR}/hbu"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-config" "${DATA_DIR}/model-config.json"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "model-kek" "${SHARED_DIR}/model-config.kek"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-pmhq-container" "${QUADLET_DIR}/qqbot-pmhq.container"
@@ -860,6 +875,10 @@ deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-voice-asr"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-hbu-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-hbu-jw.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-genshin-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-genshin.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-nte-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-nte.service"
+deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-hbu-webvpn" "${SYSTEMD_DIR}/qqbot-hbu-webvpn.service"
+deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-sms-hub" "${SYSTEMD_DIR}/qqbot-sms-hub.service"
+deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-sms-tunnel" "${SYSTEMD_DIR}/cloudflared-qqbot-sms.service"
+deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-hbu-provision" "${SYSTEMD_DIR}/qqbot-hbu-provision.service"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "unit-target" "${SYSTEMD_DIR}/qqbot.target"
 deployment_transaction_snapshot_path "${TRANSACTION_PATHS_DIR}" "journald-retention" "${JOURNALD_RETENTION_FILE}"
 TRANSACTION_SNAPSHOT_COMPLETE=1

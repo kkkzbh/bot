@@ -70,7 +70,7 @@ export const Config: Schema<Config> = Schema.object({
   keepAliveEnabled: Schema.boolean().default(false).description('是否启用教务 session 轻量保活。'),
   keepAliveIntervalMs: Schema.natural().role('time').default(DEFAULT_KEEP_ALIVE_INTERVAL_MS).description('保活周期。'),
   keepAliveRecentUseWindowMs: Schema.natural().role('time').default(DEFAULT_KEEP_ALIVE_RECENT_USE_WINDOW_MS).description('只保活最近使用过的登录态。'),
-  webVpnBrokerUrl: Schema.string().description('本机 HBU WebVPN broker URL；WebVPN 会话按教务账号隔离。'),
+  webVpnBrokerUrl: Schema.string().description('QQBot 河北大学接入地址；共享 WebVPN，每个学号独立验证教务身份。'),
   webVpnBrokerTokenFile: Schema.string().description('HBU WebVPN broker 的 systemd credential 文件。'),
   casSessionTtlMs: Schema.natural().role('time').default(DEFAULT_CAS_SESSION_TTL_MS).description('统一认证会话最长复用时间，默认三天。'),
 });

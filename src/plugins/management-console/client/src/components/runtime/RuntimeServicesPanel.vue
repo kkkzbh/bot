@@ -25,6 +25,9 @@ const names: Partial<Record<BotServiceUnit, string>> = {
   'cloudflared-qqbot-nte.service': '异环公网连接',
   'qqbot-voice-tts.service': '语音合成', 'qqbot-voice-tts-tailnet.service': '语音网关',
   'qqbot-embedding.service': '记忆检索',
+  'qqbot-hbu-webvpn.service': '校园连接',
+  'qqbot-sms-hub.service': '短信接收',
+  'cloudflared-qqbot-sms.service': '短信公网连接',
 };
 function publish(value: BotApplicationStatus) {
   application.value = value;

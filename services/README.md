@@ -1,9 +1,10 @@
-# 独立语音服务
+# QQBot 配套服务
 
-`services/` 保存独立进程提供的语音 HTTP 服务源码、依赖清单和就绪检查。
+`services/` 保存 QQBot 管理的配套服务源码、依赖清单和就绪检查。所有服务随 QQBot 一起部署。
 
 | 目录 | 服务 | 入口与依赖 |
 | --- | --- | --- |
+| [hbu/](hbu/) | 河北大学 WebVPN、教务与学工代理、短信接收和本机短信同步 | `main.mjs` 与 [短信启动脚本](../scripts/runtime/hbu/)；JavaScript 依赖统一由仓库根目录管理 |
 | [voice-tts/](voice-tts/) | GPT-SoVITS 语音合成网关，生产监听 `127.0.0.1:5162` | `app.py` 提供 `/synthesize` 和 `/healthz`；`upstream.py` 启动推理进程；网关与推理依赖分别在 `requirements-gateway.txt`、`requirements-upstream.txt` |
 | [voice-asr/](voice-asr/) | sherpa-onnx / SenseVoice 语音识别，生产监听 `127.0.0.1:5161` | `app.py` 提供 `/transcribe` 和 `/healthz`；依赖在 `requirements.txt` |
 

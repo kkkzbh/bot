@@ -27,13 +27,14 @@ function createInstallation() {
   const operations = join(root, 'operations.jsonl');
   const auth = join(shared, 'model-auth');
   const keys = Object.fromEntries(keyVariables.map((variable, index) => [variable, join(shared, `key-${index}`)]));
-  for (const dir of [data, shared, bin, auth, join(data, 'qqbot-home/containers'), join(data, 'chatluna')]) {
+  for (const dir of [data, shared, bin, auth, join(data, 'qqbot-home/containers'), join(data, 'chatluna'), join(shared, 'hbu'), join(data, 'hbu/webvpn'), join(data, 'hbu/sms')]) {
     mkdirSync(dir, { recursive: true });
   }
   const file = (path: string, content = 'synthetic-test-data', mode = 0o644) => {
     writeFileSync(path, content, { mode });
   };
   for (const key of Object.values(keys)) file(key);
+  file(join(shared, 'hbu/sms-hub.json'), '{}');
   for (const name of [...stateNames, ...secretNames]) file(join(auth, name));
   file(join(shared, '.env.runtime'), '# runtime overrides\n');
   file(join(shared, 'deployment-manifest.json'), '{}', 0o600);
@@ -102,9 +103,14 @@ describe('runtime ownership installation', () => {
     expect(calls).toContainEqual(['root:qqbot', setup.shared]);
     expect(calls).toContainEqual(['qqbot:qqbot', voiceEnv]);
     expect(calls).toContainEqual(['qqbot:qqbot', setup.data, join(setup.data, 'qqbot-home')]);
-    expect(calls.filter((args) => args.includes('-R'))).toEqual([
+    expect(calls.filter((args) => args.includes('-R'))).toEqual(expect.arrayContaining([
       ['-R', 'qqbot:qqbot', join(setup.data, 'chatluna')],
-    ]);
+      ['-R', 'qqbot:qqbot', join(setup.data, 'hbu')],
+      ['-R', 'root:root', join(setup.shared, 'hbu')],
+    ]));
+    expect(setup.mode(join(setup.shared, 'hbu'))).toBe(0o700);
+    expect(setup.mode(join(setup.shared, 'hbu/sms-hub.json'))).toBe(0o600);
+    for (const name of ['hbu', 'hbu/webvpn', 'hbu/sms']) expect(setup.mode(join(setup.data, name))).toBe(0o700);
     for (const name of stateNames) expect(calls).toContainEqual(['qqbot:qqbot', join(setup.auth, name)]);
     for (const name of secretNames) expect(calls).toContainEqual(['root:qqbot', join(setup.auth, name)]);
     for (const key of Object.values(setup.keys)) expect(calls).toContainEqual(['qqbot:qqbot', key]);
