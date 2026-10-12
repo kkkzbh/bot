@@ -120,7 +120,8 @@ export async function verifyModelCapabilityProbe(args: {
           }],
           toolChoice: PROBE_TOOL_NAME,
           temperature: 0,
-          maxOutputTokens: 24,
+          // Some models (e.g. DeepSeek) write a sentence before the call; a tight cap truncates the arguments.
+          maxOutputTokens: 256,
         },
       });
       assertToolProbeResponse(response, workload, target);

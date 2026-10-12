@@ -17,6 +17,7 @@ import deepSeekIcon from '@lobehub/icons-static-svg/icons/deepseek-color.svg?url
 import siliconFlowIcon from '@lobehub/icons-static-svg/icons/siliconcloud-color.svg?url';
 import volcengineIcon from '@lobehub/icons-static-svg/icons/volcengine-color.svg?url';
 import xiaomiMimoIcon from '@lobehub/icons-static-svg/icons/xiaomimimo.svg?url';
+import magpieIcon from '../assets/magpie.png?url';
 import {
   connectionIdSchema,
   emptyRequestSchema,
@@ -75,7 +76,7 @@ type ModelChoice = {
 
 type ConnectionBrand = {
   icon: string;
-  tone: 'openai' | 'copilot' | 'deepseek' | 'siliconflow' | 'volcengine' | 'xiaomi';
+  tone: 'openai' | 'copilot' | 'deepseek' | 'siliconflow' | 'volcengine' | 'xiaomi' | 'magpie';
 };
 
 const WORKLOAD_DETAILS: Record<string, {
@@ -223,10 +224,17 @@ function connectionBrand(connection: ConnectionDraft): ConnectionBrand {
     return { icon: githubCopilotIcon, tone: 'copilot' };
   }
   let hostname = '';
+  let port = '';
   try {
-    hostname = new URL(connection.baseUrl ?? '').hostname.toLocaleLowerCase();
+    const url = new URL(connection.baseUrl ?? '');
+    hostname = url.hostname.toLocaleLowerCase();
+    port = url.port;
   } catch {
     return { icon: openAiIcon, tone: 'openai' };
+  }
+  // magpie's gateway listens on loopback port 3425 unless it sits behind a named host.
+  if (hostname.includes('magpie') || (port === '3425' && ['127.0.0.1', 'localhost', '[::1]'].includes(hostname))) {
+    return { icon: magpieIcon, tone: 'magpie' };
   }
   if (hostname === 'api.siliconflow.cn') {
     return { icon: siliconFlowIcon, tone: 'siliconflow' };
@@ -1362,6 +1370,8 @@ onBeforeUnmount(() => {
 .provider-mark img { width: 21px; height: 21px; object-fit: contain; }
 .provider-mark.large { width: 48px; height: 48px; border-radius: 14px; }
 .provider-mark.large img { width: 27px; height: 27px; }
+.provider-magpie { overflow: hidden; }
+.provider-mark.provider-magpie img { width: 100%; height: 100%; }
 html[theme="qqbot-night"] .provider-openai img, html[theme="qqbot-night"] .provider-copilot img, html[theme="qqbot-night"] .provider-xiaomi img { filter: invert(1); }
 
 .drawer { display: grid; gap: 18px; padding: 4px 4px 24px; }

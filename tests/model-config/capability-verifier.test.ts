@@ -100,7 +100,7 @@ describe('model capability verification', () => {
     const requestBodies = fetchFn.mock.calls.map(([, init]) => (
       JSON.parse(String(init?.body)) as Record<string, unknown>
     ));
-    expect(requestBodies.map((body) => body.max_tokens)).toEqual([24, 16]);
+    expect(requestBodies.map((body) => body.max_tokens)).toEqual([256, 16]);
 
     input.draft.models[0].transportModel = 'provider-chat-v2';
     await operations.verifyBindings(input);

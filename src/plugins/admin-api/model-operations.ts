@@ -618,22 +618,45 @@ function parseCatalogPayload(payload: unknown): ModelCatalogEntry[] {
     ].includes(String(qqbot.structuredOutputProtocol))
       ? qqbot.structuredOutputProtocol as ModelCatalogEntry['structuredOutputProtocol']
       : null;
+    const reasoningEfforts = qqbot.reasoningEfforts !== undefined
+      ? modelCatalogEntrySchema.shape.reasoningEfforts.parse(qqbot.reasoningEfforts)
+      : gatewayReasoningEfforts(item.supported_reasoning_levels);
+    const metadataTags = Array.isArray(qqbot.metadataTags)
+      ? qqbot.metadataTags.filter((tag): tag is string => typeof tag === 'string' && Boolean(tag.trim()))
+      : [];
+    if (
+      isRecord(item.modalities)
+      && Array.isArray(item.modalities.input)
+      && item.modalities.input.includes('image')
+      && !metadataTags.includes('vision')
+    ) {
+      metadataTags.push('vision');
+    }
     entries.push({
-      ...(qqbot.reasoningEfforts === undefined ? {} : {
-        reasoningEfforts: modelCatalogEntrySchema.shape.reasoningEfforts.parse(qqbot.reasoningEfforts),
-      }),
+      ...(reasoningEfforts === undefined ? {} : { reasoningEfforts }),
       transportModel,
-      displayName: typeof item.name === 'string' && item.name.trim()
-        ? item.name.trim()
-        : transportModel,
+      displayName: [item.name, item.magpie_label, item.display_name]
+        .find((value): value is string => typeof value === 'string' && Boolean(value.trim()))
+        ?.trim() ?? transportModel,
       requestMode,
       structuredOutputProtocol,
-      metadataTags: Array.isArray(qqbot.metadataTags)
-        ? qqbot.metadataTags.filter((tag): tag is string => typeof tag === 'string' && Boolean(tag.trim()))
-        : [],
+      metadataTags,
     });
   }
   return entries;
+}
+
+/** Gateways such as magpie list `supported_reasoning_levels: [{ effort }]`; unknown levels are dropped. */
+function gatewayReasoningEfforts(
+  levels: unknown,
+): ModelCatalogEntry['reasoningEfforts'] {
+  if (!Array.isArray(levels)) return undefined;
+  const effortSchema = modelCatalogEntrySchema.shape.reasoningEfforts.unwrap().element;
+  const efforts = levels.flatMap((level) => {
+    const parsed = effortSchema.safeParse(isRecord(level) ? level.effort : undefined);
+    return parsed.success ? [parsed.data] : [];
+  });
+  return efforts.length > 0 ? efforts : undefined;
 }
 
 function parseJson(text: string, connectionId: string): unknown {

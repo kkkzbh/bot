@@ -120,6 +120,47 @@ describe('admin model connection operations', () => {
     expect(JSON.stringify(result)).not.toContain('runtime-secret');
   });
 
+  it('reads gateway model metadata such as magpie labels, image input and reasoning levels', async () => {
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify({
+      data: [{
+        id: 'workbuddy-ai/gpt-6-sol',
+        display_name: 'GPT-6-Sol',
+        magpie_label: 'GPT-6-Sol · WorkBuddy AI',
+        modalities: { input: ['text', 'image'], output: ['text'] },
+        supported_reasoning_levels: [{ effort: 'low' }, { effort: 'turbo' }, { effort: 'xhigh' }],
+      }, {
+        id: 'cursor/auto',
+        display_name: 'Auto',
+        modalities: { input: ['text'] },
+        supported_reasoning_levels: [],
+      }],
+    }), { status: 200 }));
+    const operations = new ModelConnectionOperations({
+      modelConfig: modelConfig(),
+      codexBridge: bridge() as unknown as CodexOAuthBridgeService,
+      copilotBridge: bridge() as unknown as CopilotOAuthBridgeService,
+      fetchFn: fetchFn as typeof fetch,
+      now: () => new Date('2026-07-26T12:00:00.000Z'),
+    });
+
+    const result = await operations.catalog('openai');
+
+    expect(result.models).toEqual([{
+      reasoningEfforts: ['low', 'xhigh'],
+      transportModel: 'workbuddy-ai/gpt-6-sol',
+      displayName: 'GPT-6-Sol · WorkBuddy AI',
+      requestMode: null,
+      structuredOutputProtocol: null,
+      metadataTags: ['vision'],
+    }, {
+      transportModel: 'cursor/auto',
+      displayName: 'Auto',
+      requestMode: null,
+      structuredOutputProtocol: null,
+      metadataTags: [],
+    }]);
+  });
+
   it('rejects unsupported Codex reasoning before any paid capability probe', async () => {
     const codex = bridge();
     codex.proxyModels.mockResolvedValueOnce({ status: 200, headers: {}, body: JSON.stringify({ data: [{
