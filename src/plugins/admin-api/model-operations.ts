@@ -18,6 +18,7 @@ import {
   type RuntimeConnection,
 } from '../../model-config/index.js';
 import { AdminHttpError } from '../../shared/internal-access-policy.js';
+import { isRecord } from '../../shared/values.js';
 
 type OAuthAction = 'start' | 'poll' | 'logout';
 const CAPABILITY_VERIFICATION_TTL_MS = 60 * 60 * 1_000;
@@ -728,10 +729,6 @@ function upstreamFailureDetails(value: unknown): Record<string, unknown> {
       : {}),
     providerCode: providerCode || 'bridge_failure',
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function modelConfigErrorDetails(error: ModelConfigError): Record<string, unknown> {

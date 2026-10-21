@@ -1,6 +1,7 @@
 import { Context, h } from 'koishi';
 import type { OneBotBotLike, VoiceStyle } from '../reply/index.js';
 import { createBotMessageDispatchers } from '../../shared/outbound/index.js';
+import { isRecord } from '../../shared/values.js';
 
 export interface QqVoiceBridgeRequest {
   chatType: 'private' | 'group';
@@ -28,10 +29,6 @@ export class QqVoiceBridgeHttpError extends Error {
     this.status = status;
     this.code = code;
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function normalizeChatType(value: unknown): 'private' | 'group' | null {

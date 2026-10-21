@@ -13,6 +13,7 @@ import {
 import { isReplyChatPlatform } from '../../shared/session/index.js';
 import { syncRoomModelToMainBinding } from './hot-switch.js';
 import { ChainMiddlewareRunStatus, onChatChain } from '../../shared/chatluna/chain.js';
+import { trimOptionalText } from '../../shared/values.js';
 
 export const name = 'chatluna-model-guard';
 export const inject = {
@@ -64,12 +65,6 @@ type MiddlewareContextLike = {
 };
 
 const logger = new Logger(name);
-
-function trimOptionalText(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const normalized = value.trim();
-  return normalized || null;
-}
 
 function updateResolvedConversationModel(options: MiddlewareContextLike['options'], model: unknown): void {
   const conversation = options?.conversation?.conversation;

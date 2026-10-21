@@ -15,6 +15,7 @@ import type {
   OwnerIdentity,
   SerializedCookieJar,
 } from './types.js';
+import { isRecord } from '../../shared/values.js';
 
 const DAY_MS = 86_400_000;
 export const HBU_JW_DATABASE_FALLBACK_MAX_AGE_MS = 183 * DAY_MS;
@@ -465,10 +466,6 @@ function stableStringify(value: unknown): string {
     return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`).join(',')}}`;
   }
   return JSON.stringify(value) ?? 'undefined';
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 function readNestedText(value: unknown, parent: string, key: string): string {

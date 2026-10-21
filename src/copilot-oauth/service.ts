@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rm, rename, writeFile } from 'node:fs/promises';
+import { rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type {
   AdminAuthStatus,
@@ -10,6 +10,13 @@ import {
   createProxyFetchRequest,
   formatProxyFetchFailure,
 } from '../shared/proxy-fetch.js';
+import {
+  readJsonIfExists,
+  readTextIfExists,
+  writeFileAtomic,
+  writeJsonFile,
+} from '../shared/state-files.js';
+import { trimOptionalText } from '../shared/values.js';
 
 const DEFAULT_KOISHI_PORT = '5140';
 const DEFAULT_CLIENT_ID = 'Iv1.b507a08c87ecfe98';
@@ -166,12 +173,6 @@ type CopilotModelPayload = {
   }>;
 };
 
-function trimOptionalText(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const normalized = value.trim();
-  return normalized || null;
-}
-
 function buildJsonError(message: string, code: string, type: string) {
   return {
     error: {
@@ -190,14 +191,6 @@ function deriveCopilotApiBaseUrlFromToken(token: string): string {
   const host = proxyEp.replace(/^https?:\/\//, '').replace(/^proxy\./i, 'api.');
   if (!host) return DEFAULT_COPILOT_API_BASE_URL;
   return `https://${host}`;
-}
-
-function parseJson<T>(raw: string, label: string): T {
-  try {
-    return JSON.parse(raw) as T;
-  } catch (error) {
-    throw new Error(`${label} 不是合法 JSON：${error instanceof Error ? error.message : String(error)}`);
-  }
 }
 
 async function buildHttpError(prefix: string, response: Response): Promise<CopilotBridgeHttpError> {
@@ -238,38 +231,6 @@ async function fetchExternal(target: string, label: string, init: RequestInit = 
 
 function isSessionUsable(record: CopilotSessionRecord, now = Date.now()): boolean {
   return record.expiresAt - now > SESSION_EXPIRY_SKEW_MS;
-}
-
-async function readTextIfExists(filePath: string): Promise<string | null> {
-  try {
-    return await readFile(filePath, 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') {
-      return null;
-    }
-    throw error;
-  }
-}
-
-async function writeFileAtomic(filePath: string, content: string): Promise<void> {
-  const tempPath = `${filePath}.tmp.${process.pid}.${Date.now()}`;
-  await mkdir(dirname(filePath), { recursive: true });
-  try {
-    await writeFile(tempPath, content, { encoding: 'utf8', mode: 0o600 });
-    await rename(tempPath, filePath);
-  } finally {
-    await rm(tempPath, { force: true });
-  }
-}
-
-async function readJsonIfExists<T>(filePath: string): Promise<T | null> {
-  const raw = await readTextIfExists(filePath);
-  if (!raw) return null;
-  return parseJson<T>(raw, filePath);
-}
-
-async function writeJsonFile(filePath: string, value: unknown): Promise<void> {
-  await writeFileAtomic(filePath, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 export function resolveCopilotStateDir(rootDir: string, envFiles: ResolvedEnvFiles): string {

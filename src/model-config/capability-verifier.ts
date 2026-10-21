@@ -10,6 +10,7 @@ import type {
   ModelWorkload,
   RuntimeConnection,
 } from './types.js';
+import { isRecord } from '../shared/values.js';
 
 export type ModelCapabilityProbeKind =
   | 'nativeStructuredOutput'
@@ -238,8 +239,4 @@ function invalidProbeResult(
     message: `${workload} capability verification failed: ${reason}`,
     cause,
   });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

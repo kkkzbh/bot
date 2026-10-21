@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'crypto'
 import fs from 'fs/promises'
 import path from 'path'
 import { computed, ComputedRef, shallowRef } from 'vue'
-import { dump, load } from 'js-yaml'
+import { parse, stringify } from 'yaml'
 import { Context, Schema } from 'koishi'
 import {
     compileContextPreset,
@@ -106,7 +106,7 @@ async function readContextFile(
 ) {
     try {
         const raw = await fs.readFile(file, 'utf-8')
-        const definition = ContextPresetDefinitionV1Schema.parse(load(raw))
+        const definition = ContextPresetDefinitionV1Schema.parse(parse(raw))
         const role = definition.blocks.find((block) => block.type === 'role')!
         const preset = loadContextPreset(raw, roles.get(role.rolePresetId), {
             source,
@@ -1006,10 +1006,9 @@ export class PresetService {
         definition: ContextPresetDefinitionV1,
         operation: 'create' | 'update'
     ) {
-        const raw = dump(definition, {
+        const raw = stringify(definition, {
             lineWidth: 100,
-            noRefs: true,
-            sortKeys: false
+            aliasDuplicateObjects: false
         })
         const file = path.join(this.runtimeContextDir, `${definition.id}.yml`)
         const role = definition.blocks.find((block) => block.type === 'role')!
@@ -1056,10 +1055,9 @@ export class PresetService {
         definition: RolePresetDefinitionV1,
         operation: 'create' | 'update'
     ) {
-        const raw = dump(definition, {
+        const raw = stringify(definition, {
             lineWidth: 100,
-            noRefs: true,
-            sortKeys: false
+            aliasDuplicateObjects: false
         })
         const file = path.join(this.runtimeRoleDir, `${definition.id}.yml`)
         const compiled = compileRolePreset(definition, {
@@ -1080,7 +1078,7 @@ export class PresetService {
                 roles.get(block.rolePresetId),
                 {
                     source: preset.source,
-                    raw: dump(preset.definition),
+                    raw: stringify(preset.definition),
                     path: preset.path,
                     handlers: this._handlers
                 }
@@ -1155,7 +1153,7 @@ export class PresetService {
                         this._roles.value.get(role.rolePresetId),
                         {
                             source,
-                            raw: dump(preset.definition),
+                            raw: stringify(preset.definition),
                             path: preset.path,
                             handlers: this._handlers
                         }

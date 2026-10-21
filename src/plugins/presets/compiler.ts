@@ -8,7 +8,7 @@ import {
     MessageContentComplex,
     SystemMessage
 } from '@langchain/core/messages'
-import { load } from 'js-yaml'
+import { parse } from 'yaml'
 import {
     CompiledMessageContent,
     CompiledPreset,
@@ -67,11 +67,11 @@ function compileMessage(message: PresetMessage): BaseMessage {
 }
 
 export function parseRolePreset(raw: string): RolePresetDefinitionV1 {
-    return RolePresetDefinitionV1Schema.parse(load(raw))
+    return RolePresetDefinitionV1Schema.parse(parse(raw))
 }
 
 export function parseContextPreset(raw: string): ContextPresetDefinitionV1 {
-    return ContextPresetDefinitionV1Schema.parse(load(raw))
+    return ContextPresetDefinitionV1Schema.parse(parse(raw))
 }
 
 export function compileRolePreset(

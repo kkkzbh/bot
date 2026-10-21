@@ -1,4 +1,5 @@
 import { isIP } from 'node:net';
+import { isRecord } from '../../../shared/values.js';
 
 export const TRUSTED_REPLY_ARTIFACT_PRODUCERS = [
   'hbu_jw_course_guidance_context',
@@ -33,10 +34,6 @@ function requireRunId(value: string): string {
   const runId = value.trim();
   if (!runId) throw new Error('reply artifact registry requires runId.');
   return runId;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value != null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function parseTopLevelObservation(value: unknown): Record<string, unknown> | null {

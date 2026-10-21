@@ -4,7 +4,8 @@ import {
   createProxyFetchRequest,
   formatProxyFetchFailure,
 } from '../shared/proxy-fetch.js';
-import { readJsonIfExists, writeJsonFile } from './state-files.js';
+import { readJsonIfExists, writeJsonFile } from '../shared/state-files.js';
+import { trimOptionalText } from '../shared/values.js';
 
 export const CODEX_RELEASE_METADATA_URL = 'https://api.github.com/repos/openai/codex/releases/latest';
 export const CODEX_RELEASE_METADATA_TTL_MS = 60 * 60 * 1000;
@@ -38,12 +39,6 @@ type ProviderOptions = {
   fetchFn?: typeof fetch;
   now?: () => number;
 };
-
-function trimOptionalText(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const normalized = value.trim();
-  return normalized || null;
-}
 
 function validateRecord(value: unknown): CodexReleaseMetadataRecord {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {

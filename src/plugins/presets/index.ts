@@ -1,6 +1,6 @@
 import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { dump } from 'js-yaml';
+import { stringify } from 'yaml';
 import { Context, Schema } from 'koishi';
 import type { ChatLunaService } from '../../shared/chatluna/types.js';
 import { nativePreset } from './native.js';
@@ -23,7 +23,7 @@ export async function apply(ctx: Context, config: Config) {
     await mkdir(directory, { recursive: true });
     for (const [preset, native] of compiled) {
       const file = join(directory, `qqbot-${preset.id}.yml`);
-      await writeFile(`${file}.pending`, dump(native));
+      await writeFile(`${file}.pending`, stringify(native));
       await rename(`${file}.pending`, file);
     }
     const names = new Set(presets.map(p => `qqbot-${p.id}.yml`));

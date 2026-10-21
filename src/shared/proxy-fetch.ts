@@ -1,4 +1,5 @@
 import { ProxyAgent, type Dispatcher } from 'undici';
+import { trimOptionalText } from './values.js';
 
 const proxyAgents = new Map<string, ProxyAgent>();
 
@@ -10,12 +11,6 @@ export type ProxyFetchRequest = {
   init: ProxyFetchInit;
   proxyUrl: string | null;
 };
-
-function trimOptionalText(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const normalized = value.trim();
-  return normalized || null;
-}
 
 function defaultPortForProtocol(protocol: string): string {
   if (protocol === 'http:') return '80';

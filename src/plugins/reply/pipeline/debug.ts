@@ -2,16 +2,11 @@ import {
   resolveChatLunaRoomLike,
   type QqbotChatLunaContextOptionsLike,
 } from '../../../shared/chatluna/conversation.js';
+import { trimOptionalText } from '../../../shared/values.js';
 
 type MiddlewareContextLike = {
   options?: QqbotChatLunaContextOptionsLike;
 };
-
-function trimOptionalText(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const normalized = value.trim();
-  return normalized || null;
-}
 
 export function serializeReplyPlanRawOutput(raw: unknown): string {
   if (typeof raw === 'string') return raw;

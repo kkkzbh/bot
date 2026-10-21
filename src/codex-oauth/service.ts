@@ -22,7 +22,8 @@ import {
   readTextIfExists,
   writeFileAtomic,
   writeJsonFile,
-} from './state-files.js';
+} from '../shared/state-files.js';
+import { trimOptionalText } from '../shared/values.js';
 
 const DEFAULT_KOISHI_PORT = '5140';
 const DEFAULT_CODEX_BACKEND_BASE_URL = 'https://chatgpt.com/backend-api/codex';
@@ -163,12 +164,6 @@ export interface CodexBridgeStateProvider {
   logout?: () => Promise<CodexAdminStatus>;
   proxyModels?: (options?: { forceRefresh?: boolean }) => Promise<{ status: number; headers: Record<string, string>; body: string }>;
   proxyResponses?: (body: unknown, signal?: AbortSignal) => Promise<CodexProxyResponse>;
-}
-
-function trimOptionalText(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const normalized = value.trim();
-  return normalized || null;
 }
 
 function buildJsonError(message: string, type = 'invalid_request_error', code?: string) {

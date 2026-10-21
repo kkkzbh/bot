@@ -1,4 +1,5 @@
 import type { ResolvedModelTarget } from '../../model-config/index.js';
+import { trimOptionalText } from '../../shared/values.js';
 
 export type MainChatRoomModelLike = {
   model?: string;
@@ -18,12 +19,6 @@ export type MainChatRoomModelSyncResult = {
   requestMode: string;
   outputProtocol: string;
 };
-
-function trimOptionalText(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const normalized = value.trim();
-  return normalized || null;
-}
 
 export async function syncRoomModelToMainBinding(args: {
   room: MainChatRoomModelLike;

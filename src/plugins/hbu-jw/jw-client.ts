@@ -25,6 +25,7 @@ import type {
   HbuJwTrainingPlanSnapshot,
   SerializedCookieJar,
 } from './types.js';
+import { isRecord } from '../../shared/values.js';
 
 export interface HbuJwLoginResult {
   kind: 'authenticated';
@@ -2413,8 +2414,4 @@ function normalizeOfferingMeetings(row: Record<string, unknown>, source: 'plan' 
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

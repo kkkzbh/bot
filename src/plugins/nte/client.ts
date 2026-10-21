@@ -1,5 +1,6 @@
 import { createCipheriv, createHash, randomBytes, randomInt } from 'node:crypto';
 import type { NteRole } from './contracts.js';
+import { isRecord } from '../../shared/values.js';
 
 export const NTE_GAME_ID = '1289';
 export const NTE_COMMUNITY_ID = '2';
@@ -478,10 +479,6 @@ function parseJson(text: string): unknown {
 
 function invalid(phase: NteProviderPhase): NteProviderError {
   return new NteProviderError(phase, { code: 'invalid_response' });
-}
-
-function isRecord(value: unknown): value is JsonRecord {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function expectRecord(phase: NteProviderPhase, value: unknown): JsonRecord {

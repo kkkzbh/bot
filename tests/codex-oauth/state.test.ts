@@ -11,7 +11,7 @@ import {
   buildCodexBridgeBaseUrl,
   resolveCodexStateDir
 } from '../../src/codex-oauth/service.js';
-import { writeFileAtomic } from '../../src/codex-oauth/state-files.js';
+import { writeFileAtomic } from '../../src/shared/state-files.js';
 import { createService, createTempDir } from './fixtures.js';
 
 describe('codex oauth bridge helpers / state', () => {

@@ -6,6 +6,7 @@ import type { FeatureMenuPuppeteerLike } from '../../shared/feature-menu.js';
 import { NteAssetCache, nteAssetUrl, parseNteImageUrl } from './assets.js';
 import type { NteQueryKind, NteQueryResult } from './contracts.js';
 import { NTE_CHARACTER_GROWTH } from './data/character-growth.js';
+import { isRecord } from '../../shared/values.js';
 
 export interface NteRenderedCard {
   image: Buffer;
@@ -151,10 +152,6 @@ export type NteCardView = NteCardBase & (
 // ---------------------------------------------------------------------------
 
 type Rec = Record<string, unknown>;
-
-function isRecord(value: unknown): value is Rec {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function num(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
