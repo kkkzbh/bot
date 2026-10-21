@@ -1,0 +1,223 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { localDate } from '../../../src/core/agent/context.js';
+import { ModelInvocationError } from '../../../src/core/model.js';
+import {
+    ScriptedModel,
+    createRuntime,
+    ownerSays,
+    plainText,
+    reply,
+    say,
+    toolCall,
+} from '../fixtures.js';
+
+beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-21T12:00:00+08:00'));
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+});
+
+async function answer(
+    runtime: ReturnType<typeof createRuntime>['runtime'],
+    text: string,
+): Promise<void> {
+    ownerSays(runtime, text);
+    await runtime.idle();
+}
+
+describe('agent run loop', () => {
+    it('ends the run on send with end_turn without another model call', async () => {
+        const model = new ScriptedModel().respond(
+            reply(toolCall('note_write', { text: '主人周五要交报告' })),
+            say('记下了'),
+        );
+        const { runtime, store, channel } = createRuntime(model);
+
+        await answer(runtime, '我周五要交报告');
+
+        expect(model.requests).toHaveLength(2);
+        expect(channel.delivered.map((outbound) => outbound.text)).toEqual(['记下了']);
+        expect(store.searchNotes('报告', 5).map((note) => note.text)).toEqual(['主人周五要交报告']);
+        const [run] = store.listRuns(1);
+        expect(store.listRunSteps(run!.id).map((step) => `${step.kind}:${step.name}`)).toEqual([
+            'model:scripted-model',
+            'tool:note_write',
+            'model:scripted-model',
+            'tool:send',
+        ]);
+        expect(run).toMatchObject({ status: 'completed', tokensIn: 200, tokensOut: 20 });
+    });
+
+    it('records what each step requested and returned for the activity page', async () => {
+        const model = new ScriptedModel().respond(
+            reply(toolCall('note_write', { text: '主人周五要交报告' })),
+            say('记下了'),
+        );
+        const { runtime, store } = createRuntime(model);
+
+        await answer(runtime, '我周五要交报告');
+
+        const steps = store.listRunSteps(store.listRuns(1)[0]!.id);
+        expect(steps.map((step) => step.detail)).toEqual([
+            {
+                kind: 'model',
+                text: null,
+                toolCalls: [{ name: 'note_write', arguments: { text: '主人周五要交报告' } }],
+                finishReason: 'tool_calls',
+                cachedInputTokens: null,
+            },
+            { kind: 'tool', result: '已记下。' },
+            {
+                kind: 'model',
+                text: null,
+                toolCalls: [{ name: 'send', arguments: { text: '记下了', end_turn: true } }],
+                finishReason: 'tool_calls',
+                cachedInputTokens: null,
+            },
+            { kind: 'tool', result: '已发送。' },
+        ]);
+    });
+
+    it('dates note search results in the owner timezone', async () => {
+        vi.setSystemTime(new Date('2026-10-21T07:00:00+08:00'));
+        const model = new ScriptedModel().respond(
+            reply(toolCall('note_write', { text: '周五交编译原理实验报告' })),
+            reply(toolCall('note_search', { query: '报告' })),
+            say('查到了'),
+        );
+        const { runtime } = createRuntime(model);
+
+        await answer(runtime, '记一下再查出来');
+
+        expect(model.requests[2]!.messages.at(-1)).toMatchObject({
+            role: 'tool',
+            content: '- [2026-10-21] 周五交编译原理实验报告',
+        });
+    });
+
+    it('delivers the final text of an owner run that never called send', async () => {
+        const model = new ScriptedModel().respond(plainText('直接写成了文本'));
+        const { runtime, store, channel } = createRuntime(model);
+
+        await answer(runtime, '你好');
+
+        expect(channel.delivered.map((outbound) => outbound.text)).toEqual(['直接写成了文本']);
+        const [run] = store.listRuns(1);
+        expect(store.listRunSteps(run!.id).map((step) => step.kind)).toEqual([
+            'model',
+            'fallback_send',
+        ]);
+        expect(store.listRunSteps(run!.id)[1]!.detail).toEqual({
+            kind: 'fallback_send',
+            text: '直接写成了文本',
+        });
+    });
+
+    it('keeps unsent final text internal when the fallback is off', async () => {
+        const model = new ScriptedModel().respond(plainText('内部想法'));
+        const { runtime, store, channel } = createRuntime(model, { fallbackSend: false });
+
+        await answer(runtime, '你好');
+
+        expect(channel.delivered).toEqual([]);
+        expect(store.listRuns(1)[0]).toMatchObject({ status: 'completed', finalText: '内部想法' });
+    });
+
+    it('returns invalid tool arguments to the model so it can correct the call', async () => {
+        const model = new ScriptedModel().respond(reply(toolCall('send', {})), say('改正后发出'));
+        const { runtime, store, channel } = createRuntime(model);
+
+        await answer(runtime, '你好');
+
+        const toolResult = model.requests[1]!.messages.at(-1);
+        expect(toolResult).toMatchObject({ role: 'tool' });
+        expect(toolResult?.content).toContain('工具 send 的参数不符合要求');
+        expect(channel.delivered.map((outbound) => outbound.text)).toEqual(['改正后发出']);
+        const steps = store.listRunSteps(store.listRuns(1)[0]!.id);
+        expect(steps[1]).toMatchObject({
+            kind: 'tool',
+            name: 'send',
+            error: { code: 'invalid_arguments' },
+        });
+    });
+
+    it('stops before calling the model once the daily budget is spent', async () => {
+        const model = new ScriptedModel();
+        const { runtime, store, channel } = createRuntime(model, {
+            limits: {
+                maxSteps: 8,
+                maxOutputTokens: 1024,
+                runTokenLimit: 100_000,
+                dailyTokenLimit: 1000,
+            },
+        });
+        store.addDailyUsage(localDate(Date.now(), 'Asia/Shanghai'), 900, 100);
+
+        await answer(runtime, '你好');
+
+        expect(model.requests).toHaveLength(0);
+        expect(channel.delivered).toEqual([]);
+        expect(store.listRuns(1)[0]).toMatchObject({
+            status: 'failed',
+            error: { code: 'daily_token_limit' },
+        });
+        const notice = store.listConversation('web', 10).at(-1);
+        expect(notice).toMatchObject({
+            type: 'event',
+            event: { source: 'system', kind: 'notice' },
+        });
+    });
+
+    it('reports the provider status and code when the model call fails', async () => {
+        const model = new ScriptedModel().respond(() => {
+            throw new ModelInvocationError({
+                stage: 'http',
+                status: 401,
+                providerCode: 'invalid_api_key',
+                message: '模型服务拒绝请求',
+            });
+        });
+        const { runtime, store } = createRuntime(model);
+
+        await answer(runtime, '你好');
+
+        expect(store.listRuns(1)[0]).toMatchObject({
+            status: 'failed',
+            error: {
+                code: 'model_failed',
+                stage: 'http',
+                status: 401,
+                providerCode: 'invalid_api_key',
+            },
+        });
+        const notice = store.listConversation('web', 10).at(-1);
+        expect(notice?.type === 'event' && notice.event.text).toBe(
+            '本轮未完成：模型服务拒绝请求，HTTP 401，invalid_api_key',
+        );
+    });
+
+    it('fails a run that keeps calling tools past the step limit', async () => {
+        const model = new ScriptedModel().respond(
+            reply(toolCall('note_search', { query: 'a' })),
+            reply(toolCall('note_search', { query: 'b' })),
+        );
+        const { runtime, store } = createRuntime(model, {
+            limits: {
+                maxSteps: 2,
+                maxOutputTokens: 1024,
+                runTokenLimit: 100_000,
+                dailyTokenLimit: 1_000_000,
+            },
+        });
+
+        await answer(runtime, '找一下');
+
+        expect(store.listRuns(1)[0]).toMatchObject({
+            status: 'failed',
+            error: { code: 'step_limit' },
+        });
+    });
+});

@@ -1,0 +1,513 @@
+/**
+ * 外循环持久化层的数据结构与存储接口。
+ *
+ * 本文件只定义"名词"：事件、运行、运行步骤、发送记录、笔记和用量。所有时间字段都是
+ * Unix 毫秒时间戳；所有 `id` 都是随机 UUID。具体存储由宿主实现（见 `src/host/sqlite-store.ts`）。
+ */
+
+/**
+ * 入站事件的来源。信任判断只看来源，绝不看文本内容。
+ *
+ * - `owner`：主人本人发来的消息。
+ * - `system`：外循环自己产生的事件，例如"本轮未完成"的提示。
+ */
+export type EventSource = 'owner' | 'system';
+
+/**
+ * 入站事件的种类。
+ *
+ * - `message`：会作为对话内容交给模型。
+ * - `notice`：只显示给主人看，不进入模型上下文。
+ * - `interrupt`：主人停止了一次运行。既显示给主人，也作为一条说明交给后续运行的模型。
+ */
+export type EventKind = 'message' | 'notice' | 'interrupt';
+
+/** 一条已经落库的入站事件。 */
+export interface CoreEventRecord {
+    /** 事件编号。 */
+    readonly id: string;
+    /** 受理时间。 */
+    readonly ts: number;
+    /** 事件来源，决定信任级别。 */
+    readonly source: EventSource;
+    /** 事件所属渠道，例如 `web`。 */
+    readonly channel: string;
+    /** 事件种类，决定是否进入模型上下文。 */
+    readonly kind: EventKind;
+    /** 事件正文。 */
+    readonly text: string;
+    /** 去重键；同一个键只会受理一次。没有去重需求时为 null。 */
+    readonly dedupeKey: string | null;
+    /**
+     * 读取这条主人消息的运行编号。主人消息在被某次运行交给模型之前为 null，即"未读"；
+     * 其他事件始终为 null。
+     */
+    readonly claimedRunId: string | null;
+    /** 主人消息被交给模型的时间；未读时为 null。其他事件为受理时间。 */
+    readonly claimedAt: number | null;
+}
+
+/** 写入一条新事件时需要提供的字段。 */
+export interface NewEvent {
+    /** 事件来源。 */
+    readonly source: EventSource;
+    /** 事件所属渠道。 */
+    readonly channel: string;
+    /** 事件种类。 */
+    readonly kind: EventKind;
+    /** 事件正文。 */
+    readonly text: string;
+    /** 去重键；省略或为 null 表示不去重。 */
+    readonly dedupeKey?: string | null;
+}
+
+/**
+ * 运行所在的车道。
+ *
+ * - `user`：响应主人消息的前台运行，允许兜底发送。
+ * - `background`：后台运行，V1b 才会用到。
+ */
+export type RunLane = 'user' | 'background';
+
+/**
+ * 运行状态。
+ *
+ * - `running`：进行中。
+ * - `completed`：正常结束。
+ * - `superseded`：旧版本的记录：还没发言就被新消息取代。现在的调度不再产生这个状态。
+ * - `failed`：因模型错误、预算或步数上限而失败。
+ * - `interrupted`：被主人停止或因服务停止而中断，`error` 说明是哪一种。
+ */
+export type RunStatus = 'running' | 'completed' | 'superseded' | 'failed' | 'interrupted';
+
+/** 一次失败的详细原因，已经脱敏，足以区分不同的失败。 */
+export interface RunError {
+    /** 稳定的错误代码，例如 `model_failed`、`daily_token_limit`。 */
+    readonly code: string;
+    /** 给人看的错误说明。 */
+    readonly message: string;
+    /** 失败发生的阶段，例如模型调用的 `request`、`http`、`parse`。 */
+    readonly stage?: string;
+    /** 上游返回的 HTTP 状态码。 */
+    readonly status?: number;
+    /** 上游提供方返回的错误码。 */
+    readonly providerCode?: string;
+}
+
+/** 一次运行：从触发它的事件开始，到模型与工具循环结束为止。 */
+export interface RunRecord {
+    /** 运行编号。 */
+    readonly id: string;
+    /** 所在车道。 */
+    readonly lane: RunLane;
+    /** 运行所属渠道，发出的消息也回到这个渠道。 */
+    readonly channel: string;
+    /** 触发本次运行的事件编号。 */
+    readonly triggerEventId: string;
+    /** 当前状态。 */
+    readonly status: RunStatus;
+    /** 开始时间。 */
+    readonly startedAt: number;
+    /** 结束时间；进行中时为 null。 */
+    readonly endedAt: number | null;
+    /** 本次运行使用的模型名。 */
+    readonly model: string;
+    /** 本次运行累计的输入 tokens。 */
+    readonly tokensIn: number;
+    /** 本次运行累计的输出 tokens。 */
+    readonly tokensOut: number;
+    /** 模型产出但没有发出去的文本，只用于排查，不会投递。 */
+    readonly finalText: string | null;
+    /** 系统提示词各分段的摘要哈希，用来看出每次运行的提示词是否变化。 */
+    readonly contextDigest: string | null;
+    /** 失败原因；没有失败时为 null。 */
+    readonly error: RunError | null;
+}
+
+/** 创建一次运行时需要提供的字段。 */
+export interface NewRun {
+    /** 所在车道。 */
+    readonly lane: RunLane;
+    /** 运行所属渠道。 */
+    readonly channel: string;
+    /** 触发本次运行的事件编号。 */
+    readonly triggerEventId: string;
+    /** 使用的模型名。 */
+    readonly model: string;
+    /** 系统提示词摘要，见 {@link RunRecord.contextDigest}。 */
+    readonly contextDigest: string | null;
+}
+
+/** 结束一次运行时写入的结果。 */
+export interface RunFinish {
+    /** 最终状态，不能是 `running`。 */
+    readonly status: Exclude<RunStatus, 'running'>;
+    /** 没有发出去的文本，见 {@link RunRecord.finalText}。 */
+    readonly finalText?: string | null;
+    /** 失败原因。 */
+    readonly error?: RunError | null;
+}
+
+/**
+ * 运行步骤的种类。
+ *
+ * - `model`：一次模型调用。
+ * - `tool`：一次工具执行。
+ * - `fallback_send`：模型没有调用 `send`，由外循环把最终文本代为发出。
+ * - `steer`：运行期间主人发来的新消息，在一批工具执行完后插进本轮。
+ */
+export type RunStepKind = 'model' | 'tool' | 'fallback_send' | 'steer';
+
+/** 运行中的一个步骤，用于在活动页回看这次运行做了什么。 */
+export interface RunStepRecord {
+    /** 所属运行编号。 */
+    readonly runId: string;
+    /** 在运行内的序号，从 1 开始。 */
+    readonly seq: number;
+    /** 步骤种类。 */
+    readonly kind: RunStepKind;
+    /** 模型步骤是模型名，工具步骤是工具名，补发和插话步骤为 null。 */
+    readonly name: string | null;
+    /** 开始时间。 */
+    readonly startedAt: number;
+    /** 耗时（毫秒）。 */
+    readonly durationMs: number;
+    /** 本步骤的输入 tokens；只有模型步骤非零。 */
+    readonly tokensIn: number;
+    /** 本步骤的输出 tokens；只有模型步骤非零。 */
+    readonly tokensOut: number;
+    /** 一行摘要，在没有详情时显示。 */
+    readonly summary: string;
+    /** 本步骤实际看到和产出的内容；记录详情之前的旧步骤为 null。 */
+    readonly detail: RunStepDetail | null;
+    /** 失败原因；没有失败时为 null。 */
+    readonly error: RunError | null;
+}
+
+/** 模型请求的一次工具调用。 */
+export interface RecordedToolCall {
+    /** 工具名。 */
+    readonly name: string;
+    /** 解析后的 JSON 参数；模型给出的参数不是合法 JSON 时保留原始文本。 */
+    readonly arguments: unknown;
+}
+
+/** 运行步骤的详情，按步骤种类区分。 */
+export type RunStepDetail =
+    | {
+          /** 模型步骤。 */
+          readonly kind: 'model';
+          /** 模型输出的文本；没有文本时为 null。 */
+          readonly text: string | null;
+          /** 模型请求的工具调用，按模型给出的顺序排列。 */
+          readonly toolCalls: readonly RecordedToolCall[];
+          /** 模型结束这次输出的原因，例如 `stop`、`tool_calls`、`length`。 */
+          readonly finishReason: string | null;
+          /** 命中提供方提示词缓存的输入 tokens；提供方不报告时为 null。 */
+          readonly cachedInputTokens: number | null;
+      }
+    | {
+          /** 工具步骤。 */
+          readonly kind: 'tool';
+          /** 交回给模型的工具结果。 */
+          readonly result: string;
+      }
+    | {
+          /** 补发步骤。 */
+          readonly kind: 'fallback_send';
+          /** 代为发出的文本。 */
+          readonly text: string;
+      }
+    | {
+          /** 插话步骤。 */
+          readonly kind: 'steer';
+          /** 插入的主人消息正文，按到达顺序排列。 */
+          readonly messages: readonly string[];
+      };
+
+/** 追加运行步骤时需要提供的字段；序号由存储分配。 */
+export type NewRunStep = Omit<RunStepRecord, 'seq'>;
+
+/**
+ * 发送记录的状态。
+ *
+ * - `intent`：已经决定发出，还没确认送达。
+ * - `delivered`：渠道已经确认送达。
+ */
+export type OutboundStatus = 'intent' | 'delivered';
+
+/** 智能体发出的一条消息。 */
+export interface OutboundRecord {
+    /** 发送记录编号。 */
+    readonly id: string;
+    /** 发出这条消息的运行编号。 */
+    readonly runId: string;
+    /** 发往的渠道。 */
+    readonly channel: string;
+    /** 消息正文。 */
+    readonly text: string;
+    /** 送达状态。 */
+    readonly status: OutboundStatus;
+    /** 决定发出的时间。 */
+    readonly createdAt: number;
+    /** 确认送达的时间；未送达时为 null。 */
+    readonly deliveredAt: number | null;
+}
+
+/** 智能体为主人记下的一条笔记。 */
+export interface NoteRecord {
+    /** 笔记编号。 */
+    readonly id: string;
+    /** 笔记范围；V1a 只有 `owner`。 */
+    readonly scope: string;
+    /** 笔记内容。 */
+    readonly text: string;
+    /** 写下这条笔记的运行编号；不是由运行写入时为 null。 */
+    readonly sourceRunId: string | null;
+    /** 创建时间。 */
+    readonly createdAt: number;
+    /** 最后修改时间。 */
+    readonly updatedAt: number;
+}
+
+/**
+ * 对话中的一项：主人或系统的事件，或智能体发出的消息。
+ *
+ * `ts` 是用于展示的时间；对话的先后顺序以存储给出的顺序为准。
+ */
+export type ConversationItem =
+    | { readonly type: 'event'; readonly ts: number; readonly event: CoreEventRecord }
+    | { readonly type: 'outbound'; readonly ts: number; readonly outbound: OutboundRecord };
+
+/** 某一天的 token 用量。 */
+export interface DailyUsage {
+    /** 输入 tokens 合计。 */
+    readonly tokensIn: number;
+    /** 输出 tokens 合计。 */
+    readonly tokensOut: number;
+}
+
+/**
+ * 外循环的持久化存储。
+ *
+ * 每个状态变化都先写进存储再推送给界面；写入后立即可读。实现可以把写入攒成一批稍后提交
+ * 到磁盘，所以"可读"不等于"已落盘"：需要确保落盘的时刻调用 {@link CoreStore.flush}。
+ * 恢复时只读存储，不依赖进程内存。所有方法都是同步的，单个方法调用是原子的。
+ */
+export interface CoreStore {
+    /**
+     * 立即把此前的全部写入提交到磁盘。在发出消息之前、受理主人消息之后和服务停止之前调用。
+     *
+     * @throws 提交失败时抛出，此时这一批写入全部撤销。
+     */
+    flush(): void;
+
+    /**
+     * 在一个事务里执行一组写入；嵌套调用会并入外层事务。
+     *
+     * @param fn - 要在事务内执行的函数。
+     * @returns `fn` 的返回值。
+     * @throws `fn` 抛出的错误；此时事务回滚。
+     */
+    transaction<T>(fn: () => T): T;
+
+    /**
+     * 写入一条事件。
+     *
+     * @param input - 事件内容。
+     * @param at - 受理时间。
+     * @returns `event` 是落库的事件；`created` 为 false 表示同一去重键已经受理过，返回的是旧事件。
+     */
+    appendEvent(
+        input: NewEvent,
+        at: number,
+    ): { readonly event: CoreEventRecord; readonly created: boolean };
+
+    /**
+     * 按编号读取事件。
+     *
+     * @param id - 事件编号。
+     * @returns 事件；不存在时为 null。
+     */
+    getEvent(id: string): CoreEventRecord | null;
+
+    /**
+     * 读取某个渠道最近的对话。
+     *
+     * @param channel - 渠道。
+     * @param limit - 最多返回的条数。
+     * @returns 最新的 `limit` 项，按到达顺序从旧到新排列。
+     */
+    listConversation(channel: string, limit: number): ConversationItem[];
+
+    /**
+     * 读取某个渠道最近的对话，按模型读到的顺序排列，用来组装交给模型的历史。
+     *
+     * 主人消息按被运行读取的先后排列，其他内容按到达先后排列；未读的主人消息不包含在内。
+     * 例如运行回复第一条消息时又到了第二条，第二条会排在那条回复之后，因为模型是在回复
+     * 之后才读到它的。
+     *
+     * @param channel - 渠道。
+     * @param limit - 最多返回的条数。
+     * @returns 最新的 `limit` 项，按模型读到的顺序从旧到新排列。
+     */
+    listHistory(channel: string, limit: number): ConversationItem[];
+
+    /**
+     * 读取未读的主人消息。
+     *
+     * @param channel - 只读这个渠道；省略时读全部渠道。
+     * @returns 未读消息，按到达顺序排列。
+     */
+    listUnclaimedMessages(channel?: string): CoreEventRecord[];
+
+    /**
+     * 把主人消息标记为已被某次运行读取。已经读过的消息保持不变。
+     *
+     * @param ids - 事件编号。
+     * @param runId - 读取它们的运行编号。
+     * @param at - 读取时间。
+     * @returns 这次新标记的消息，按到达顺序排列。
+     */
+    claimMessages(ids: readonly string[], runId: string, at: number): CoreEventRecord[];
+
+    /**
+     * 创建一次状态为 `running` 的运行。
+     *
+     * @param input - 运行信息。
+     * @param at - 开始时间。
+     * @returns 新建的运行。
+     */
+    createRun(input: NewRun, at: number): RunRecord;
+
+    /**
+     * 结束一次运行。
+     *
+     * @param id - 运行编号。
+     * @param finish - 最终状态与结果。
+     * @param at - 结束时间。
+     * @returns 结束后的运行。
+     * @throws 运行不存在或已经结束时抛出，保证每次运行只结束一次。
+     */
+    finishRun(id: string, finish: RunFinish, at: number): RunRecord;
+
+    /**
+     * 给运行累加 token 用量。
+     *
+     * @param id - 运行编号。
+     * @param tokensIn - 新增的输入 tokens。
+     * @param tokensOut - 新增的输出 tokens。
+     */
+    addRunUsage(id: string, tokensIn: number, tokensOut: number): void;
+
+    /**
+     * 按编号读取运行。
+     *
+     * @param id - 运行编号。
+     * @returns 运行；不存在时为 null。
+     */
+    getRun(id: string): RunRecord | null;
+
+    /**
+     * 读取仍处于 `running` 状态的运行。服务启动时用来找出上次被意外中断的运行。
+     *
+     * @returns 这些运行，按开始先后排列。
+     */
+    listActiveRuns(): RunRecord[];
+
+    /**
+     * 分页读取运行，最新的在前。
+     *
+     * @param limit - 每页条数。
+     * @param before - 上一页最后一次运行的编号；省略时从最新开始。
+     * @returns 本页的运行。
+     */
+    listRuns(limit: number, before?: string): RunRecord[];
+
+    /**
+     * 追加一个运行步骤，序号自动递增。
+     *
+     * @param input - 步骤内容。
+     * @returns 带序号的步骤。
+     */
+    appendRunStep(input: NewRunStep): RunStepRecord;
+
+    /**
+     * 读取一次运行的全部步骤。
+     *
+     * @param runId - 运行编号。
+     * @returns 按序号排列的步骤。
+     */
+    listRunSteps(runId: string): RunStepRecord[];
+
+    /**
+     * 记录一条待送达的消息，状态为 `intent`。
+     *
+     * @param input - `runId` 是发出它的运行，`channel` 是目标渠道，`text` 是正文。
+     * @param at - 决定发出的时间。
+     * @returns 新建的发送记录。
+     */
+    createOutbound(
+        input: { readonly runId: string; readonly channel: string; readonly text: string },
+        at: number,
+    ): OutboundRecord;
+
+    /**
+     * 把一条消息标记为已送达；重复确认保留第一次的时间。
+     *
+     * @param id - 发送记录编号。
+     * @param at - 送达时间。
+     * @returns 更新后的发送记录；不存在时为 null。
+     */
+    markOutboundDelivered(id: string, at: number): OutboundRecord | null;
+
+    /**
+     * 写入一条笔记。
+     *
+     * @param input - `scope` 是笔记范围，`text` 是内容，`sourceRunId` 是写下它的运行。
+     * @param at - 写入时间。
+     * @returns 新建的笔记。
+     */
+    writeNote(
+        input: {
+            readonly scope: string;
+            readonly text: string;
+            readonly sourceRunId: string | null;
+        },
+        at: number,
+    ): NoteRecord;
+
+    /**
+     * 按关键词查找笔记；关键词按字面包含匹配，`%`、`_` 不是通配符。
+     *
+     * @param query - 关键词。
+     * @param limit - 最多返回的条数。
+     * @returns 匹配的笔记，最近修改的在前。
+     */
+    searchNotes(query: string, limit: number): NoteRecord[];
+
+    /**
+     * 读取最近修改的笔记，用于放进系统提示词。
+     *
+     * @param limit - 最多返回的条数。
+     * @returns 笔记，最近修改的在前。
+     */
+    listRecentNotes(limit: number): NoteRecord[];
+
+    /**
+     * 给某一天累加 token 用量。
+     *
+     * @param date - 主人时区下的日期，格式 `YYYY-MM-DD`。
+     * @param tokensIn - 新增的输入 tokens。
+     * @param tokensOut - 新增的输出 tokens。
+     */
+    addDailyUsage(date: string, tokensIn: number, tokensOut: number): void;
+
+    /**
+     * 读取某一天的 token 用量。
+     *
+     * @param date - 主人时区下的日期，格式 `YYYY-MM-DD`。
+     * @returns 当天用量；没有记录时都为 0。
+     */
+    getDailyUsage(date: string): DailyUsage;
+}

@@ -1,0 +1,13 @@
+# Prettier formats only the outer-loop core; everything else keeps its existing hand-written style.
+/*
+!/src
+/src/*
+!/src/core
+!/src/host
+!/tests
+/tests/*
+!/tests/core
+!/tests/host
+!/tests/architecture
+/tests/architecture/*
+!/tests/architecture/core-boundaries.test.ts

@@ -22,6 +22,7 @@
     "tests/**/*.ts"
   ],
   "exclude": [
-    "src/plugins/management-console/client"
+    "src/plugins/management-console/client",
+    "src/host/web/client"
   ]
 }

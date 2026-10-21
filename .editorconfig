@@ -1,0 +1,6 @@
+# Applies only to the outer-loop core; the rest of the repository keeps its existing style.
+root = true
+
+[{src/core/**,src/host/**,tests/core/**,tests/host/**,tests/architecture/core-boundaries.test.ts}]
+indent_style = space
+indent_size = 4

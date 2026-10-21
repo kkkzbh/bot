@@ -1,0 +1,433 @@
+:root {
+    color-scheme: light;
+    --bg: #f6f6f4;
+    --surface: #ffffff;
+    --surface-muted: #efefec;
+    --border: #e2e1dc;
+    --text: #1d1d1b;
+    --text-muted: #6d6c66;
+    --accent: #2f5bd3;
+    --accent-text: #ffffff;
+    --mine: #2f5bd3;
+    --mine-text: #ffffff;
+    --danger: #b4321f;
+    --ok: #26734d;
+    --warn: #9a6400;
+    font-family:
+        system-ui,
+        -apple-system,
+        'PingFang SC',
+        'Noto Sans CJK SC',
+        'Microsoft YaHei',
+        sans-serif;
+    font-size: 15px;
+    line-height: 1.55;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        color-scheme: dark;
+        --bg: #161615;
+        --surface: #1f1f1d;
+        --surface-muted: #2a2a27;
+        --border: #34332f;
+        --text: #ecebe6;
+        --text-muted: #9b9a93;
+        --accent: #7c9cf5;
+        --accent-text: #10131c;
+        --mine: #3b5fc4;
+        --mine-text: #f4f6ff;
+        --danger: #f08a78;
+        --ok: #7fcfa3;
+        --warn: #e0b45c;
+    }
+}
+
+* {
+    box-sizing: border-box;
+}
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+}
+button,
+textarea {
+    font: inherit;
+    color: inherit;
+}
+
+.shell {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 16px;
+}
+.topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: calc(10px + env(safe-area-inset-top, 0px)) 0 10px;
+    border-bottom: 1px solid var(--border);
+}
+.tabs {
+    display: flex;
+    gap: 4px;
+}
+.tabs button {
+    border: 0;
+    background: transparent;
+    padding: 6px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    color: var(--text-muted);
+}
+.tabs button.active {
+    background: var(--surface-muted);
+    color: var(--text);
+    font-weight: 600;
+}
+.meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    color: var(--text-muted);
+    font-size: 13px;
+}
+.meta .model {
+    font-family: ui-monospace, monospace;
+}
+.offline {
+    color: var(--warn);
+}
+.banner {
+    margin: 8px 0 0;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--surface-muted);
+    color: var(--danger);
+}
+.content {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.chat {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+.messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.message {
+    display: flex;
+    flex-direction: column;
+    max-width: min(78%, 640px);
+}
+.message.mine {
+    align-self: flex-end;
+    align-items: flex-end;
+}
+.message.theirs {
+    align-self: flex-start;
+}
+.bubble {
+    padding: 8px 12px;
+    border-radius: 14px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--surface);
+    border: 1px solid var(--border);
+}
+.mine .bubble {
+    background: var(--mine);
+    color: var(--mine-text);
+    border-color: transparent;
+}
+.message time {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-top: 2px;
+}
+.notice {
+    align-self: center;
+    margin: 0;
+    font-size: 13px;
+    color: var(--danger);
+    text-align: center;
+}
+.notice.interrupt {
+    color: var(--text-muted);
+}
+.typing {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+}
+.empty {
+    color: var(--text-muted);
+    margin: auto;
+    text-align: center;
+}
+.composer {
+    display: flex;
+    gap: 8px;
+    align-items: flex-end;
+    padding: 10px 0 calc(12px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--border);
+}
+.composer textarea {
+    flex: 1;
+    resize: none;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    min-height: 44px;
+    max-height: 40dvh;
+}
+.composer textarea:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+}
+.composer button {
+    border: 0;
+    border-radius: 12px;
+    padding: 10px 18px;
+    background: var(--accent);
+    color: var(--accent-text);
+    cursor: pointer;
+}
+.composer button:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+.composer button.stop {
+    background: var(--surface-muted);
+    color: var(--text);
+    border: 1px solid var(--border);
+}
+.message.unread .bubble {
+    opacity: 0.55;
+}
+.error {
+    color: var(--danger);
+    margin: 4px 0;
+    font-size: 13px;
+}
+
+.activity {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(260px, 380px) 1fr;
+    gap: 16px;
+    padding-top: 12px;
+}
+.run-list {
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-bottom: 16px;
+}
+.run-row {
+    display: grid;
+    grid-template-columns: auto auto 1fr auto;
+    gap: 8px;
+    align-items: center;
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    cursor: pointer;
+}
+.run-row:hover {
+    background: var(--surface-muted);
+}
+.run-row.active {
+    background: var(--surface);
+    border-color: var(--border);
+}
+.run-time,
+.run-tokens {
+    font-size: 12px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+.run-trigger {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.status {
+    font-size: 12px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--surface-muted);
+    white-space: nowrap;
+}
+.status[data-status='completed'] {
+    color: var(--ok);
+}
+.status[data-status='failed'] {
+    color: var(--danger);
+}
+.status[data-status='running'],
+.status[data-status='superseded'],
+.status[data-status='interrupted'] {
+    color: var(--warn);
+}
+.more {
+    margin-top: 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: transparent;
+    padding: 6px;
+    cursor: pointer;
+}
+.run-detail {
+    overflow-y: auto;
+    padding-bottom: 24px;
+}
+.run-detail h2 {
+    font-size: 17px;
+    margin: 0 0 8px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.run-detail header dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 20px;
+    margin: 0 0 12px;
+    font-size: 13px;
+}
+.run-detail header dl div {
+    display: flex;
+    gap: 6px;
+}
+.run-detail header dt {
+    color: var(--text-muted);
+}
+.run-detail header dd {
+    margin: 0;
+}
+.steps {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.step {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 12px;
+}
+.step-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: baseline;
+    font-size: 13px;
+}
+.step-kind {
+    font-weight: 600;
+}
+.step-name {
+    font-family: ui-monospace, monospace;
+}
+.step-meta {
+    color: var(--text-muted);
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+}
+.step-text {
+    margin: 4px 0 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.step-text.muted {
+    color: var(--text-muted);
+}
+.step-warning {
+    margin: 4px 0 0;
+    color: var(--warn);
+}
+.step-block {
+    margin-top: 8px;
+}
+.step-block h4 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-muted);
+}
+.step-block code {
+    font-family: ui-monospace, monospace;
+    color: var(--text);
+}
+.arguments {
+    margin: 4px 0 0;
+    padding: 6px 10px;
+    border-left: 2px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.arguments div {
+    display: flex;
+    gap: 12px;
+}
+.arguments dt {
+    flex: none;
+    min-width: 4em;
+    color: var(--text-muted);
+}
+.arguments dd {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.final-text {
+    margin-top: 16px;
+}
+.final-text h3 {
+    font-size: 14px;
+    color: var(--text-muted);
+    margin: 0 0 4px;
+}
+.final-text p {
+    margin: 0;
+    white-space: pre-wrap;
+}
+.run-placeholder {
+    align-self: center;
+}
+
+@media (max-width: 720px) {
+    .activity {
+        grid-template-columns: 1fr;
+        grid-template-rows: minmax(0, 40%) 1fr;
+    }
+    .message {
+        max-width: 88%;
+    }
+}

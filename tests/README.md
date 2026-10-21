@@ -21,6 +21,8 @@
 | `scripts/runtime/` | LLBot、PMHQ 等进程入口 |
 | `scripts/probes/` | 探针脚本的语料、捕获、终止与清理逻辑 |
 | `config/` | Koishi 配置、默认值、环境变量与重载契约 |
+| `core/` | `src/core/` 外循环的调度、运行循环与工具契约 |
+| `host/` | `src/host/` 的 SQLite 存储、模型客户端与 HTTP 接口 |
 | `architecture/` | 静态模块与命令边界 |
 | `integration/` | 跨插件协作、ChatLuna 适配、功能菜单与校园命令协作 |
 | `support/` | 多个业务模块共用的最小准备工具 |
