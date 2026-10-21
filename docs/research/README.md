@@ -4,6 +4,11 @@
 
 | 日期 | 主题 |
 | --- | --- |
+| 2026-10-22 | [运行中途收到新消息的处理](mid-turn-input-2026-10-22.md) |
+| 2026-10-21 | [外循环 V1 实施计划](outer-loop-v1-plan-2026-10-21.md) |
+| 2026-10-21 | [移除 Koishi 的迁移方案](koishi-removal-2026-10-21.md) |
+| 2026-10-21 | [个人常驻智能体设计](always-on-outer-loop-2026-10-21.md) |
+| 2026-10-21 | [Grok Bot 与 Dots 的常驻智能体设计调研](always-on-agent-products-2026-10-21.md) |
 | 2026-10-07 | [异环功能与数据来源调研](nte-features-2026-10-07.md) |
 | 2026-09-27 | [命令上下文接入的设计依据](command-context-integration-2026-09-27.md) |
 | 2026-09-24 | [ChatLuna 原生实现与迁移设计](chatluna-native-core-2026-09-24.md) |
