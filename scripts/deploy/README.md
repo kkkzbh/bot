@@ -104,9 +104,9 @@ scripts/deploy/deploy.sh km6
 
 普通插件设置和自然触发使用原生配置页。`${{ env.NAME }}` 引用的部署密钥存于 `/opt/qqbot/shared/.env.server`，通过 SSH 编辑；配置页填写的显式值优先于这些表达式。模型、预设和智能体文档继续使用各自的持久化存储。
 
-结构性配置变更通过 `scripts/deploy/migrations/` 中的显式迁移随部署执行，由 `prepare-console-config.mjs` 统一调用。生产配置完成某次迁移后，下一次发布删除该迁移及其测试；部署时若配置仍带有已退役迁移所处理的旧结构（`group:entry` 分组、`./dist/plugins/` 形式的插件键、自然触发 `configPath`），部署停止并提示先部署仍含该迁移的版本 `3ac9466`。`data/natural-trigger.json` 是早期自然触发设置的副本，运行时已不读取。
+结构性配置变更通过 `scripts/deploy/migrations/` 中的显式迁移随部署执行，由 `prepare-console-config.mjs` 统一调用。生产配置完成某次迁移后，下一次发布删除该迁移及其测试；当前没有待执行的迁移。部署时若配置仍带有已退役迁移所处理的旧结构，部署停止并提示先部署仍含该迁移的版本：`group:entry` 分组、`./dist/plugins/` 形式的插件键和自然触发 `configPath` 对应 `3ac9466`，独立的自然触发设置插件 `@qqbot/natural-trigger-config` 对应 `2a2dd54`。`data/natural-trigger.json` 是早期自然触发设置的副本，运行时已不读取。
 
-异环插件的首次接入通过 `add-nte-plugin.mjs` 添加，已有异环配置和群过滤器保持运维值。安装器为 `NTE_CREDENTIAL_KEK_PATH` 准备持久路径和权限；`NTE_PUBLIC_BASE_URL` 需设置为允许 `/nte/bind` 及其 `/api/*` 的 HTTPS 来源。域名和远程 Tunnel ingress 按首次配置步骤准备；安装器生成使用令牌文件的异环 systemd 单元，纳入应用生命周期、部署快照恢复与健康检查。功能配置和账号联调边界见[异环说明](../../docs/features/nte.md)。
+异环插件由运维配置持有，部署保留其别名、启停状态和群过滤器。安装器为 `NTE_CREDENTIAL_KEK_PATH` 准备持久路径和权限；`NTE_PUBLIC_BASE_URL` 需设置为允许 `/nte/bind` 及其 `/api/*` 的 HTTPS 来源。域名和远程 Tunnel ingress 按首次配置步骤准备；安装器生成使用令牌文件的异环 systemd 单元，纳入应用生命周期、部署快照恢复与健康检查。功能配置和账号联调边界见[异环说明](../../docs/features/nte.md)。
 
 自然触发的设置与监听合并为一个插件 `@qqbot/triggers-group-natural`。升级时，原 `@qqbot/natural-trigger-config` 条目保留别名、位置和全部设置并改用该插件，原监听条目删除；合并后的启用状态沿用原监听条目，监听条目已禁用或不存在时合并条目为禁用。监听条目自带非元数据设置时部署停止。回复插件把该插件提供的设置视为可选：插件禁用时，未提及机器人的群语音不进入转写，其余回复功能不受影响。
 

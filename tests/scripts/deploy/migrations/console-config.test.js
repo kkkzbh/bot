@@ -30,11 +30,12 @@ describe('native Console configuration deployment', () => {
   });
 
   it.each([
-    ['the group:entry plugin group', template.replace('group:qqbot', 'group:entry')],
-    ['path-based local plugin keys', template + '    ./dist/plugins/reply:voice: {}\n'],
-    ['a natural trigger configPath', template + '    "@qqbot/natural-trigger-config:natural-trigger-config":\n      configPath: ./.runtime/natural-trigger.json\n'],
-  ])('stops a deployment over a config that still uses %s', (layout, configured) => {
-    expect(() => prepareConsoleConfig(configured, template)).toThrow(`still uses ${layout}`);
+    ['the group:entry plugin group', '3ac9466', template.replace('group:qqbot', 'group:entry')],
+    ['path-based local plugin keys', '3ac9466', template + '    ./dist/plugins/reply:voice: {}\n'],
+    ['a natural trigger configPath', '3ac9466', template + '    "@qqbot/natural-trigger-config:natural-trigger-config":\n      configPath: ./.runtime/natural-trigger.json\n'],
+    ['the separate natural trigger settings plugin', '2a2dd54', template + '    "@qqbot/natural-trigger-config:natural-trigger-config":\n      enabled: true\n'],
+  ])('stops a deployment over a config that still uses %s', (layout, release, configured) => {
+    expect(() => prepareConsoleConfig(configured, template)).toThrow(`still uses ${layout}, whose migration was retired; deploy release ${release} first.`);
   });
 
   it('rewrites the next application config in place from the installer command line', () => {

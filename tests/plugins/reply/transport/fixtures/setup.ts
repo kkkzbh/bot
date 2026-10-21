@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, vi } from 'vitest';
 import { resetSharedReplyTransportCapabilityCaches } from '../../../../../src/plugins/reply/voice/output.js';
 
-vi.mock('../../../../../src/plugins/reply/delivery/migrate-native-history.js', () => ({ migrateDeliveryMarkers: async () => { } }));
-
 vi.mock('../../../../../src/plugins/reply/native-chat.js', () => ({
   prepareNativeInput: async () => { },
   registerNativeChat: (ctx: any, delivery: any) => { ctx.nativeDelivery = delivery; return () => { }; },

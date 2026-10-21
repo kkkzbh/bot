@@ -1,4 +1,3 @@
-import { migrateDeliveryMarkers } from '../../../../src/plugins/reply/delivery/migrate-native-history.js';
 import { reconcileNativeHistory } from '../../../../src/plugins/reply/native-history.js';
 import { AIMessage, HumanMessage, type BaseMessage } from '@langchain/core/messages';
 import type SQLiteDriver from '@koishijs/plugin-database-sqlite';
@@ -46,8 +45,8 @@ it('recovers an old delivery through SQLite while preserving successor fields an
     await history.addMessages([
       new HumanMessage('prefix'),
       new AIMessage('previous answer'),
-      new HumanMessage({ content: 'request', response_metadata: { chatluna: { requestId: 'request' } } }),
-      new AIMessage({ content: 'raw response', response_metadata: { chatluna: { requestId: 'request' } } }),
+      new HumanMessage({ content: 'request', additional_kwargs: { qqbot_request_id: 'request' } }),
+      new AIMessage({ content: 'raw response', additional_kwargs: { qqbot_delivery_request: 'request' } }),
     ]);
     const writer = await createChatLunaHistoryWriter({
       database: ctx.database as never,
@@ -79,12 +78,9 @@ it('recovers an old delivery through SQLite while preserving successor fields an
     await checkpointStore.confirmUnit(checkpoint, unit, ['receipt']);
     await checkpointStore.beginReconciliation(checkpoint, 'confirmed');
     await checkpointStore.markReconciliationFailed(checkpoint, new Error('interrupted before reconciliation'));
-    await migrateDeliveryMarkers(ctx);
     history = new KoishiChatMessageHistory(ctx, 'conversation', 100, {} as never);
     await history.loadConversation();
     const before = raw.prepare('SELECT * FROM chatluna_message ORDER BY rowid').all();
-    await migrateDeliveryMarkers(ctx);
-    expect(raw.prepare('SELECT * FROM chatluna_message ORDER BY rowid').all()).toEqual(before);
     const result = await recoverReplyDeliveryCheckpoints({
       store: checkpointStore,
       reconcileHistory: (input) => reconcileNativeHistory(ctx, { conversationId: 'conversation', requestId: input.requestId }, input.confirmedVisibleText),

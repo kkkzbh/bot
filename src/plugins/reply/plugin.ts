@@ -45,7 +45,6 @@ import {
   assertExplicitModalityInvariant,
   ExplicitModalityInvariantError,
 } from './modality/explicit-invariant.js';
-import { migrateDeliveryMarkers } from './delivery/migrate-native-history.js';
 import { registerNativeChat, prepareNativeInput, compressNativeHistory } from './native-chat.js';
 import { ownsQqReplyTransport } from './native-invocation.js';
 import { reconcileNativeHistory } from './native-history.js';
@@ -1088,7 +1087,6 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   ctx.on('ready', async () => {
     ensureReplyRuntimeMiddlewaresRegistered();
-    await migrateDeliveryMarkers(ctx);
     const recovery = await recoverPersistedReplyDeliveries();
     if (recovery.scanned > 0) {
       logger.warn(

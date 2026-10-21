@@ -11,7 +11,6 @@ import { MemoryConsolidator } from './consolidation.js';
 import { recallForTurn } from './context.js';
 import { EmbeddingClient } from './embedding-client.js';
 import { MemoryMessageLog } from './message-log.js';
-import { dropRetiredMemoryTables } from './retired-tables.js';
 import { ensureMemoryTables } from './schema.js';
 import { MemorySegmenter, nextNightlyAt } from './segmenter.js';
 import { MemoryStore } from './store.js';
@@ -103,12 +102,6 @@ export function apply(ctx: Context, config: Config): void {
     }
   };
   ctx.on('ready', async () => {
-    try {
-      const dropped = dropRetiredMemoryTables(ctx.database);
-      if (dropped.length) logger.info('dropped %d retired memory tables: %s', dropped.length, dropped.join(', '));
-    } catch (error) {
-      logger.warn('retired memory table cleanup failed: %s', describe(error));
-    }
     await maintain();
     await worker?.start().catch((error) => logger.warn('memory worker start failed: %s', describe(error)));
   });
