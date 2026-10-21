@@ -1960,17 +1960,6 @@ export function buildSubitemScoreLookParamsFromThisTermRow(row: HbuJwThisTermSco
   }, row.courseName);
 }
 
-export function buildSubitemScoreLookParamsFromScoreRow(row: HbuJwScoreRow): HbuJwSubitemScoreLookParams {
-  const id = isRecord(row.id) ? row.id : {};
-  return requireSubitemScoreLookParams({
-    zxjxjhh: id.executiveEducationPlanNumber,
-    kch: id.courseNumber,
-    kxh: id.coureSequenceNumber,
-    kssj: id.startTime ?? row.examTime,
-    kcsxdm: row.xkcsxdm ?? row.courseAttributeCode,
-  }, row.courseName);
-}
-
 function requireSubitemScoreLookParams(input: Record<keyof HbuJwSubitemScoreLookParams, unknown>, courseName: unknown): HbuJwSubitemScoreLookParams {
   const params = {
     zxjxjhh: readRequiredParam(input.zxjxjhh, 'zxjxjhh', courseName),

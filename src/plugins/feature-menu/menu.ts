@@ -1,7 +1,6 @@
 import type { NativeFeatureReply } from '../../types/native-feature-chat.js';
 import {
   buildFeatureMenuReply,
-  renderFeatureMenuHtml,
   renderFeatureMenuImage,
   type FeatureMenuPuppeteerLike,
   type FeatureMenuView,
@@ -63,10 +62,6 @@ export function buildFeatureIndexMenuView(): FeatureMenuView {
       },
     ],
   };
-}
-
-export function renderFeatureIndexMenuHtml(view = buildFeatureIndexMenuView()): string {
-  return renderFeatureMenuHtml(view);
 }
 
 export function renderFeatureIndexMenuImage(

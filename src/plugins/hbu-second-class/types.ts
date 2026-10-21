@@ -78,13 +78,6 @@ export interface SecondClassSignResult {
   message: string;
 }
 
-export interface SecondClassQuerySnapshot<T = unknown> {
-  data: T;
-  source: 'remote' | 'database';
-  fetchedAt: number;
-  failureReason?: string;
-}
-
 export class SecondClassApiError extends Error {
   constructor(
     message: string,

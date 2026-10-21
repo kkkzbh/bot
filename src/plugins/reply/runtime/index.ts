@@ -1,5 +1,4 @@
 import type { TurnInput } from '../pipeline/types.js';
-import type { OutboundMessageSegment } from '../../../shared/outbound/index.js';
 
 export type ReplyRunState = 'computing' | 'computed' | 'sending';
 export type ReplyRunMode = 'interrupt' | 'queue';
@@ -937,8 +936,4 @@ export class ReplyRuntime {
       consumed: false,
     };
   }
-}
-
-export function cloneSegment(segment: OutboundMessageSegment): OutboundMessageSegment {
-  return { ...segment };
 }

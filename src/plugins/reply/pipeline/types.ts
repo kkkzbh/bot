@@ -12,7 +12,6 @@ export const REPLY_ROUTES = [
 
 export type ReplyRoute = (typeof REPLY_ROUTES)[number];
 export type ReplyToolRouteProfile = Extract<ReplyRoute, 'agent'>;
-export type PromptAssemblyRouteProfile = ReplyToolRouteProfile | 'automation';
 
 export type TurnInputImageReference = string | {
   url: string;

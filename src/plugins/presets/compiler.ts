@@ -13,7 +13,6 @@ import {
     CompiledMessageContent,
     CompiledPreset,
     CompiledRolePreset,
-    ContextPresetBlock,
     ContextPresetCompileError,
     ContextPresetDefinitionV1,
     ContextPresetDefinitionV1Schema,
@@ -26,14 +25,6 @@ import {
     RolePresetDefinitionV1Schema,
     RuntimeContextBlockType
 } from '../../shared/presets/schema.js'
-
-type OptionalContextBlock = Exclude<
-    ContextPresetBlock,
-    | { type: 'role' }
-    | { type: 'currentInput' }
-    | { type: 'agentScratchpad' }
-    | { type: 'modelOutput' }
->
 
 function compileContent(
     content: string | PresetContentBlock[]
@@ -269,34 +260,6 @@ export function allocateContextBudgets(
     }
 }
 
-export function allocateBlockBudgets(
-    definition: ContextPresetDefinitionV1,
-    demands: ReadonlyMap<string, number>,
-    available: number
-) {
-    const budgets = new Map<string, number>()
-    let remaining = available
-    const blocks = (
-        definition.blocks.filter(
-            (block) =>
-                'budgetPriority' in block &&
-                block.type !== 'agentScratchpad' &&
-                block.enabled
-        ) as OptionalContextBlock[]
-    ).sort(
-        (left, right) =>
-            left.budgetPriority - right.budgetPriority ||
-            definition.blocks.indexOf(left) - definition.blocks.indexOf(right)
-    )
-    for (const block of blocks) {
-        const demand = demands.get(block.id) ?? 0
-        const capacity = Math.min(demand, block.maxTokens ?? demand, remaining)
-        budgets.set(block.id, capacity)
-        remaining -= capacity
-    }
-    return { budgets, remaining }
-}
-
 export function previewContextPreset(
     definition: ContextPresetDefinitionV1,
     role: CompiledRolePreset | undefined,
@@ -385,35 +348,5 @@ export function previewContextPreset(
         outputBudgetTokens: compiled.promptConfig.maxOutputToken
     }
 }
-
-export const EMPTY_ROLE_PRESET = compileRolePreset(
-    {
-        schemaVersion: 1,
-        id: 'empty',
-        displayName: 'Empty',
-        messages: []
-    },
-    { source: 'ephemeral', raw: '' }
-)
-export const EMPTY_PRESET = compileContextPreset(
-    {
-        schemaVersion: 1,
-        id: 'empty',
-        displayName: 'Empty',
-        aliases: [],
-        blocks: [
-            { id: 'role', type: 'role', rolePresetId: 'empty' },
-            { id: 'input', type: 'currentInput', inputFormat: null },
-            {
-                id: 'output',
-                type: 'modelOutput',
-                maxOutputTokens: 1024,
-                postHandler: null
-            }
-        ]
-    },
-    EMPTY_ROLE_PRESET,
-    { source: 'ephemeral', raw: '' }
-)
 
 export * from '../../shared/presets/schema.js'

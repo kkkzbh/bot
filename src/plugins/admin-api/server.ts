@@ -420,10 +420,6 @@ export function parseEnvValue(rawValue: string): string {
   return trimmed;
 }
 
-export function readManagedEnvFromContent(content: string): Record<string, string> {
-  return mergeManagedEnvRecords(readManagedEnvPatchFromContent(content));
-}
-
 export function readManagedEnvPatchFromContent(content: string): Partial<Record<string, string>> {
   const result: Partial<Record<string, string>> = {};
   for (const line of parseEnvLines(content)) {

@@ -203,7 +203,6 @@ export const emptyResponseSchema = z.void();
 
 export const presetIdSchema = PresetIdSchema;
 export const presetSourceSchema = z.enum(['bundled', 'runtime']);
-export const rolePresetDefinitionV1Schema = RolePresetDefinitionV1Schema;
 function rejectChatLunaLongMemoryBlock(
   preset: z.infer<typeof ContextPresetDefinitionV1Schema>,
   context: z.RefinementCtx,

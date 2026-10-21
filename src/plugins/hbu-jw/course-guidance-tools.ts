@@ -8,12 +8,6 @@ import { HbuJwUserError, type OwnerIdentity } from './types.js';
 export const HBU_JW_COURSE_GUIDANCE_CONTEXT_TOOL = 'hbu_jw_course_guidance_context';
 export const HBU_JW_COURSE_OFFERINGS_TOOL = 'hbu_jw_course_offerings';
 export const HBU_JW_VALIDATE_COURSE_RECOMMENDATION_TOOL = 'hbu_jw_validate_course_recommendation';
-export const HBU_JW_COURSE_GUIDANCE_TOOL_SEQUENCE = [
-  HBU_JW_COURSE_GUIDANCE_CONTEXT_TOOL,
-  HBU_JW_COURSE_OFFERINGS_TOOL,
-  HBU_JW_VALIDATE_COURSE_RECOMMENDATION_TOOL,
-] as const;
-
 interface ChatLunaPlatformLike {
   registerTool(name: string, tool: ChatLunaTool): () => void;
 }

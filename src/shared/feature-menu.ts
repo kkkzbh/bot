@@ -121,7 +121,7 @@ export async function renderFeatureMenuImage(
   }
 }
 
-export function renderFeatureMenuHtml(view: FeatureMenuView): string {
+function renderFeatureMenuHtml(view: FeatureMenuView): string {
   const columns = view.columns === 3 ? 3 : 2;
   return `<!doctype html>
 <html lang="zh-CN">

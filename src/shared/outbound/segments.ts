@@ -4,7 +4,6 @@ const MIN_SMART_SEND_DELAY_MS = 2000;
 const MAX_SMART_SEND_DELAY_MS = 4000;
 const NON_TEXT_SEGMENT_DELAY_MS = 2500;
 const META_LEAK_REPLACEMENT_TEXT = '你在说什么怪话……我听不懂';
-const bypassSplitOptions = new WeakSet<Universal.SendOptions>();
 const LEAKED_REASONING_LINE_PATTERN =
   /(根据(?:之前|以上|当前)?的?对话|根据我的身份设定|用户(?:让我|让我去|让我搜|只说|曾(?:经)?|问|想|没有|没说)|我(?:需要|得|先|要|应该)(?:确认|判断|看看|先确认|以角色身份自然回应)|没有指定(?:具体)?(?:搜索)?内容|确认用户想让|搜索什么具体内容|不应该有特殊的技术能力|搜索工具(?:似乎|好像)?(?:不可用|有问题|出问题))/;
 const LEAKED_REASONING_MARKER_PATTERN =
@@ -236,13 +235,7 @@ export function resolveReplyActorKey(session: SessionStrandLike): string | null 
 }
 
 export function createBypassLineSplitOptions(session?: Session): Universal.SendOptions {
-  const options: Universal.SendOptions = session ? { session } : {};
-  bypassSplitOptions.add(options);
-  return options;
-}
-
-export function shouldBypassLineSplit(options: Universal.SendOptions): boolean {
-  return bypassSplitOptions.has(options);
+  return session ? { session } : {};
 }
 
 export function createBotMessageDispatchers(
@@ -310,12 +303,6 @@ export function normalizeMention(mention: ReplyMention): ReplyMention | null {
       };
 }
 
-export function renderMentionVisibleText(mention: ReplyMention): string {
-  const normalized = normalizeMention(mention);
-  if (!normalized) return '';
-  return normalized.content ? `@${normalized.userId} ${normalized.content}` : `@${normalized.userId}`;
-}
-
 function normalizeReplyMessageParts(parts: ReplyMessagePart[]): ReplyMessagePart[] {
   const normalized: ReplyMessagePart[] = [];
 
@@ -379,19 +366,6 @@ export function renderModelFacingMessageText(message: { parts: ReplyMessagePart[
     .filter((part): part is Extract<ReplyMessagePart, { kind: 'at' }> => part.kind === 'at')
     .map((part) => part.userId);
   return mentionedIds.length ? `（提及用户：${mentionedIds.join('、')}）` : '';
-}
-
-export function createMentionMessageContent(
-  mention: ReplyMention,
-  options: { separator?: 'space' | 'newline' | 'none' } = {},
-): BotMessageContent {
-  const normalized = normalizeMention(mention);
-  if (!normalized) return [];
-  if (!normalized.content) return h.at(normalized.userId);
-
-  const separator = options.separator ?? 'space';
-  const prefix = separator === 'newline' ? '\n' : separator === 'none' ? '' : ' ';
-  return [h.at(normalized.userId), h.text(`${prefix}${normalized.content}`)];
 }
 
 export function createMessageMessageContent(message: { parts: ReplyMessagePart[] }): BotMessageContent {
@@ -595,10 +569,6 @@ function stripManualMentionTokens(message: string): string {
     .trim();
 }
 
-export function sanitizeStructuredReplySegmentContent(rawContent: string): string {
-  return sanitizeStructuredReplyText(rawContent, 'message');
-}
-
 export function createTextOutboundSegments(message: string): OutboundMessageSegment[] {
   return normalizeSplitChunkToSegments(message);
 }
@@ -676,36 +646,6 @@ export function buildOutboundMessagePlanFromReplyPlan(plan: ReplyTransportPlan):
   return { segments };
 }
 
-export function renderOutboundMessageSegmentsHistoryText(segments: OutboundMessageSegment[]): string {
-  return segments
-    .map((segment) => {
-      if (segment.kind === 'sticker-block') {
-        return `（发送表情包：${segment.content}）`;
-      }
-
-      if (segment.kind === 'voice-block') {
-        return `（发送语音：${segment.content}）`;
-      }
-
-      if (segment.kind === 'image-block') {
-        return segment.alt ? `（发送图片：${segment.alt}）` : '（发送图片）';
-      }
-
-      if (segment.kind === 'message-block') {
-        return renderMessageVisibleText(segment);
-      }
-
-      if (segment.kind === 'structured-block') {
-        return segment.content;
-      }
-
-      return segment.content;
-    })
-    .filter((segment) => segment.trim().length > 0)
-    .join('\n')
-    .trim();
-}
-
 export async function dispatchOutboundMessagePlan(
   plan: OutboundMessagePlan,
   sendSegment: (segment: OutboundMessageSegment) => Promise<unknown>,
@@ -731,47 +671,6 @@ export async function dispatchOutboundMessagePlan(
           )
         : NON_TEXT_SEGMENT_DELAY_MS;
     await sleep(delayMs, options.abortSignal);
-  }
-}
-
-export async function dispatchNormalizedOutboundMessageWithMention(
-  message: NormalizedOutboundMessage,
-  mentionUserId: string,
-  sendWhole: (content: BotMessageContent) => Promise<unknown>,
-  sendLine: (line: BotMessageContent) => Promise<unknown>,
-): Promise<void> {
-  const normalizedUserId = mentionUserId.trim();
-  if (!normalizedUserId) {
-    await dispatchNormalizedOutboundMessage(message, sendWhole, sendLine);
-    return;
-  }
-
-  if (message.mode === 'preserve') {
-    const content = message.content.trim();
-    if (!content) {
-      await sendWhole(createMentionMessageContent({ userId: normalizedUserId }));
-      return;
-    }
-    await sendWhole(createMentionMessageContent({ userId: normalizedUserId, content }, { separator: 'newline' }));
-    return;
-  }
-
-  const content = message.content.trim();
-  if (!content) {
-    await sendWhole(createMentionMessageContent({ userId: normalizedUserId }));
-    return;
-  }
-
-  const lines = splitMessageByLines(content);
-  if (!lines.length) {
-    await sendWhole(createMentionMessageContent({ userId: normalizedUserId }));
-    return;
-  }
-
-  await sendWhole(createMentionMessageContent({ userId: normalizedUserId, content: lines[0]! }, { separator: 'space' }));
-
-  for (let index = 1; index < lines.length; index += 1) {
-    await sendLine(lines[index]!);
   }
 }
 

@@ -1,5 +1,4 @@
 export * from './capability-verifier.js';
-export * from './connection-identity.js';
 export * from './errors.js';
 export * from './openai-executor.js';
 export * from './resolver.js';

@@ -1,14 +1,3 @@
-import type {
-  ClearConversationHistoryResult,
-  ClearConversationHistoryTarget,
-  DeleteConversationRoomResult,
-  DeleteConversationRoomTarget,
-} from './feature-policy.js';
-import type {
-  ToolOverrideInput,
-  ToolOverrideRecord,
-} from './tool-policy.js';
-
 export type ServiceAction = 'start' | 'stop' | 'restart' | 'enable';
 
 export type BotServiceRuntimeState = 'healthy' | 'degraded' | 'stopped' | 'unknown';
@@ -250,10 +239,6 @@ export interface SaveTtsSettingsResponse {
   };
 }
 
-export interface ProbeTtsHealthResponse {
-  health: AdminTtsHealthSnapshot;
-}
-
 export interface SynthesizeTtsSampleRequest {
   text: string;
   style: AdminTtsStyleId;
@@ -276,33 +261,3 @@ export interface CodexAuthState {
   attempt: CodexAuthAttempt | null;
 }
 
-export interface CopilotAuthStartResponse extends CopilotAuthState {}
-export interface CopilotAuthPollResponse extends CopilotAuthState {}
-export interface CopilotAuthStatusResponse extends CopilotAuthState {}
-export interface CopilotAuthCancelResponse extends CopilotAuthState {}
-export interface CopilotAuthLogoutResponse extends CopilotAuthState {}
-export interface CodexAuthStartResponse extends CodexAuthState {}
-export interface CodexAuthPollResponse extends CodexAuthState {}
-export interface CodexAuthStatusResponse extends CodexAuthState {}
-export interface CodexAuthCancelResponse extends CodexAuthState {}
-export interface CodexAuthLogoutResponse extends CodexAuthState {}
-
-export interface SaveToolOverridesRequest {
-  overrides: ToolOverrideInput[];
-}
-
-export interface SaveToolOverridesResponse {
-  overrides: ToolOverrideRecord[];
-}
-
-export interface ClearConversationHistoryRequest extends ClearConversationHistoryTarget {}
-
-export interface ClearConversationHistoryResponse {
-  result: ClearConversationHistoryResult;
-}
-
-export interface DeleteConversationRoomRequest extends DeleteConversationRoomTarget {}
-
-export interface DeleteConversationRoomResponse {
-  result: DeleteConversationRoomResult;
-}

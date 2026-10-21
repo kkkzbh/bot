@@ -444,18 +444,10 @@ export interface PresetPostHandlerConfig {
     variables: Record<string, string>
 }
 
-export interface MatchedLoreEntry {
-    entry: LoreEntry
-    presetEntryIndex: number
-    blockId: string
-}
 export interface AuthorsNote {
     blockId: string
     content: string
     maxTokens: number | null
-}
-export interface PresetKnowledgeMetadata {
-    blockId: string
 }
 export type PresetSource = 'bundled' | 'runtime' | 'ephemeral'
 export interface CompiledRolePreset {

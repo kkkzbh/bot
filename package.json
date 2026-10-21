@@ -31,7 +31,6 @@
     "@koishijs/plugin-database-sqlite": "4.7.0",
     "@koishijs/plugin-http": "0.6.3",
     "@koishijs/plugin-logger": "2.6.9",
-    "@koishijs/plugin-proxy-agent": "^0.3.3",
     "@koishijs/plugin-sandbox": "3.4.2",
     "@koishijs/plugin-server": "3.2.9",
     "@koishijs/plugin-status": "7.4.10",

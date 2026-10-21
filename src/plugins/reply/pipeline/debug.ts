@@ -1,4 +1,3 @@
-import type { Logger } from 'koishi';
 import {
   resolveChatLunaRoomLike,
   type QqbotChatLunaContextOptionsLike,
@@ -48,19 +47,4 @@ export function buildReplyPlanDebugPayload(
     preset: trimOptionalText(room?.preset) ?? null,
     ...details,
   };
-}
-
-export function logReplyPlanDebug(
-  logger: Pick<Logger, 'warn'>,
-  context: MiddlewareContextLike,
-  stage: string,
-  details: Record<string, unknown>,
-): void {
-  logger.warn(
-    '%s',
-    formatStructuredLogBlock(
-      'reply-plan-debug',
-      buildReplyPlanDebugPayload(context, { stage, ...details }),
-    ),
-  );
 }
