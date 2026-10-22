@@ -4,6 +4,7 @@
  * 本文件只定义"名词"：事件、运行、运行步骤、发送记录、笔记和用量。所有时间字段都是
  * Unix 毫秒时间戳；所有 `id` 都是随机 UUID。具体存储由宿主实现（见 `src/host/sqlite-store.ts`）。
  */
+import type { ModelMessage, ModelToolSpec } from '../model.js';
 
 /**
  * 入站事件的来源。信任判断只看来源，绝不看文本内容。
@@ -205,6 +206,11 @@ export type RunStepDetail =
           readonly finishReason: string | null;
           /** 命中提供方提示词缓存的输入 tokens；提供方不报告时为 null。 */
           readonly cachedInputTokens: number | null;
+          /**
+           * 这次调用交给模型的消息条数，含系统提示词。输入就是运行上下文（见
+           * {@link RunPrompt}）的前这么多条；保存上下文之前的旧步骤没有这个字段。
+           */
+          readonly inputMessages?: number;
       }
     | {
           /** 工具步骤。 */
@@ -227,6 +233,74 @@ export type RunStepDetail =
 
 /** 追加运行步骤时需要提供的字段；序号由存储分配。 */
 export type NewRunStep = Omit<RunStepRecord, 'seq'>;
+
+/** 系统提示词中的一个分段。 */
+export interface PromptSection {
+    /** 分段名，用于生成摘要和排查。 */
+    readonly name: string;
+    /** 分段正文。 */
+    readonly text: string;
+}
+
+/**
+ * 运行上下文引用的一条对话历史。
+ *
+ * - `event`：已读的主人消息或停止记录。
+ * - `outbound`：智能体发出的消息。
+ */
+export type HistoryRef =
+    | { readonly type: 'event'; readonly id: string }
+    | { readonly type: 'outbound'; readonly id: string };
+
+/**
+ * 一次运行开始时加载的上下文。
+ *
+ * 系统提示词分段和工具说明大多每次相同，存储按内容只保存一份；对话历史只记引用，正文
+ * 来自事件和发送记录。
+ */
+export interface NewRunPrompt {
+    /** 系统提示词分段，按顺序拼接成系统消息。 */
+    readonly sections: readonly PromptSection[];
+    /** 交给模型的工具说明。 */
+    readonly tools: readonly ModelToolSpec[];
+    /** 放进上下文的对话历史，按交给模型的顺序排列。 */
+    readonly history: readonly HistoryRef[];
+}
+
+/**
+ * 读取出来的运行上下文。交给模型的消息依次是：系统提示词、`history`、`messages`。
+ */
+export interface RunPrompt {
+    /** 系统提示词分段。 */
+    readonly sections: readonly PromptSection[];
+    /** 交给模型的工具说明。 */
+    readonly tools: readonly ModelToolSpec[];
+    /** 对话历史，按交给模型的顺序排列；引用的记录不存在时跳过。 */
+    readonly history: readonly ConversationItem[];
+    /** 运行中追加的消息：模型输出、工具结果和插话，按追加顺序排列。 */
+    readonly messages: readonly ModelMessage[];
+}
+
+/** 展开后的运行上下文中的一条消息。 */
+export interface RunContextMessage {
+    /** `history`：运行开始时加载的对话历史；`run`：运行中追加的消息。 */
+    readonly origin: 'history' | 'run';
+    /** 交给模型的消息。 */
+    readonly message: ModelMessage;
+}
+
+/**
+ * 展开后的运行上下文，供活动页查看。交给模型的消息依次是：系统提示词（各分段用空行
+ * 拼接）、`messages`。
+ */
+export interface RunContext {
+    /** 系统提示词分段。 */
+    readonly sections: readonly PromptSection[];
+    /** 交给模型的工具说明。 */
+    readonly tools: readonly ModelToolSpec[];
+    /** 系统提示词之后的消息，按交给模型的顺序排列。 */
+    readonly messages: readonly RunContextMessage[];
+}
 
 /**
  * 发送记录的状态。
@@ -439,6 +513,30 @@ export interface CoreStore {
      * @returns 按序号排列的步骤。
      */
     listRunSteps(runId: string): RunStepRecord[];
+
+    /**
+     * 保存一次运行开始时加载的上下文。
+     *
+     * @param runId - 运行编号。
+     * @param prompt - 系统提示词分段、工具说明和对话历史引用。
+     */
+    saveRunPrompt(runId: string, prompt: NewRunPrompt): void;
+
+    /**
+     * 追加一条运行中交给模型的消息，序号自动递增。
+     *
+     * @param runId - 运行编号。
+     * @param message - 模型输出、工具结果或插话。
+     */
+    appendRunMessage(runId: string, message: ModelMessage): void;
+
+    /**
+     * 读取一次运行的上下文。
+     *
+     * @param runId - 运行编号。
+     * @returns 运行上下文；运行没有保存上下文时为 null。
+     */
+    getRunPrompt(runId: string): RunPrompt | null;
 
     /**
      * 记录一条待送达的消息，状态为 `intent`。

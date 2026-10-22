@@ -5,9 +5,11 @@
  */
 import {
     buildSystemSections,
-    conversationMessages,
     digestSections,
+    historyMessage,
+    historyRef,
     localDate,
+    selectHistory,
     type AgentProfile,
 } from './agent/context.js';
 import type { AgentLimits } from './agent/limits.js';
@@ -20,6 +22,7 @@ import type {
     CoreStore,
     DailyUsage,
     OutboundRecord,
+    RunContext,
     RunError,
     RunRecord,
     RunStepRecord,
@@ -208,14 +211,49 @@ export class AgentRuntime {
     }
 
     /**
-     * 读取一次运行及其全部步骤。
+     * 读取一次运行、它的全部步骤和加载的上下文。
      *
      * @param id - 运行编号。
-     * @returns 运行和按序号排列的步骤；运行不存在时为 null。
+     * @returns 运行、按序号排列的步骤和展开后的上下文；运行不存在时为 null，运行没有保存
+     *   上下文时 `context` 为 null。
      */
-    run(id: string): { readonly run: RunRecord; readonly steps: RunStepRecord[] } | null {
+    run(id: string): {
+        readonly run: RunRecord;
+        readonly steps: RunStepRecord[];
+        readonly context: RunContext | null;
+    } | null {
         const run = this.store.getRun(id);
-        return run ? { run, steps: this.store.listRunSteps(id) } : null;
+        if (!run) {
+            return null;
+        }
+        return {
+            run,
+            steps: this.store.listRunSteps(id),
+            context: this.runContext(id),
+        };
+    }
+
+    /**
+     * 展开一次运行的上下文：把对话历史转成交给模型的消息，后面接运行中追加的消息。
+     *
+     * @param id - 运行编号。
+     * @returns 展开后的上下文；运行没有保存上下文时为 null。
+     */
+    private runContext(id: string): RunContext | null {
+        const prompt = this.store.getRunPrompt(id);
+        if (!prompt) {
+            return null;
+        }
+        const history = prompt.history.flatMap((item) => {
+            const message = historyMessage(item);
+            return message ? [{ origin: 'history' as const, message }] : [];
+        });
+        const added = prompt.messages.map((message) => ({ origin: 'run' as const, message }));
+        return {
+            sections: prompt.sections,
+            tools: prompt.tools,
+            messages: [...history, ...added],
+        };
     }
 
     /**
@@ -336,10 +374,16 @@ export class AgentRuntime {
             run,
             batch.map((event) => event.id),
         );
-        const history = conversationMessages(
+        const historyItems = selectHistory(
             this.store.listHistory(channel, this.options.historyItemLimit ?? 200),
             this.options.historyTokenBudget,
         );
+        this.store.saveRunPrompt(run.id, {
+            sections,
+            tools: this.tools.specs(),
+            history: historyItems.map(historyRef),
+        });
+        const history = historyItems.map((item) => historyMessage(item)!);
 
         let result: AgentLoopResult;
         try {

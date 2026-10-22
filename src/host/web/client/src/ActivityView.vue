@@ -168,7 +168,12 @@ onMounted(() => void load());
                 >
             </p>
             <ol class="steps">
-                <RunStep v-for="step in detail.steps" :key="step.seq" :step="step" />
+                <RunStep
+                    v-for="step in detail.steps"
+                    :key="step.seq"
+                    :step="step"
+                    :context="detail.context"
+                />
             </ol>
             <section v-if="detail.run.finalText" class="final-text">
                 <h3>未发送的文本</h3>

@@ -3,7 +3,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { ModelMessage } from '../model.js';
-import type { ConversationItem, NoteRecord } from '../store/types.js';
+import type { ConversationItem, HistoryRef, NoteRecord, PromptSection } from '../store/types.js';
 
 /** 智能体的人设与主人信息，来自宿主读取的人设文件。 */
 export interface AgentProfile {
@@ -19,13 +19,7 @@ export interface AgentProfile {
     readonly timezone: string;
 }
 
-/** 系统提示词中的一个分段。 */
-export interface PromptSection {
-    /** 分段名，用于生成摘要和排查。 */
-    readonly name: string;
-    /** 分段正文。 */
-    readonly text: string;
-}
+export type { PromptSection };
 
 /** 生成系统提示词需要的输入。 */
 export interface SystemPromptInput {
@@ -100,7 +94,7 @@ export function digestSections(sections: readonly PromptSection[]): string {
 export const INTERRUPT_MARKER = '[主人中断了你上一轮的回复。]';
 
 /**
- * 把对话记录转成交给模型的历史消息。
+ * 从对话记录中选出交给模型的历史。
  *
  * 包含已读的主人消息、智能体实际发出的消息，以及主人停止运行的说明；系统提示只显示给
  * 主人，未读的主人消息留给读取它的运行，都不放进历史。从最新的一条往回取，直到用完
@@ -108,25 +102,26 @@ export const INTERRUPT_MARKER = '[主人中断了你上一轮的回复。]';
  *
  * @param items - 对话记录，按模型读到的顺序从旧到新排列，见 `CoreStore.listHistory`。
  * @param tokenBudget - 历史消息的估算 token 上限。
- * @returns 历史消息，按从旧到新排列。
+ * @returns 选中的对话记录，按从旧到新排列；用 {@link historyMessage} 转成模型消息。
  */
-export function conversationMessages(
+export function selectHistory(
     items: readonly ConversationItem[],
     tokenBudget: number,
-): ModelMessage[] {
-    const selected: ModelMessage[] = [];
+): ConversationItem[] {
+    const selected: ConversationItem[] = [];
     let used = 0;
     for (let index = items.length - 1; index >= 0; index -= 1) {
-        const message = toMessage(items[index]!);
+        const item = items[index]!;
+        const message = historyMessage(item);
         if (!message) {
             continue;
         }
-        const cost = estimateTokens(message.content ?? '');
+        const cost = estimateTokens(message.content);
         if (used + cost > tokenBudget && selected.length > 0) {
             break;
         }
         used += cost;
-        selected.push(message);
+        selected.push(item);
     }
     return selected.reverse();
 }
@@ -138,7 +133,9 @@ export function conversationMessages(
  * @returns 已读的主人消息转成 `user`，智能体发出的消息转成 `assistant`，主人停止运行转成
  *   一条 `user` 说明；系统提示和未读消息返回 null。
  */
-function toMessage(item: ConversationItem): (ModelMessage & { content: string }) | null {
+export function historyMessage(
+    item: ConversationItem,
+): (ModelMessage & { content: string }) | null {
     if (item.type === 'outbound') {
         return { role: 'assistant', content: item.outbound.text };
     }
@@ -149,6 +146,18 @@ function toMessage(item: ConversationItem): (ModelMessage & { content: string })
         return null;
     }
     return { role: 'user', content: item.event.text };
+}
+
+/**
+ * 生成对话记录的引用，保存在运行上下文里。
+ *
+ * @param item - 对话记录。
+ * @returns 事件或发送记录的编号。
+ */
+export function historyRef(item: ConversationItem): HistoryRef {
+    return item.type === 'event'
+        ? { type: 'event', id: item.event.id }
+        : { type: 'outbound', id: item.outbound.id };
 }
 
 /**

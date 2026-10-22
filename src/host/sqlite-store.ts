@@ -8,7 +8,7 @@
  * 写入，所以界面读到的总是最新状态；磁盘上的状态最多落后一批。`synchronous = NORMAL`
  * 下提交不等待磁盘同步，进程崩溃不丢已提交的数据，整机断电可能丢最后几批。
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync, type SQLInputValue, type StatementResultingChanges } from 'node:sqlite';
@@ -18,16 +18,21 @@ import type {
     CoreStore,
     DailyUsage,
     NewEvent,
+    HistoryRef,
     NewRun,
+    NewRunPrompt,
     NewRunStep,
     NoteRecord,
     OutboundRecord,
+    PromptSection,
     RunError,
     RunFinish,
+    RunPrompt,
     RunRecord,
     RunStepDetail,
     RunStepRecord,
 } from '../core/store/types.js';
+import type { ModelMessage, ModelToolSpec } from '../core/model.js';
 
 /** 查询返回的一行，键是列名。 */
 type Row = Record<string, SQLInputValue>;
@@ -42,6 +47,9 @@ type Row = Record<string, SQLInputValue>;
  *   在什么时候、以什么先后被读取。`claim_seq` 和到达序号共用同一个计数器，用来排出模型
  *   看到的顺序。已有的事件都视为已读，读取先后等于到达先后；主人消息能找到由它触发的
  *   运行时，补上运行编号。
+ * - 第 4 条：保存每次运行加载的上下文。`core_prompt_blob` 按内容的 SHA-256 保存系统提示词
+ *   分段和工具说明，相同内容只存一份；`core_run_prompt` 记录运行引用了哪些分段、哪份工具
+ *   说明和哪些对话历史；`core_run_message` 保存运行中追加的消息。
  */
 const MIGRATIONS: readonly string[] = [
     `
@@ -141,6 +149,26 @@ const MIGRATIONS: readonly string[] = [
     )
     WHERE source = 'owner' AND kind = 'message';
     CREATE INDEX core_event_unclaimed ON core_event (feed_seq) WHERE claimed_at IS NULL;
+    `,
+    `
+    CREATE TABLE core_prompt_blob (
+        hash TEXT PRIMARY KEY,
+        text TEXT NOT NULL
+    );
+
+    CREATE TABLE core_run_prompt (
+        run_id TEXT PRIMARY KEY REFERENCES core_run (id),
+        sections TEXT NOT NULL,
+        tools_hash TEXT NOT NULL REFERENCES core_prompt_blob (hash),
+        history TEXT NOT NULL
+    );
+
+    CREATE TABLE core_run_message (
+        run_id TEXT NOT NULL REFERENCES core_run (id),
+        seq INTEGER NOT NULL,
+        message TEXT NOT NULL,
+        PRIMARY KEY (run_id, seq)
+    );
     `,
 ];
 
@@ -558,6 +586,86 @@ export class SqliteCoreStore implements CoreStore {
     }
 
     /**
+     * {@inheritDoc CoreStore.saveRunPrompt}
+     *
+     * 实现：分段正文和工具说明按内容哈希写入 `core_prompt_blob`，已有的跳过；运行只记哈希
+     * 和对话历史引用。
+     */
+    saveRunPrompt(runId: string, prompt: NewRunPrompt): void {
+        this.transaction(() => {
+            const sections = prompt.sections.map((section) => ({
+                name: section.name,
+                hash: this.saveBlob(section.text),
+            }));
+            this.run(
+                `
+                    INSERT INTO core_run_prompt (run_id, sections, tools_hash, history)
+                    VALUES (?, ?, ?, ?)
+                `,
+                runId,
+                JSON.stringify(sections),
+                this.saveBlob(JSON.stringify(prompt.tools)),
+                JSON.stringify(prompt.history),
+            );
+        });
+    }
+
+    /**
+     * {@inheritDoc CoreStore.appendRunMessage}
+     */
+    appendRunMessage(runId: string, message: ModelMessage): void {
+        this.run(
+            `
+                INSERT INTO core_run_message (run_id, seq, message)
+                VALUES (
+                    ?,
+                    (SELECT COALESCE(MAX(seq), 0) + 1 FROM core_run_message WHERE run_id = ?),
+                    ?
+                )
+            `,
+            runId,
+            runId,
+            JSON.stringify(message),
+        );
+    }
+
+    /**
+     * {@inheritDoc CoreStore.getRunPrompt}
+     *
+     * 实现：按哈希取回分段正文和工具说明，按引用取回事件和发送记录。
+     */
+    getRunPrompt(runId: string): RunPrompt | null {
+        const row = this.get('SELECT * FROM core_run_prompt WHERE run_id = ?', runId);
+        if (!row) {
+            return null;
+        }
+        const sectionRefs = parseJson<{ name: string; hash: string }[]>(row.sections) ?? [];
+        const sections: PromptSection[] = sectionRefs.map((section) => ({
+            name: section.name,
+            text: this.getBlob(section.hash) ?? '',
+        }));
+        const historyRefs = parseJson<HistoryRef[]>(row.history) ?? [];
+        const history = historyRefs.flatMap((ref): ConversationItem[] => {
+            if (ref.type === 'event') {
+                const event = this.getEvent(ref.id);
+                return event ? [{ type: 'event', ts: event.ts, event }] : [];
+            }
+            const outbound = this.getOutbound(ref.id);
+            return outbound ? [{ type: 'outbound', ts: outbound.createdAt, outbound }] : [];
+        });
+        const messages = this.all(
+            'SELECT message FROM core_run_message WHERE run_id = ? ORDER BY seq',
+            runId,
+        ).map((message) => parseJson<ModelMessage>(message.message)!);
+        return {
+            sections,
+            tools: parseJson<ModelToolSpec[]>(this.getBlob(String(row.tools_hash))) ?? [],
+            history,
+            messages,
+        };
+    }
+
+    /**
      * {@inheritDoc CoreStore.createOutbound}
      *
      * 实现：在同一事务里分配到达序号并写入。
@@ -702,6 +810,29 @@ export class SqliteCoreStore implements CoreStore {
             "UPDATE core_counter SET value = value + 1 WHERE name = 'feed' RETURNING value",
         )!;
         return Number(row.value);
+    }
+
+    /**
+     * 按内容保存一段文本，相同内容只存一份。
+     *
+     * @param text - 文本。
+     * @returns 文本的 SHA-256 十六进制哈希。
+     */
+    private saveBlob(text: string): string {
+        const hash = createHash('sha256').update(text).digest('hex');
+        this.run('INSERT OR IGNORE INTO core_prompt_blob (hash, text) VALUES (?, ?)', hash, text);
+        return hash;
+    }
+
+    /**
+     * 按哈希读取保存的文本。
+     *
+     * @param hash - {@link SqliteCoreStore.saveBlob} 返回的哈希。
+     * @returns 文本；不存在时为 null。
+     */
+    private getBlob(hash: string): string | null {
+        const row = this.get('SELECT text FROM core_prompt_blob WHERE hash = ?', hash);
+        return row ? String(row.text) : null;
     }
 
     /**

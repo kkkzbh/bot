@@ -88,6 +88,12 @@ export async function runAgentLoop(
     let spent = 0;
     let sent = 0;
 
+    /** 把一条消息追加到上下文，同时保存到运行上下文里，活动页据此查看每次调用的输入。 */
+    const record = (message: ModelMessage): void => {
+        messages.push(message);
+        deps.store.appendRunMessage(run.id, message);
+    };
+
     /** 包一层 `deps.say`，统计本轮实际发出了几条消息，用来决定是否需要兜底发送。 */
     const say = async (text: string): Promise<OutboundRecord> => {
         const outbound = await deps.say(run, text);
@@ -105,6 +111,7 @@ export async function runAgentLoop(
         }
 
         const startedAt = deps.now();
+        const inputMessages = messages.length;
         let response: ModelResponse;
         try {
             response = await deps.model.complete(
@@ -158,6 +165,7 @@ export async function runAgentLoop(
                     })),
                     finishReason: response.finishReason,
                     cachedInputTokens: response.usage.cachedInputTokens ?? null,
+                    inputMessages,
                 },
                 error: null,
             });
@@ -171,7 +179,7 @@ export async function runAgentLoop(
             break;
         }
 
-        messages.push({ role: 'assistant', content: response.text, toolCalls: response.toolCalls });
+        record({ role: 'assistant', content: response.text, toolCalls: response.toolCalls });
         let endTurn = false;
         for (const call of response.toolCalls) {
             const toolStartedAt = deps.now();
@@ -193,13 +201,13 @@ export async function runAgentLoop(
                     ? { code: result.error.code, message: result.error.message }
                     : null,
             });
-            messages.push({ role: 'tool', toolCallId: call.id, content: result.content });
+            record({ role: 'tool', toolCallId: call.id, content: result.content });
             endTurn ||= result.endTurn;
         }
         if (signal.aborted) {
             return { status: 'interrupted', finalText };
         }
-        const steered = steer(input, deps, messages);
+        const steered = steer(input, deps, record);
         if (endTurn && steered === 0) {
             return { status: 'completed', finalText };
         }
@@ -243,17 +251,21 @@ export async function runAgentLoop(
  *
  * @param input - 当前运行。
  * @param deps - 用来取出新消息和记录步骤。
- * @param messages - 当前上下文，新消息作为 user 消息追加在末尾。
+ * @param record - 把一条消息追加到上下文末尾；新消息作为 user 消息追加。
  * @returns 插入的消息条数；没有新消息时为 0，也不记录步骤。
  */
-function steer(input: AgentLoopInput, deps: AgentLoopDeps, messages: ModelMessage[]): number {
+function steer(
+    input: AgentLoopInput,
+    deps: AgentLoopDeps,
+    record: (message: ModelMessage) => void,
+): number {
     const texts = deps.takeNewMessages(input.run);
     if (texts.length === 0) {
         return 0;
     }
     const at = deps.now();
     for (const text of texts) {
-        messages.push({ role: 'user', content: text });
+        record({ role: 'user', content: text });
     }
     deps.store.appendRunStep({
         runId: input.run.id,

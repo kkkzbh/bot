@@ -4,16 +4,28 @@
  * 数据类型直接复用 core 的定义，前后端不会各写一份。
  */
 import type { AgentLimits } from '../../../../core/agent/limits.js';
+import type { ModelMessage } from '../../../../core/model.js';
 import type {
     ConversationItem,
     DailyUsage,
     OutboundRecord,
     RecordedToolCall,
+    RunContext,
+    RunContextMessage,
     RunRecord,
     RunStepRecord,
 } from '../../../../core/store/types.js';
 
-export type { ConversationItem, OutboundRecord, RecordedToolCall, RunRecord, RunStepRecord };
+export type {
+    ConversationItem,
+    ModelMessage,
+    OutboundRecord,
+    RecordedToolCall,
+    RunContext,
+    RunContextMessage,
+    RunRecord,
+    RunStepRecord,
+};
 
 /** 运行列表中的一项。 */
 export interface RunSummary extends RunRecord {
@@ -27,6 +39,8 @@ export interface RunDetail {
     readonly run: RunRecord;
     /** 按序号排列的步骤。 */
     readonly steps: RunStepRecord[];
+    /** 运行加载的上下文；保存上下文之前的旧运行为 null。 */
+    readonly context: RunContext | null;
     /** 触发这次运行的消息正文；事件不存在时为 null。 */
     readonly triggerText: string | null;
 }
@@ -158,6 +172,16 @@ export const STEP_KIND_LABELS: Record<RunStepRecord['kind'], string> = {
     tool: '工具',
     fallback_send: '补发回复',
     steer: '插话',
+};
+
+/** 系统提示词分段的显示名称；不在表里的分段直接显示分段名。 */
+export const PROMPT_SECTION_LABELS: Record<string, string> = {
+    identity: '身份与人设',
+    owner: '主人',
+    channel: '渠道',
+    tools: '工具规则',
+    notes: '近期笔记',
+    clock: '当前时间',
 };
 
 /**

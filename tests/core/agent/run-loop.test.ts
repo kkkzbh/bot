@@ -68,6 +68,7 @@ describe('agent run loop', () => {
                 toolCalls: [{ name: 'note_write', arguments: { text: '主人周五要交报告' } }],
                 finishReason: 'tool_calls',
                 cachedInputTokens: null,
+                inputMessages: 2,
             },
             { kind: 'tool', result: '已记下。' },
             {
@@ -76,9 +77,49 @@ describe('agent run loop', () => {
                 toolCalls: [{ name: 'send', arguments: { text: '记下了', end_turn: true } }],
                 finishReason: 'tool_calls',
                 cachedInputTokens: null,
+                inputMessages: 4,
             },
             { kind: 'tool', result: '已发送。' },
         ]);
+    });
+
+    it('rebuilds exactly what each model call received from the saved run context', async () => {
+        const model = new ScriptedModel().respond(
+            say('你好'),
+            reply(toolCall('note_write', { text: '主人周五要交报告' })),
+            say('记下了'),
+        );
+        const { runtime, store } = createRuntime(model);
+        await answer(runtime, '在吗');
+
+        await answer(runtime, '我周五要交报告');
+
+        const runId = store.listRuns(1)[0]!.id;
+        const { steps, context } = runtime.run(runId)!;
+        const system = context!.sections.map((section) => section.text).join('\n\n');
+        const inputs = steps.flatMap((step) =>
+            step.detail?.kind === 'model' ? [step.detail.inputMessages!] : [],
+        );
+        expect(inputs).toEqual([4, 6]);
+        expect(context!.messages.map((entry) => entry.origin)).toEqual([
+            'history',
+            'history',
+            'history',
+            'run',
+            'run',
+            'run',
+            'run',
+        ]);
+        inputs.forEach((count, index) => {
+            const rebuilt = [
+                { role: 'system', content: system },
+                ...context!.messages.slice(0, count - 1).map((entry) => entry.message),
+            ];
+            expect(rebuilt).toEqual(model.requests[index + 1]!.messages);
+        });
+        expect(context!.tools.map((tool) => tool.name)).toEqual(
+            model.requests[1]!.tools.map((tool) => tool.name),
+        );
     });
 
     it('dates note search results in the owner timezone', async () => {

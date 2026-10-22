@@ -44,7 +44,7 @@ describe('sqlite core store', () => {
         const raw = new DatabaseSync(path);
         expect(
             (raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version,
-        ).toBe(3);
+        ).toBe(4);
         raw.close();
     });
 
@@ -67,6 +67,9 @@ describe('sqlite core store', () => {
         store.close();
         const raw = new DatabaseSync(path);
         raw.exec(`
+            DROP TABLE core_run_message;
+            DROP TABLE core_run_prompt;
+            DROP TABLE core_prompt_blob;
             DROP INDEX core_event_unclaimed;
             ALTER TABLE core_event DROP COLUMN claim_seq;
             ALTER TABLE core_event DROP COLUMN claimed_at;
@@ -305,6 +308,64 @@ describe('sqlite core store', () => {
         });
         expect(store.markOutboundDelivered(outbound.id, 9)).toMatchObject({ deliveredAt: 5 });
         expect(store.markOutboundDelivered('missing', 9)).toBeNull();
+    });
+
+    it('stores identical prompt sections once and resolves history references', () => {
+        const { path, store } = openStore();
+        const { event } = store.appendEvent(ownerMessage('问'), 1);
+        const newRun = (at: number) =>
+            store.createRun(
+                {
+                    lane: 'user',
+                    channel: 'web',
+                    triggerEventId: event.id,
+                    model: 'm',
+                    contextDigest: null,
+                },
+                at,
+            );
+        const first = newRun(2);
+        const outbound = store.createOutbound({ runId: first.id, channel: 'web', text: '答' }, 3);
+        const second = newRun(4);
+        const tools = [{ name: 'send', description: '发送', parameters: { type: 'object' } }];
+        const persona = { name: 'identity', text: '很长的人设' };
+
+        store.saveRunPrompt(first.id, {
+            sections: [persona, { name: 'clock', text: '10:00' }],
+            tools,
+            history: [{ type: 'event', id: event.id }],
+        });
+        store.saveRunPrompt(second.id, {
+            sections: [persona, { name: 'clock', text: '10:05' }],
+            tools,
+            history: [
+                { type: 'event', id: event.id },
+                { type: 'outbound', id: outbound.id },
+                { type: 'outbound', id: 'missing' },
+            ],
+        });
+        store.appendRunMessage(second.id, { role: 'assistant', content: null });
+        store.appendRunMessage(second.id, { role: 'tool', toolCallId: 'c1', content: '已发送。' });
+        store.close();
+
+        const raw = new DatabaseSync(path, { readOnly: true });
+        const blobs = raw.prepare('SELECT COUNT(*) AS n FROM core_prompt_blob').get() as {
+            n: number;
+        };
+        raw.close();
+        expect(blobs.n).toBe(4);
+        const reopened = new SqliteCoreStore(path);
+        const prompt = reopened.getRunPrompt(second.id)!;
+        expect(prompt.sections).toEqual([persona, { name: 'clock', text: '10:05' }]);
+        expect(prompt.tools).toEqual(tools);
+        expect(prompt.history.map((item) => item.type)).toEqual(['event', 'outbound']);
+        expect(prompt.messages).toEqual([
+            { role: 'assistant', content: null },
+            { role: 'tool', toolCallId: 'c1', content: '已发送。' },
+        ]);
+        expect(reopened.getRunPrompt(first.id)!.messages).toEqual([]);
+        expect(reopened.getRunPrompt('missing')).toBeNull();
+        reopened.close();
     });
 
     it('pages runs newest first', () => {

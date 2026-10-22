@@ -4,12 +4,19 @@
  *
  * 模型步骤显示输出文本、每个工具调用及其参数，以及截断提示；工具步骤显示返回结果；补发
  * 步骤显示代为发出的文本；插话步骤显示插入的主人消息。没有详情的旧步骤只显示一行摘要。
+ * 模型步骤还可以展开查看这次调用的完整输入。
  */
-import { computed } from 'vue';
-import { STEP_KIND_LABELS, type RecordedToolCall, type RunStepRecord } from './api';
+import { computed, ref } from 'vue';
+import {
+    STEP_KIND_LABELS,
+    type RecordedToolCall,
+    type RunContext,
+    type RunStepRecord,
+} from './api';
+import ModelInput from './ModelInput.vue';
 
-/** `step`：要显示的步骤。 */
-const props = defineProps<{ step: RunStepRecord }>();
+/** `step`：要显示的步骤；`context`：所在运行的上下文，旧运行没有时为 null。 */
+const props = defineProps<{ step: RunStepRecord; context: RunContext | null }>();
 
 /** 内置工具参数的显示名称；不在表里的参数直接显示参数名。 */
 const ARGUMENT_LABELS: Record<string, string> = {
@@ -30,6 +37,26 @@ interface ArgumentRow {
 /** 模型步骤的详情；不是模型步骤或没有详情时为 null。 */
 const model = computed(() => {
     return props.step.detail?.kind === 'model' ? props.step.detail : null;
+});
+
+/** 是否展开这次模型调用的输入。 */
+const showInput = ref(false);
+
+/** 模型调用的输入条数，含系统提示词；没有保存输入时为 null。 */
+const inputCount = computed(() => {
+    const count = model.value?.inputMessages;
+    return props.context && count !== undefined ? count : null;
+});
+
+/** 输入的概要，例如 `系统提示词 + 历史 6 条 + 本轮 2 条`。 */
+const inputSummary = computed(() => {
+    if (!props.context || inputCount.value === null) {
+        return '';
+    }
+    const seen = props.context.messages.slice(0, inputCount.value - 1);
+    const history = seen.filter((entry) => entry.origin === 'history').length;
+    const added = seen.length - history;
+    return `系统提示词 + 历史 ${history} 条 + 本轮 ${added} 条`;
 });
 
 /** 工具步骤的详情；不是工具步骤或没有详情时为 null。 */
@@ -105,6 +132,17 @@ function formatValue(value: unknown): string {
         </div>
 
         <template v-if="model">
+            <template v-if="context && inputCount !== null">
+                <button
+                    type="button"
+                    class="fold step-input"
+                    :aria-expanded="showInput"
+                    @click="showInput = !showInput"
+                >
+                    本次输入 · {{ inputSummary }}
+                </button>
+                <ModelInput v-if="showInput" :context="context" :count="inputCount" />
+            </template>
             <p v-if="model.finishReason === 'length'" class="step-warning">
                 输出达到长度上限，被截断。
             </p>
