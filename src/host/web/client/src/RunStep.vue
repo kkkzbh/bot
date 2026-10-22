@@ -3,7 +3,7 @@
  * 活动页里的一个运行步骤。
  *
  * 模型步骤显示输出文本、每个工具调用及其参数，以及截断提示；工具步骤显示返回结果；补发
- * 步骤显示代为发出的文本；插话步骤显示插入的主人消息。没有详情的旧步骤只显示一行摘要。
+ * 步骤显示代为发出的文本；插话步骤显示插入的新消息。没有详情的旧步骤只显示一行摘要。
  * 模型步骤还可以展开查看这次调用的完整输入。
  */
 import { computed, ref } from 'vue';
@@ -176,7 +176,7 @@ function formatValue(value: unknown): string {
         </template>
 
         <template v-else-if="steer">
-            <p class="step-text muted">运行期间主人发来的新消息，插进本轮交给模型。</p>
+            <p class="step-text muted">运行期间对方发来的新消息，插进本轮交给模型。</p>
             <p v-for="(message, index) in steer.messages" :key="index" class="step-text">
                 {{ message }}
             </p>

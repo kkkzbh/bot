@@ -1,7 +1,7 @@
 /**
  * 外循环测试共用的替身与辅助函数：按剧本回答的模型、记录投递的渠道、内存数据库上的运行时。
  */
-import type { AgentProfile } from '../../src/core/agent/context.js';
+import type { AgentProfile, Person } from '../../src/core/agent/context.js';
 import type {
     ModelPort,
     ModelRequest,
@@ -20,10 +20,11 @@ import { SqliteCoreStore } from '../../src/host/sqlite-store.js';
 export const PROFILE: AgentProfile = {
     name: '小祥',
     persona: '说话简洁。',
-    ownerName: '主人',
-    ownerNotes: '',
     timezone: 'Asia/Shanghai',
 };
+
+/** 测试渠道上和它说话的人。 */
+export const PERSON: Person = { id: 'tester', name: '阿明', notes: '喜欢简短的回答。' };
 
 /** 剧本中的一步：收到请求时给出模型响应，可以是异步的。 */
 type Responder = (
@@ -152,6 +153,8 @@ export function held(responder: Responder): { readonly responder: Responder; rel
 export class RecordingChannel implements OutboundChannel {
     /** 渠道说明。 */
     readonly label = '测试渠道';
+    /** 测试渠道上和它说话的人。 */
+    readonly person = PERSON;
     /** 按投递顺序记录的发送记录。 */
     readonly delivered: OutboundRecord[] = [];
 
@@ -197,15 +200,15 @@ export function createRuntime(model: ModelPort, overrides: Partial<AgentRuntimeO
 let messageSeq = 0;
 
 /**
- * 模拟主人在网页渠道发一条消息，每次使用新的去重编号。
+ * 模拟有人在网页渠道发一条消息，每次使用新的去重编号。
  *
  * @param runtime - 运行时。
  * @param text - 消息正文。
  * @returns 落库的事件。
  */
-export function ownerSays(runtime: AgentRuntime, text: string) {
+export function personSays(runtime: AgentRuntime, text: string) {
     messageSeq += 1;
-    return runtime.receiveOwnerMessage({
+    return runtime.receiveMessage({
         channel: 'web',
         text,
         clientMessageId: `m-${messageSeq}`,

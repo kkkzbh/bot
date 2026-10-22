@@ -7,7 +7,7 @@ import {
     conversationOf,
     createRuntime,
     held,
-    ownerSays,
+    personSays,
     plainText,
     reply,
     say,
@@ -43,8 +43,8 @@ describe('turn scheduling', () => {
         const model = new ScriptedModel().respond(say('两件事都记下了'));
         const { runtime, store } = createRuntime(model);
 
-        const first = ownerSays(runtime, '帮我记一下');
-        const second = ownerSays(runtime, '明天交报告');
+        const first = personSays(runtime, '帮我记一下');
+        const second = personSays(runtime, '明天交报告');
         await runtime.idle();
 
         expect(model.requests).toHaveLength(1);
@@ -65,9 +65,9 @@ describe('turn scheduling', () => {
         );
         const { runtime, store, channel } = createRuntime(model, { extraTools: [slow.tool] });
 
-        ownerSays(runtime, '查一下外部结果');
+        personSays(runtime, '查一下外部结果');
         await vi.waitFor(() => expect(slow.started()).toBe(true));
-        const extra = ownerSays(runtime, '顺便看看昨天的');
+        const extra = personSays(runtime, '顺便看看昨天的');
         expect(store.getEvent(extra.id)?.claimedAt).toBeNull();
 
         slow.release();
@@ -97,9 +97,9 @@ describe('turn scheduling', () => {
         const model = new ScriptedModel().respond(first.responder, say('第二条的回答'));
         const { runtime, store, channel } = createRuntime(model);
 
-        ownerSays(runtime, '第一条');
+        personSays(runtime, '第一条');
         await vi.waitFor(() => expect(model.requests).toHaveLength(1));
-        ownerSays(runtime, '第二条');
+        personSays(runtime, '第二条');
         first.release();
         await runtime.idle();
 
@@ -120,9 +120,9 @@ describe('turn scheduling', () => {
         const model = new ScriptedModel().respond(first.responder, say('再回第二条'));
         const { runtime, store, channel } = createRuntime(model);
 
-        ownerSays(runtime, '第一条');
+        personSays(runtime, '第一条');
         await vi.waitFor(() => expect(model.requests).toHaveLength(1));
-        ownerSays(runtime, '第二条');
+        personSays(runtime, '第二条');
         first.release();
         await runtime.idle();
 
@@ -134,7 +134,7 @@ describe('turn scheduling', () => {
         ]);
     });
 
-    it('stops the run when the owner interrupts and keeps what was already done', async () => {
+    it('stops the run when the person asks to stop and keeps what was already done', async () => {
         const second = held(say('不会发出'));
         const model = new ScriptedModel().respond(
             reply(toolCall('send', { text: '先说一句' })),
@@ -143,7 +143,7 @@ describe('turn scheduling', () => {
         );
         const { runtime, store, channel } = createRuntime(model);
 
-        ownerSays(runtime, '帮我写个总结');
+        personSays(runtime, '帮我写个总结');
         await vi.waitFor(() => expect(model.requests).toHaveLength(2));
         expect(runtime.interrupt()).toBe(true);
         await runtime.idle();
@@ -151,7 +151,7 @@ describe('turn scheduling', () => {
         const [run] = store.listRuns(10);
         expect(run).toMatchObject({
             status: 'interrupted',
-            error: { code: 'owner_interrupt' },
+            error: { code: 'stop_requested' },
         });
         expect(store.listRunSteps(run!.id).map((step) => step.kind)).toEqual(['model', 'tool']);
         expect(channel.delivered.map((outbound) => outbound.text)).toEqual(['先说一句']);
@@ -160,7 +160,7 @@ describe('turn scheduling', () => {
             .filter((item) => item.type === 'event' && item.event.kind === 'interrupt');
         expect(notices).toHaveLength(1);
 
-        ownerSays(runtime, '算了，换个话题');
+        personSays(runtime, '算了，换个话题');
         await runtime.idle();
 
         expect(conversationOf(model.requests[2]!)).toEqual([
@@ -171,14 +171,14 @@ describe('turn scheduling', () => {
         ]);
     });
 
-    it('runs the messages still unread after the owner interrupts', async () => {
+    it('runs the messages still unread after a stop', async () => {
         const first = held(say('不会发出'));
         const model = new ScriptedModel().respond(first.responder, say('回答第二条'));
         const { runtime, store, channel } = createRuntime(model);
 
-        ownerSays(runtime, '第一条');
+        personSays(runtime, '第一条');
         await vi.waitFor(() => expect(model.requests).toHaveLength(1));
-        ownerSays(runtime, '第二条');
+        personSays(runtime, '第二条');
         runtime.interrupt();
         await runtime.idle();
 
@@ -202,7 +202,7 @@ describe('turn scheduling', () => {
         const model = new ScriptedModel().respond(pending.responder);
         const { runtime, store, channel } = createRuntime(model);
 
-        ownerSays(runtime, '在吗');
+        personSays(runtime, '在吗');
         await vi.waitFor(() => expect(model.requests).toHaveLength(1));
         await runtime.stop();
 
@@ -221,12 +221,12 @@ describe('turn scheduling', () => {
         const model = new ScriptedModel().respond(say('收到'));
         const { runtime, store } = createRuntime(model);
 
-        const first = runtime.receiveOwnerMessage({
+        const first = runtime.receiveMessage({
             channel: 'web',
             text: '你好',
             clientMessageId: 'same',
         });
-        const again = runtime.receiveOwnerMessage({
+        const again = runtime.receiveMessage({
             channel: 'web',
             text: '你好',
             clientMessageId: 'same',

@@ -34,14 +34,14 @@ export interface AgentLoopDeps {
     readonly tools: ToolRegistry;
     /** 步数与 token 上限。 */
     readonly limits: AgentLimits;
-    /** 主人时区，用来确定每日用量算在哪一天。 */
+    /** 智能体的时区，用来确定每日用量算在哪一天。 */
     readonly timezone: string;
     /** 取当前时间（毫秒）。 */
     readonly now: () => number;
     /** 向运行所属渠道发出一条消息，返回发送记录；运行已失效时抛出。 */
     readonly say: (run: RunRecord, text: string) => Promise<OutboundRecord>;
     /**
-     * 取出运行期间新到的主人消息并标记为已读，返回它们的正文（按到达顺序）。在每批工具
+     * 取出运行期间新到的消息并标记为已读，返回它们的正文（按到达顺序）。在每批工具
      * 执行完后调用，用于插话。
      */
     readonly takeNewMessages: (run: RunRecord) => readonly string[];
@@ -51,7 +51,7 @@ export interface AgentLoopDeps {
  * 一次运行的结果。`finalText` 是模型产出但没有发出去的文本。
  *
  * - `completed`：正常结束。
- * - `interrupted`：取消信号触发，运行提前结束；由调用方判断是主人停止还是服务停止。
+ * - `interrupted`：取消信号触发，运行提前结束；由调用方判断是对方停止还是服务停止。
  * - `failed`：模型调用失败或碰到上限，`error` 说明原因。
  */
 export type AgentLoopResult =
@@ -63,12 +63,12 @@ export type AgentLoopResult =
  * 执行一次运行：调用模型、执行它请求的工具、把结果交回模型，如此反复。
  *
  * 以下任一情况发生时结束：
- * - 某个工具要求结束本轮（`send` 设置了 `end_turn`），并且没有新到的主人消息；
- * - 模型不再请求工具。这时新到的主人消息留给下一次运行；
+ * - 某个工具要求结束本轮（`send` 设置了 `end_turn`），并且没有新到的消息；
+ * - 模型不再请求工具。这时新到的消息留给下一次运行；
  * - 碰到步数、单轮 token 或每日 token 上限；
  * - 取消信号触发。进行中的模型调用会被取消，已经开始执行的工具允许跑完。
  *
- * 插话：每批工具执行完后，把运行期间新到的主人消息作为 user 消息追加到上下文，记录一个
+ * 插话：每批工具执行完后，把运行期间新到的消息作为 user 消息追加到上下文，记录一个
  * 插话步骤，再继续调用模型。正在进行的模型调用和工具都不会因新消息而中断。
  *
  * 每次模型调用前都检查预算；每个模型调用、工具执行和插话都记录为一个运行步骤。
@@ -247,7 +247,7 @@ export async function runAgentLoop(
 }
 
 /**
- * 把运行期间新到的主人消息插进上下文，并记录一个插话步骤。
+ * 把运行期间新到的消息插进上下文，并记录一个插话步骤。
  *
  * @param input - 当前运行。
  * @param deps - 用来取出新消息和记录步骤。
@@ -275,7 +275,7 @@ function steer(
         durationMs: 0,
         tokensIn: 0,
         tokensOut: 0,
-        summary: `插入主人的 ${texts.length} 条新消息`,
+        summary: `插入对方的 ${texts.length} 条新消息`,
         detail: {
             kind: 'steer',
             messages: texts,

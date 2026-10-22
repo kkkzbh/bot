@@ -1,21 +1,21 @@
 /**
  * 运行调度：保证同一时间只有一次运行，空闲且有未读消息时立即开始下一次运行。
  *
- * 运行期间到达的主人消息不由调度器处理：它们保持未读，由主智能体循环在一批工具执行完后
+ * 运行期间到达的消息不由调度器处理：它们保持未读，由主智能体循环在一批工具执行完后
  * 插进当前运行；运行结束时仍未读的，再开始下一次运行。
  */
 
-/** 取消原因：主人停止了这次运行。 */
-export const OWNER_INTERRUPT = 'owner_interrupt';
+/** 取消原因：对话里的人停止了这次运行。 */
+export const STOP_REQUESTED = 'stop_requested';
 /** 取消原因：服务正在停止。 */
 export const SHUTDOWN = 'shutdown';
 
 /** 运行被取消的原因。 */
-export type AbortReason = typeof OWNER_INTERRUPT | typeof SHUTDOWN;
+export type AbortReason = typeof STOP_REQUESTED | typeof SHUTDOWN;
 
 /** 当前运行的取消控制。 */
 export class RunHandle {
-    /** 用于取消这次运行；取消原因是 {@link OWNER_INTERRUPT} 或 {@link SHUTDOWN}。 */
+    /** 用于取消这次运行；取消原因是 {@link STOP_REQUESTED} 或 {@link SHUTDOWN}。 */
     readonly controller = new AbortController();
 
     /** 取消原因；还没取消时为 null。 */
@@ -26,11 +26,11 @@ export class RunHandle {
     /**
      * 确认运行仍然有效，在真正发出消息之前调用，保证被取消的运行发不出声音。
      *
-     * @throws 运行已被主人停止或服务正在停止时抛出。
+     * @throws 运行已被停止或服务正在停止时抛出。
      */
     assertActive(): void {
-        if (this.abortReason === OWNER_INTERRUPT) {
-            throw new Error('主人已停止本轮，不再发送。');
+        if (this.abortReason === STOP_REQUESTED) {
+            throw new Error('本轮已被停止，不再发送。');
         }
         if (this.abortReason === SHUTDOWN) {
             throw new Error('服务正在停止，不再发送。');
@@ -40,7 +40,7 @@ export class RunHandle {
 
 /** 调度器的配置。 */
 export interface TurnSchedulerOptions {
-    /** 是否有需要运行处理的工作，即是否还有未读的主人消息。 */
+    /** 是否有需要运行处理的工作，即是否还有未读的消息。 */
     readonly hasPendingWork: () => boolean;
     /** 执行一次运行；返回的 Promise 结束即表示运行结束。 */
     readonly execute: (handle: RunHandle) => Promise<void>;
@@ -71,7 +71,7 @@ export class TurnScheduler {
     constructor(private readonly options: TurnSchedulerOptions) {}
 
     /**
-     * 通知调度器有新的主人消息。空闲时会开始一次运行；正在运行时什么也不做，消息留给
+     * 通知调度器有新的消息。空闲时会开始一次运行；正在运行时什么也不做，消息留给
      * 当前运行插话或下一次运行处理。
      */
     notify(): void {
@@ -82,7 +82,7 @@ export class TurnScheduler {
     }
 
     /**
-     * 主人停止当前运行：取消正在进行的模型请求，运行在当前工具执行完后结束。
+     * 停止当前运行：取消正在进行的模型请求，运行在当前工具执行完后结束。
      *
      * @returns 有运行被停止时为 true；没有运行在执行时为 false。
      */
@@ -91,7 +91,7 @@ export class TurnScheduler {
         if (!active || active.handle.abortReason) {
             return false;
         }
-        active.handle.controller.abort(OWNER_INTERRUPT);
+        active.handle.controller.abort(STOP_REQUESTED);
         return true;
     }
 

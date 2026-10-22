@@ -38,12 +38,12 @@ export const sendTool = defineTool({
 /**
  * 创建笔记工具。
  *
- * - `note_write`：记下一条笔记，范围固定为 `owner`，并记录是哪次运行写下的。
+ * - `note_write`：记下一条笔记，范围固定为 `shared`，并记录是哪次运行写下的。
  * - `note_search`：按关键词字面包含匹配查找笔记，默认返回 8 条，最多 20 条；每条前面标上
- *   主人时区下的修改日期。
+ *   智能体时区下的修改日期。
  *
  * @param store - 笔记所在的存储。
- * @param timezone - 主人所在的 IANA 时区，用来确定笔记日期。
+ * @param timezone - 智能体所在的 IANA 时区，用来确定笔记日期。
  * @returns `note_write` 和 `note_search` 两个工具。
  */
 export function noteTools(store: CoreStore, timezone: string): AgentTool<any>[] {
@@ -57,7 +57,7 @@ export function noteTools(store: CoreStore, timezone: string): AgentTool<any>[] 
             }),
             execute({ text }, context) {
                 store.writeNote(
-                    { scope: 'owner', text, sourceRunId: context.run.id },
+                    { scope: 'shared', text, sourceRunId: context.run.id },
                     context.now(),
                 );
                 return { content: '已记下。' };

@@ -43,13 +43,16 @@ type Row = Record<string, SQLInputValue>;
  *
  * - 第 1 条：建立全部基础表。`core_counter` 提供事件和发送记录共用的到达序号。
  * - 第 2 条：运行步骤增加 `detail` 列，保存步骤详情。
- * - 第 3 条：事件增加 `claimed_run_id`、`claimed_at`、`claim_seq`，记录主人消息被哪次运行、
+ * - 第 3 条：事件增加 `claimed_run_id`、`claimed_at`、`claim_seq`，记录收到的消息被哪次运行、
  *   在什么时候、以什么先后被读取。`claim_seq` 和到达序号共用同一个计数器，用来排出模型
- *   看到的顺序。已有的事件都视为已读，读取先后等于到达先后；主人消息能找到由它触发的
- *   运行时，补上运行编号。
+ *   看到的顺序。已有的事件都视为已读，读取先后等于到达先后；收到的消息（当时来源记为
+ *   `owner`）能找到由它触发的运行时，补上运行编号。
  * - 第 4 条：保存每次运行加载的上下文。`core_prompt_blob` 按内容的 SHA-256 保存系统提示词
  *   分段和工具说明，相同内容只存一份；`core_run_prompt` 记录运行引用了哪些分段、哪份工具
  *   说明和哪些对话历史；`core_run_message` 保存运行中追加的消息。
+ * - 第 5 条：不再有“主人”。事件来源 `owner` 改为 `person`，笔记范围 `owner` 改为 `shared`，
+ *   停止原因 `owner_interrupt` 改为 `stop_requested`，已保存上下文中的 `owner` 分段改名为
+ *   `person`（分段原文保持当时的内容）。
  */
 const MIGRATIONS: readonly string[] = [
     `
@@ -170,6 +173,15 @@ const MIGRATIONS: readonly string[] = [
         PRIMARY KEY (run_id, seq)
     );
     `,
+    `
+    UPDATE core_event SET source = 'person' WHERE source = 'owner';
+    UPDATE core_note SET scope = 'shared' WHERE scope = 'owner';
+    UPDATE core_run
+    SET error = json_set(error, '$.code', 'stop_requested', '$.message', '对方停止了本轮')
+    WHERE json_extract(error, '$.code') = 'owner_interrupt';
+    UPDATE core_run_prompt
+    SET sections = replace(sections, '"name":"owner"', '"name":"person"');
+    `,
 ];
 
 /** 批量提交的默认最长等待时间（毫秒）。 */
@@ -273,7 +285,7 @@ export class SqliteCoreStore implements CoreStore {
     /**
      * {@inheritDoc CoreStore.appendEvent}
      *
-     * 实现：在同一事务里先按去重键查找，再分配到达序号并写入。主人消息写入时为未读；其他
+     * 实现：在同一事务里先按去重键查找，再分配到达序号并写入。收到的消息写入时为未读；其他
      * 事件不需要被运行读取，写入时就记为已读。
      */
     appendEvent(input: NewEvent, at: number): { event: CoreEventRecord; created: boolean } {
@@ -290,7 +302,7 @@ export class SqliteCoreStore implements CoreStore {
             }
             const id = randomUUID();
             const feedSeq = this.nextFeedSeq();
-            const ownerMessage = isOwnerMessage(input);
+            const personMessage = isPersonMessage(input);
             this.run(
                 `
                     INSERT INTO core_event (
@@ -307,8 +319,8 @@ export class SqliteCoreStore implements CoreStore {
                 input.kind,
                 input.text,
                 dedupeKey,
-                ownerMessage ? null : at,
-                ownerMessage ? null : feedSeq,
+                personMessage ? null : at,
+                personMessage ? null : feedSeq,
             );
             return { event: this.getEvent(id)!, created: true };
         });
@@ -983,13 +995,13 @@ function toEvent(row: Row): CoreEventRecord {
 }
 
 /**
- * 判断一条事件是不是需要被运行读取的主人消息。
+ * 判断一条事件是不是需要被运行读取的、某个人发来的消息。
  *
  * @param event - 事件的来源和种类。
- * @returns 来源为 `owner` 且种类为 `message` 时为 true。
+ * @returns 来源为 `person` 且种类为 `message` 时为 true。
  */
-function isOwnerMessage(event: Pick<NewEvent, 'source' | 'kind'>): boolean {
-    return event.source === 'owner' && event.kind === 'message';
+function isPersonMessage(event: Pick<NewEvent, 'source' | 'kind'>): boolean {
+    return event.source === 'person' && event.kind === 'message';
 }
 
 /**

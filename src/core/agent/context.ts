@@ -5,27 +5,37 @@ import { createHash } from 'node:crypto';
 import type { ModelMessage } from '../model.js';
 import type { ConversationItem, HistoryRef, NoteRecord, PromptSection } from '../store/types.js';
 
-/** 智能体的人设与主人信息，来自宿主读取的人设文件。 */
+/** 智能体自己的人设，来自宿主读取的人设文件。 */
 export interface AgentProfile {
     /** 智能体自己的名字。 */
     readonly name: string;
     /** 智能体是谁、怎么说话。 */
     readonly persona: string;
-    /** 主人的称呼。 */
-    readonly ownerName: string;
-    /** 每次运行都应该知道的、关于主人的长期事实。 */
-    readonly ownerNotes: string;
-    /** 主人所在的 IANA 时区，例如 `Asia/Shanghai`；决定提示词里的时间和每日预算按哪天算。 */
+    /** 智能体所在的 IANA 时区，例如 `Asia/Shanghai`；决定提示词里的时间和每日预算按哪天算。 */
     readonly timezone: string;
+}
+
+/**
+ * 智能体认识的一个人。所有人格式相同、地位相同，没有哪个人更特殊。
+ */
+export interface Person {
+    /** 编号，在人设文件中唯一，渠道用它指明对面是谁。 */
+    readonly id: string;
+    /** 名字，系统提示词用它称呼这个人。 */
+    readonly name: string;
+    /** 智能体对这个人的了解，和这个人说话时放进系统提示词。 */
+    readonly notes: string;
 }
 
 export type { PromptSection };
 
 /** 生成系统提示词需要的输入。 */
 export interface SystemPromptInput {
-    /** 人设与主人信息。 */
+    /** 智能体自己的人设。 */
     readonly profile: AgentProfile;
-    /** 当前渠道的说明，告诉模型它在哪里和主人说话。 */
+    /** 正在和它说话的人。 */
+    readonly person: Person;
+    /** 当前渠道的说明，告诉模型它在哪里说话。 */
     readonly channelLabel: string;
     /** 放进提示词的近期笔记。 */
     readonly notes: readonly NoteRecord[];
@@ -36,10 +46,11 @@ export interface SystemPromptInput {
 /**
  * 生成系统提示词的各个分段。
  *
- * 分段顺序固定，稳定的在前：身份、主人、渠道、工具规则、近期笔记、当前时间。这样不变的
- * 前缀能命中提供方的提示词缓存；时间每次都变，所以放在最后。
+ * 分段顺序固定，稳定的在前：身份、正在说话的人、渠道、工具规则、近期笔记、当前时间。这样
+ * 不变的前缀能命中提供方的提示词缓存；时间每次都变，所以放在最后。说话的人用名字称呼，
+ * 规则里称“对方”，不设特殊称呼。
  *
- * @param input - 人设、渠道、笔记和当前时间。
+ * @param input - 人设、正在说话的人、渠道、笔记和当前时间。
  * @returns 按顺序排列的分段；没有笔记时不含 `notes` 分段。
  */
 export function buildSystemSections(input: SystemPromptInput): PromptSection[] {
@@ -47,8 +58,8 @@ export function buildSystemSections(input: SystemPromptInput): PromptSection[] {
     const sections: PromptSection[] = [
         { name: 'identity', text: `你是${profile.name}。\n${profile.persona}`.trim() },
         {
-            name: 'owner',
-            text: [`你的主人是${profile.ownerName}。你为主人一个人工作。`, profile.ownerNotes]
+            name: 'person',
+            text: [`现在和你说话的是${input.person.name}。`, input.person.notes]
                 .filter(Boolean)
                 .join('\n'),
         },
@@ -57,7 +68,7 @@ export function buildSystemSections(input: SystemPromptInput): PromptSection[] {
             name: 'tools',
             text: [
                 '对外说话只能通过 send 工具。你在这里写的普通文本不会被任何人看到。',
-                '回答主人时调用 send；说完且没有别的事要做时设置 end_turn。',
+                '回复对方时调用 send；说完且没有别的事要做时设置 end_turn。',
                 '需要长期记住的事用 note_write 记下；需要回忆时先用 note_search。',
             ].join('\n'),
         },
@@ -79,7 +90,7 @@ export function buildSystemSections(input: SystemPromptInput): PromptSection[] {
  * 为各个分段生成摘要，记录在运行上，用来看出哪次运行的提示词变了、变的是哪一段。
  *
  * @param sections - 系统提示词分段。
- * @returns 形如 `identity:8d466be9fc9f,owner:...` 的字符串，每段取 SHA-256 的前 12 位。
+ * @returns 形如 `identity:8d466be9fc9f,person:...` 的字符串，每段取 SHA-256 的前 12 位。
  */
 export function digestSections(sections: readonly PromptSection[]): string {
     return sections
@@ -90,14 +101,14 @@ export function digestSections(sections: readonly PromptSection[]): string {
         .join(',');
 }
 
-/** 主人停止一次运行后，后续运行的模型在那个位置看到的说明。 */
-export const INTERRUPT_MARKER = '[主人中断了你上一轮的回复。]';
+/** 对方停止一次运行后，后续运行的模型在那个位置看到的说明。 */
+export const INTERRUPT_MARKER = '[对方打断了你上一轮的回复。]';
 
 /**
  * 从对话记录中选出交给模型的历史。
  *
- * 包含已读的主人消息、智能体实际发出的消息，以及主人停止运行的说明；系统提示只显示给
- * 主人，未读的主人消息留给读取它的运行，都不放进历史。从最新的一条往回取，直到用完
+ * 包含已读的消息、智能体实际发出的消息，以及对方停止运行的说明；系统提示只显示在对话
+ * 页上，未读的消息留给读取它的运行，都不放进历史。从最新的一条往回取，直到用完
  * token 预算；最新的一条无论多长都会保留。
  *
  * @param items - 对话记录，按模型读到的顺序从旧到新排列，见 `CoreStore.listHistory`。
@@ -130,7 +141,7 @@ export function selectHistory(
  * 把一条对话记录转成模型消息。
  *
  * @param item - 对话记录。
- * @returns 已读的主人消息转成 `user`，智能体发出的消息转成 `assistant`，主人停止运行转成
+ * @returns 已读的消息转成 `user`，智能体发出的消息转成 `assistant`，对方停止运行转成
  *   一条 `user` 说明；系统提示和未读消息返回 null。
  */
 export function historyMessage(
@@ -199,7 +210,7 @@ export function formatLocalTime(ms: number, timezone: string): string {
 }
 
 /**
- * 取主人时区下的日期，作为每日用量的键。
+ * 取智能体时区下的日期，作为每日用量的键。
  *
  * @param ms - Unix 毫秒时间戳。
  * @param timezone - IANA 时区。

@@ -10,6 +10,6 @@ export interface AgentLimits {
     readonly maxOutputTokens: number;
     /** 每次运行最多消耗的输入加输出 tokens。 */
     readonly runTokenLimit: number;
-    /** 所有运行在主人时区的一天内最多消耗的输入加输出 tokens。 */
+    /** 所有运行在智能体时区的一天内最多消耗的输入加输出 tokens。 */
     readonly dailyTokenLimit: number;
 }

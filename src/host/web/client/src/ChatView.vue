@@ -98,15 +98,15 @@ async function stop(): Promise<void> {
 }
 
 /**
- * 主人消息是否还没被模型读到。
+ * 自己发出的消息是否还没被模型读到。
  *
  * @param item - 对话项。
- * @returns 主人发出、且还没有运行读取时为 true。
+ * @returns 网页上的人发出、且还没有运行读取时为 true。
  */
 function isUnread(item: ConversationItem): boolean {
     return (
         item.type === 'event' &&
-        item.event.source === 'owner' &&
+        item.event.source === 'person' &&
         item.event.kind === 'message' &&
         item.event.claimedAt === null
     );

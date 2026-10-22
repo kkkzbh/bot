@@ -9,17 +9,17 @@ import type { ModelMessage, ModelToolSpec } from '../model.js';
 /**
  * 入站事件的来源。信任判断只看来源，绝不看文本内容。
  *
- * - `owner`：主人本人发来的消息。
+ * - `person`：渠道上和它说话的人发来的消息。
  * - `system`：外循环自己产生的事件，例如"本轮未完成"的提示。
  */
-export type EventSource = 'owner' | 'system';
+export type EventSource = 'person' | 'system';
 
 /**
  * 入站事件的种类。
  *
  * - `message`：会作为对话内容交给模型。
- * - `notice`：只显示给主人看，不进入模型上下文。
- * - `interrupt`：主人停止了一次运行。既显示给主人，也作为一条说明交给后续运行的模型。
+ * - `notice`：只显示在对话页上，不进入模型上下文。
+ * - `interrupt`：对方停止了一次运行。既显示在对话页上，也作为一条说明交给后续运行的模型。
  */
 export type EventKind = 'message' | 'notice' | 'interrupt';
 
@@ -40,11 +40,11 @@ export interface CoreEventRecord {
     /** 去重键；同一个键只会受理一次。没有去重需求时为 null。 */
     readonly dedupeKey: string | null;
     /**
-     * 读取这条主人消息的运行编号。主人消息在被某次运行交给模型之前为 null，即"未读"；
+     * 读取这条消息的运行编号。收到的消息在被某次运行交给模型之前为 null，即"未读"；
      * 其他事件始终为 null。
      */
     readonly claimedRunId: string | null;
-    /** 主人消息被交给模型的时间；未读时为 null。其他事件为受理时间。 */
+    /** 收到的消息被交给模型的时间；未读时为 null。其他事件为受理时间。 */
     readonly claimedAt: number | null;
 }
 
@@ -65,7 +65,7 @@ export interface NewEvent {
 /**
  * 运行所在的车道。
  *
- * - `user`：响应主人消息的前台运行，允许兜底发送。
+ * - `user`：响应收到的消息的前台运行，允许兜底发送。
  * - `background`：后台运行，V1b 才会用到。
  */
 export type RunLane = 'user' | 'background';
@@ -77,7 +77,7 @@ export type RunLane = 'user' | 'background';
  * - `completed`：正常结束。
  * - `superseded`：旧版本的记录：还没发言就被新消息取代。现在的调度不再产生这个状态。
  * - `failed`：因模型错误、预算或步数上限而失败。
- * - `interrupted`：被主人停止或因服务停止而中断，`error` 说明是哪一种。
+ * - `interrupted`：被对方停止或因服务停止而中断，`error` 说明是哪一种。
  */
 export type RunStatus = 'running' | 'completed' | 'superseded' | 'failed' | 'interrupted';
 
@@ -155,7 +155,7 @@ export interface RunFinish {
  * - `model`：一次模型调用。
  * - `tool`：一次工具执行。
  * - `fallback_send`：模型没有调用 `send`，由外循环把最终文本代为发出。
- * - `steer`：运行期间主人发来的新消息，在一批工具执行完后插进本轮。
+ * - `steer`：运行期间对方发来的新消息，在一批工具执行完后插进本轮。
  */
 export type RunStepKind = 'model' | 'tool' | 'fallback_send' | 'steer';
 
@@ -227,7 +227,7 @@ export type RunStepDetail =
     | {
           /** 插话步骤。 */
           readonly kind: 'steer';
-          /** 插入的主人消息正文，按到达顺序排列。 */
+          /** 插入的消息正文，按到达顺序排列。 */
           readonly messages: readonly string[];
       };
 
@@ -245,7 +245,7 @@ export interface PromptSection {
 /**
  * 运行上下文引用的一条对话历史。
  *
- * - `event`：已读的主人消息或停止记录。
+ * - `event`：已读的消息或停止记录。
  * - `outbound`：智能体发出的消息。
  */
 export type HistoryRef =
@@ -328,11 +328,14 @@ export interface OutboundRecord {
     readonly deliveredAt: number | null;
 }
 
-/** 智能体为主人记下的一条笔记。 */
+/** 智能体记下的一条笔记。 */
 export interface NoteRecord {
     /** 笔记编号。 */
     readonly id: string;
-    /** 笔记范围；V1a 只有 `owner`。 */
+    /**
+     * 笔记范围。V1 只有一个人和它说话，笔记都是 `shared`；第二个人接入之前改为按人分开，
+     * 见外循环 V1 实施计划的“后续阶段的前置要求”。
+     */
     readonly scope: string;
     /** 笔记内容。 */
     readonly text: string;
@@ -345,7 +348,7 @@ export interface NoteRecord {
 }
 
 /**
- * 对话中的一项：主人或系统的事件，或智能体发出的消息。
+ * 对话中的一项：对方或系统的事件，或智能体发出的消息。
  *
  * `ts` 是用于展示的时间；对话的先后顺序以存储给出的顺序为准。
  */
@@ -370,7 +373,7 @@ export interface DailyUsage {
  */
 export interface CoreStore {
     /**
-     * 立即把此前的全部写入提交到磁盘。在发出消息之前、受理主人消息之后和服务停止之前调用。
+     * 立即把此前的全部写入提交到磁盘。在发出消息之前、受理收到的消息之后和服务停止之前调用。
      *
      * @throws 提交失败时抛出，此时这一批写入全部撤销。
      */
@@ -417,7 +420,7 @@ export interface CoreStore {
     /**
      * 读取某个渠道最近的对话，按模型读到的顺序排列，用来组装交给模型的历史。
      *
-     * 主人消息按被运行读取的先后排列，其他内容按到达先后排列；未读的主人消息不包含在内。
+     * 收到的消息按被运行读取的先后排列，其他内容按到达先后排列；未读的消息不包含在内。
      * 例如运行回复第一条消息时又到了第二条，第二条会排在那条回复之后，因为模型是在回复
      * 之后才读到它的。
      *
@@ -428,7 +431,7 @@ export interface CoreStore {
     listHistory(channel: string, limit: number): ConversationItem[];
 
     /**
-     * 读取未读的主人消息。
+     * 读取未读的消息。
      *
      * @param channel - 只读这个渠道；省略时读全部渠道。
      * @returns 未读消息，按到达顺序排列。
@@ -436,7 +439,7 @@ export interface CoreStore {
     listUnclaimedMessages(channel?: string): CoreEventRecord[];
 
     /**
-     * 把主人消息标记为已被某次运行读取。已经读过的消息保持不变。
+     * 把收到的消息标记为已被某次运行读取。已经读过的消息保持不变。
      *
      * @param ids - 事件编号。
      * @param runId - 读取它们的运行编号。
@@ -595,7 +598,7 @@ export interface CoreStore {
     /**
      * 给某一天累加 token 用量。
      *
-     * @param date - 主人时区下的日期，格式 `YYYY-MM-DD`。
+     * @param date - 智能体时区下的日期，格式 `YYYY-MM-DD`。
      * @param tokensIn - 新增的输入 tokens。
      * @param tokensOut - 新增的输出 tokens。
      */
@@ -604,7 +607,7 @@ export interface CoreStore {
     /**
      * 读取某一天的 token 用量。
      *
-     * @param date - 主人时区下的日期，格式 `YYYY-MM-DD`。
+     * @param date - 智能体时区下的日期，格式 `YYYY-MM-DD`。
      * @returns 当天用量；没有记录时都为 0。
      */
     getDailyUsage(date: string): DailyUsage;

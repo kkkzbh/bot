@@ -68,7 +68,7 @@ export type LiveUpdate =
 /** 接口路径前缀。 */
 const API = '/api/agent/v1';
 
-/** 接口调用失败；消息可以直接显示给主人。 */
+/** 接口调用失败；消息可以直接显示在页面上。 */
 export class ApiError extends Error {}
 
 /**
@@ -177,7 +177,7 @@ export const STEP_KIND_LABELS: Record<RunStepRecord['kind'], string> = {
 /** 系统提示词分段的显示名称；不在表里的分段直接显示分段名。 */
 export const PROMPT_SECTION_LABELS: Record<string, string> = {
     identity: '身份与人设',
-    owner: '主人',
+    person: '正在说话的人',
     channel: '渠道',
     tools: '工具规则',
     notes: '近期笔记',

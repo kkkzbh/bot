@@ -4,7 +4,7 @@
  * 接口：
  * - `GET /status`：模型名、今日用量和上限。
  * - `GET /conversation?limit=`：网页渠道最近的对话。
- * - `POST /messages`：主人发消息，请求体 `{ text, clientMessageId }`，返回 202。
+ * - `POST /messages`：网页上的人发消息，请求体 `{ text, clientMessageId }`，返回 202。
  * - `POST /outbound/:id/ack`：页面确认一条消息已经显示。
  * - `POST /interrupt`：停止当前运行，返回 `{ interrupted }` 表示是否有运行被停止。
  * - `GET /runs?limit=&before=`：运行列表，带触发消息的正文。
@@ -148,7 +148,7 @@ export function createHttpServer(options: HttpServerOptions): Server {
             if (!body.success) {
                 throw new HttpError(400, 'invalid_body', z.prettifyError(body.error));
             }
-            const event = runtime.receiveOwnerMessage({
+            const event = runtime.receiveMessage({
                 channel: WEB_CHANNEL,
                 text: body.data.text,
                 clientMessageId: body.data.clientMessageId,

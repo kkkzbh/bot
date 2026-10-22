@@ -9,7 +9,7 @@ import {
     ScriptedModel,
     createRuntime,
     held,
-    ownerSays,
+    personSays,
     say,
 } from '../fixtures.js';
 
@@ -40,11 +40,11 @@ function openStore() {
 }
 
 describe('runtime durability', () => {
-    it('has an owner message on disk once it is accepted', async () => {
+    it('has a received message on disk once it is accepted', async () => {
         const { path, store } = openStore();
         const { runtime } = createRuntime(new ScriptedModel().respond(say('收到')), { store });
 
-        ownerSays(runtime, '记一下');
+        personSays(runtime, '记一下');
 
         expect(committedRows(path, 'core_event')).toBe(1);
         await runtime.idle();
@@ -65,7 +65,7 @@ describe('runtime durability', () => {
             channels: { web: channel },
         });
 
-        ownerSays(runtime, '你好');
+        personSays(runtime, '你好');
         await runtime.idle();
 
         expect(committedAtDelivery).toEqual([1]);
@@ -76,9 +76,9 @@ describe('runtime durability', () => {
         const { path, store } = openStore();
         const stuck = held(say('不会发出'));
         const first = createRuntime(new ScriptedModel().respond(stuck.responder), { store });
-        ownerSays(first.runtime, '写到一半');
+        personSays(first.runtime, '写到一半');
         await vi.waitFor(() => expect(store.listActiveRuns()).toHaveLength(1));
-        ownerSays(first.runtime, '重启前没读到');
+        personSays(first.runtime, '重启前没读到');
         store.close();
 
         const reopened = new SqliteCoreStore(path, { commitDelayMs: 60_000 });

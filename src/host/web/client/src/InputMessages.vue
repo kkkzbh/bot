@@ -11,14 +11,14 @@ defineProps<{ entries: readonly RunContextMessage[] }>();
  * 消息角色的显示名称。
  *
  * @param message - 交给模型的消息。
- * @returns 例如 `主人`、`智能体`、`工具结果`。
+ * @returns 例如 `对方`、`智能体`、`工具结果`。
  */
 function roleLabel(message: ModelMessage): string {
     switch (message.role) {
         case 'system':
             return '系统';
         case 'user':
-            return '主人';
+            return '对方';
         case 'assistant':
             return '智能体';
         case 'tool':

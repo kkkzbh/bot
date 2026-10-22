@@ -22,7 +22,7 @@ async function startHost(model: ScriptedModel) {
     writeFileSync(join(webDir, 'index.html'), '<title>shell</title>');
     writeFileSync(join(webDir, 'assets', 'app.js'), 'console.log(1)');
     const { runtime } = createRuntime(model, {
-        channels: { [WEB_CHANNEL]: new WebChannel() },
+        channels: { [WEB_CHANNEL]: new WebChannel({ id: 'web', name: '网页访客', notes: '' }) },
     });
     const server: Server = createHttpServer({ runtime, webDir, logError: () => {} });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -77,7 +77,7 @@ function postMessage(base: string, text: string, headers: Record<string, string>
 }
 
 describe('qqbot-core HTTP API', () => {
-    it('streams the reply to an owner message and records the page acknowledgement', async () => {
+    it('streams the reply to a web message and records the page acknowledgement', async () => {
         const { base, runtime } = await startHost(new ScriptedModel().respond(say('你好呀')));
 
         const updates = await readUpdates(base, 5, async () => {

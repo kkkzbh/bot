@@ -4,7 +4,7 @@ import { ModelInvocationError } from '../../../src/core/model.js';
 import {
     ScriptedModel,
     createRuntime,
-    ownerSays,
+    personSays,
     plainText,
     reply,
     say,
@@ -24,14 +24,14 @@ async function answer(
     runtime: ReturnType<typeof createRuntime>['runtime'],
     text: string,
 ): Promise<void> {
-    ownerSays(runtime, text);
+    personSays(runtime, text);
     await runtime.idle();
 }
 
 describe('agent run loop', () => {
     it('ends the run on send with end_turn without another model call', async () => {
         const model = new ScriptedModel().respond(
-            reply(toolCall('note_write', { text: '主人周五要交报告' })),
+            reply(toolCall('note_write', { text: '阿明周五要交报告' })),
             say('记下了'),
         );
         const { runtime, store, channel } = createRuntime(model);
@@ -40,7 +40,7 @@ describe('agent run loop', () => {
 
         expect(model.requests).toHaveLength(2);
         expect(channel.delivered.map((outbound) => outbound.text)).toEqual(['记下了']);
-        expect(store.searchNotes('报告', 5).map((note) => note.text)).toEqual(['主人周五要交报告']);
+        expect(store.searchNotes('报告', 5).map((note) => note.text)).toEqual(['阿明周五要交报告']);
         const [run] = store.listRuns(1);
         expect(store.listRunSteps(run!.id).map((step) => `${step.kind}:${step.name}`)).toEqual([
             'model:scripted-model',
@@ -53,7 +53,7 @@ describe('agent run loop', () => {
 
     it('records what each step requested and returned for the activity page', async () => {
         const model = new ScriptedModel().respond(
-            reply(toolCall('note_write', { text: '主人周五要交报告' })),
+            reply(toolCall('note_write', { text: '阿明周五要交报告' })),
             say('记下了'),
         );
         const { runtime, store } = createRuntime(model);
@@ -65,7 +65,7 @@ describe('agent run loop', () => {
             {
                 kind: 'model',
                 text: null,
-                toolCalls: [{ name: 'note_write', arguments: { text: '主人周五要交报告' } }],
+                toolCalls: [{ name: 'note_write', arguments: { text: '阿明周五要交报告' } }],
                 finishReason: 'tool_calls',
                 cachedInputTokens: null,
                 inputMessages: 2,
@@ -86,7 +86,7 @@ describe('agent run loop', () => {
     it('rebuilds exactly what each model call received from the saved run context', async () => {
         const model = new ScriptedModel().respond(
             say('你好'),
-            reply(toolCall('note_write', { text: '主人周五要交报告' })),
+            reply(toolCall('note_write', { text: '阿明周五要交报告' })),
             say('记下了'),
         );
         const { runtime, store } = createRuntime(model);
@@ -122,7 +122,18 @@ describe('agent run loop', () => {
         );
     });
 
-    it('dates note search results in the owner timezone', async () => {
+    it('addresses the person speaking by name, with what it knows about them', async () => {
+        const model = new ScriptedModel().respond(say('在'));
+        const { runtime } = createRuntime(model);
+
+        await answer(runtime, '在吗');
+
+        const system = String(model.requests[0]!.messages[0]!.content);
+        expect(system).toContain('现在和你说话的是阿明。\n喜欢简短的回答。');
+        expect(system).not.toContain('主人');
+    });
+
+    it('dates note search results in the agent timezone', async () => {
         vi.setSystemTime(new Date('2026-10-21T07:00:00+08:00'));
         const model = new ScriptedModel().respond(
             reply(toolCall('note_write', { text: '周五交编译原理实验报告' })),
@@ -139,7 +150,7 @@ describe('agent run loop', () => {
         });
     });
 
-    it('delivers the final text of an owner run that never called send', async () => {
+    it('delivers the final text of a user-lane run that never called send', async () => {
         const model = new ScriptedModel().respond(plainText('直接写成了文本'));
         const { runtime, store, channel } = createRuntime(model);
 

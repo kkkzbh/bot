@@ -1,5 +1,5 @@
 /**
- * 外循环运行时：接收主人消息、调度运行、把智能体的发言送到渠道，并向界面推送变化。
+ * 外循环运行时：接收消息、调度运行、把智能体的发言送到渠道，并向界面推送变化。
  *
  * 这是 core 对宿主暴露的唯一入口；宿主只需要提供存储、模型和渠道。
  */
@@ -11,11 +11,12 @@ import {
     localDate,
     selectHistory,
     type AgentProfile,
+    type Person,
 } from './agent/context.js';
 import type { AgentLimits } from './agent/limits.js';
 import { runAgentLoop, type AgentLoopResult } from './agent/loop.js';
 import type { ModelPort } from './model.js';
-import { OWNER_INTERRUPT, RunHandle, TurnScheduler } from './scheduler/scheduler.js';
+import { RunHandle, STOP_REQUESTED, TurnScheduler } from './scheduler/scheduler.js';
 import type {
     ConversationItem,
     CoreEventRecord,
@@ -30,10 +31,12 @@ import type {
 import { noteTools, sendTool } from './tools/builtin.js';
 import { ToolRegistry, type AgentTool } from './tools/registry.js';
 
-/** 一个对外渠道：负责把智能体的发言送到主人面前。 */
+/** 一个对外渠道：负责把智能体的发言送到对方面前。 */
 export interface OutboundChannel {
     /** 渠道说明，写进系统提示词，让模型知道自己在哪里说话。 */
     readonly label: string;
+    /** 在这个渠道上和它说话的人。V1 的渠道都是一对一的。 */
+    readonly person: Person;
 
     /**
      * 投递一条消息。
@@ -49,7 +52,7 @@ export interface OutboundChannel {
 /**
  * 运行时推送给订阅者的变化，网页通过 SSE 实时收到。
  *
- * - `event`：新的入站事件（主人消息或系统提示）。
+ * - `event`：新的入站事件（收到的消息或系统提示）。
  * - `outbound`：新的发送记录，或已有记录的送达状态变化。
  * - `run`：运行开始或结束。
  */
@@ -66,7 +69,7 @@ export interface AgentRuntimeOptions {
     readonly model: ModelPort;
     /** 可用渠道，键是渠道名，例如 `web`。 */
     readonly channels: Readonly<Record<string, OutboundChannel>>;
-    /** 人设与主人信息。 */
+    /** 智能体自己的人设。 */
     readonly profile: AgentProfile;
     /** 步数与 token 上限。 */
     readonly limits: AgentLimits;
@@ -91,7 +94,7 @@ const NOTES_IN_PROMPT = 12;
  * 外循环运行时。
  *
  * 负责：
- * - 受理主人消息并交给调度器；
+ * - 受理收到的消息并交给调度器；
  * - 每次运行时组装上下文、执行主智能体循环、记录结果；
  * - 把智能体的发言写成发送记录并交给渠道；
  * - 运行失败时在对话里留下提示；
@@ -129,7 +132,7 @@ export class AgentRuntime {
     }
 
     /**
-     * 受理一条主人消息。消息先记为未读：空闲时立即开始一次运行；正在运行时，由当前运行在
+     * 受理渠道上收到的一条消息。消息先记为未读：空闲时立即开始一次运行；正在运行时，由当前运行在
      * 一批工具执行完后插进去，或者留给下一次运行。同一渠道、同一 `clientMessageId` 只受理
      * 一次，重复提交返回第一次的事件。
      *
@@ -140,7 +143,7 @@ export class AgentRuntime {
      * @returns 落库的事件。
      * @throws 渠道没有配置时抛出。
      */
-    receiveOwnerMessage(input: {
+    receiveMessage(input: {
         readonly channel: string;
         readonly text: string;
         readonly clientMessageId: string;
@@ -148,7 +151,7 @@ export class AgentRuntime {
         this.requireChannel(input.channel);
         const { event, created } = this.store.appendEvent(
             {
-                source: 'owner',
+                source: 'person',
                 channel: input.channel,
                 kind: 'message',
                 text: input.text,
@@ -257,7 +260,7 @@ export class AgentRuntime {
     }
 
     /**
-     * 读取主人时区下今天的 token 用量。
+     * 读取智能体时区下今天的 token 用量。
      *
      * @returns 今天的日期（`YYYY-MM-DD`）和用量。
      */
@@ -297,7 +300,7 @@ export class AgentRuntime {
     }
 
     /**
-     * 主人停止当前运行：取消正在进行的模型请求，已完成的步骤和已发出的消息都保留。运行
+     * 停止当前运行（对话里的人点了停止）：取消正在进行的模型请求，已完成的步骤和已发出的消息都保留。运行
      * 记为 `interrupted`，对话里留下一条停止记录，之后的运行会知道上一轮被中断了。还有
      * 未读消息时，接着开始下一次运行。
      *
@@ -309,7 +312,7 @@ export class AgentRuntime {
 
     /**
      * 服务启动时调用：把上次没能正常结束的运行记为 `interrupted`，在对话里说明，然后处理
-     * 仍未读的主人消息。
+     * 仍未读的消息。
      */
     recover(): void {
         for (const run of this.store.listActiveRuns()) {
@@ -339,7 +342,7 @@ export class AgentRuntime {
      *
      * 读取最早一条未读消息所在渠道的全部未读消息，创建运行并把它们标记为已读，再组装系统
      * 提示词和对话历史，执行主智能体循环，最后写入运行结果。被取消的运行记为
-     * `interrupted`，`error` 说明是主人停止还是服务停止；主人停止时在对话里留下停止记录。
+     * `interrupted`，`error` 说明是对方停止还是服务停止；对方停止时在对话里留下停止记录。
      * 失败时在对话里插一条系统提示。循环意外抛出的错误也会转成失败记录下来。
      *
      * @param handle - 调度器为这次运行创建的句柄。
@@ -355,6 +358,7 @@ export class AgentRuntime {
         const startedAt = this.now();
         const sections = buildSystemSections({
             profile: this.options.profile,
+            person: channelAdapter.person,
             channelLabel: channelAdapter.label,
             notes: this.store.listRecentNotes(NOTES_IN_PROMPT),
             now: startedAt,
@@ -436,7 +440,7 @@ export class AgentRuntime {
         if (result.status === 'failed') {
             this.notifyFailure(channel, result.error);
         }
-        if (result.status === 'interrupted' && handle.abortReason === OWNER_INTERRUPT) {
+        if (result.status === 'interrupted' && handle.abortReason === STOP_REQUESTED) {
             this.appendSystemEvent(channel, 'interrupt', '已停止本轮');
         }
     }
@@ -478,7 +482,7 @@ export class AgentRuntime {
      * @param run - 当前运行。
      * @param text - 消息正文。
      * @returns 发送记录。
-     * @throws 运行已被主人停止或服务正在停止时抛出，此时不会写入任何记录。
+     * @throws 运行已被停止或服务正在停止时抛出，此时不会写入任何记录。
      */
     private async say(handle: RunHandle, run: RunRecord, text: string): Promise<OutboundRecord> {
         handle.assertActive();
@@ -513,8 +517,9 @@ export class AgentRuntime {
      * 在对话里追加一条系统事件并推送。
      *
      * @param channel - 渠道。
-     * @param kind - `notice` 只给主人看；`interrupt` 同时让后续运行的模型知道上一轮被停止。
-     * @param text - 显示给主人的文字。
+     * @param kind - `notice` 只显示在对话页上；`interrupt` 同时让后续运行的模型知道上一轮被
+     *   停止。
+     * @param text - 显示在对话页上的文字。
      */
     private appendSystemEvent(channel: string, kind: 'notice' | 'interrupt', text: string): void {
         const { event } = this.store.appendEvent(
@@ -569,7 +574,7 @@ export class AgentRuntime {
  * 运行结束时要记录的原因。
  *
  * @param result - 主智能体循环的结果。
- * @param handle - 运行句柄，用来区分是主人停止还是服务停止。
+ * @param handle - 运行句柄，用来区分是对方停止还是服务停止。
  * @returns 失败时是失败原因；中断时说明是谁停止的；正常结束时为 null。
  */
 function runEndError(result: AgentLoopResult, handle: RunHandle): RunError | null {
@@ -579,7 +584,7 @@ function runEndError(result: AgentLoopResult, handle: RunHandle): RunError | nul
     if (result.status !== 'interrupted') {
         return null;
     }
-    return handle.abortReason === OWNER_INTERRUPT
-        ? { code: 'owner_interrupt', message: '主人停止了本轮' }
+    return handle.abortReason === STOP_REQUESTED
+        ? { code: 'stop_requested', message: '对方停止了本轮' }
         : { code: 'shutdown', message: '服务停止，本轮中断' };
 }

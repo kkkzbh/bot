@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod/v4';
-import type { AgentProfile } from '../core/agent/context.js';
+import type { AgentProfile, Person } from '../core/agent/context.js';
 import type { AgentLimits } from '../core/agent/limits.js';
 
 /**
@@ -46,18 +46,49 @@ const envSchema = z.object({
     QQBOT_CORE_FALLBACK_SEND: z.enum(['true', 'false']).default('true'),
 });
 
-/** 人设文件 `profile.yaml` 的结构与缺省值；示例见 `config/core-profile.example.yaml`。 */
-const profileSchema = z.object({
-    name: z.string().trim().min(1).default('小祥'),
-    persona: z.string().default(''),
-    owner: z
-        .object({
-            name: z.string().trim().min(1).default('主人'),
-            notes: z.string().default(''),
-        })
-        .default({ name: '主人', notes: '' }),
-    timezone: z.string().default('Asia/Shanghai'),
+/** 人设文件里的一个人。 */
+const personSchema = z.object({
+    id: z.string().trim().min(1),
+    name: z.string().trim().min(1),
+    notes: z.string().default(''),
 });
+
+/**
+ * 人设文件 `profile.yaml` 的结构与缺省值；示例见 `config/core-profile.example.yaml`。
+ *
+ * - `name`、`persona`、`timezone`：智能体自己是谁、在哪个时区。
+ * - `people`：它认识的人，格式相同、地位相同。
+ * - `web.person`：网页上和它说话的是 `people` 里的哪个人。网页没有登录，只用于本机测试。
+ */
+const profileSchema = z
+    .object({
+        name: z.string().trim().min(1).default('小祥'),
+        persona: z.string().default(''),
+        timezone: z.string().default('Asia/Shanghai'),
+        people: z.array(personSchema).default([{ id: 'web', name: '网页访客', notes: '' }]),
+        web: z.object({ person: z.string().trim().min(1) }).default({ person: 'web' }),
+    })
+    .superRefine((profile, context) => {
+        const ids = profile.people.map((person) => person.id);
+        if (new Set(ids).size !== ids.length) {
+            context.addIssue({ code: 'custom', path: ['people'], message: '编号不能重复' });
+        }
+        if (!ids.includes(profile.web.person)) {
+            context.addIssue({
+                code: 'custom',
+                path: ['web', 'person'],
+                message: `people 里没有编号为 ${profile.web.person} 的人`,
+            });
+        }
+    });
+
+/** 读取人设文件的结果。 */
+export interface LoadedProfile {
+    /** 智能体自己的人设。 */
+    readonly profile: AgentProfile;
+    /** 网页上和它说话的人。 */
+    readonly webPerson: Person;
+}
 
 /** 宿主启动所需的全部配置，路径都已解析为绝对路径。 */
 export interface HostConfig {
@@ -135,10 +166,10 @@ export function loadHostConfig(env: NodeJS.ProcessEnv, moduleDir: string): HostC
  * 读取人设文件。文件不存在时全部使用缺省值。
  *
  * @param path - 人设文件路径。
- * @returns 人设与主人信息。
- * @throws 文件无法读取、内容不合法或时区无效时抛出。
+ * @returns 智能体的人设，以及网页上和它说话的人。
+ * @throws 文件无法读取、内容不合法、仍使用已废弃的 `owner` 段或时区无效时抛出。
  */
-export function loadProfile(path: string): AgentProfile {
+export function loadProfile(path: string): LoadedProfile {
     let raw: unknown = {};
     try {
         raw = parse(readFileSync(path, 'utf8')) ?? {};
@@ -146,6 +177,12 @@ export function loadProfile(path: string): AgentProfile {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
             throw new Error(`无法读取人设文件 ${path}：${(error as Error).message}`);
         }
+    }
+    if (raw !== null && typeof raw === 'object' && 'owner' in raw) {
+        throw new Error(
+            `人设文件 ${path} 中的 owner 段已废弃：用 people 列出认识的人，用 web.person 指定` +
+                '网页上说话的是谁，格式见 config/core-profile.example.yaml。',
+        );
     }
     const parsed = profileSchema.safeParse(raw);
     if (!parsed.success) {
@@ -158,10 +195,11 @@ export function loadProfile(path: string): AgentProfile {
         throw new Error(`人设文件 ${path} 中的时区 ${profile.timezone} 无效。`);
     }
     return {
-        name: profile.name,
-        persona: profile.persona,
-        ownerName: profile.owner.name,
-        ownerNotes: profile.owner.notes,
-        timezone: profile.timezone,
+        profile: {
+            name: profile.name,
+            persona: profile.persona,
+            timezone: profile.timezone,
+        },
+        webPerson: profile.people.find((person) => person.id === profile.web.person)!,
     };
 }

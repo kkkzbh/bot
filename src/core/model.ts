@@ -19,7 +19,7 @@ export interface ModelToolCall {
  * 发给模型的一条消息。
  *
  * - `system`：系统提示词。
- * - `user`：主人说的话。
+ * - `user`：对方说的话。
  * - `assistant`：智能体之前的输出，可以带工具调用。
  * - `tool`：工具执行结果，`toolCallId` 对应 {@link ModelToolCall.id}。
  */

@@ -21,8 +21,8 @@ function committedEvents(path: string): number {
     }
 }
 
-const ownerMessage = (text: string) =>
-    ({ source: 'owner', channel: 'web', kind: 'message', text }) as const;
+const personMessage = (text: string) =>
+    ({ source: 'person', channel: 'web', kind: 'message', text }) as const;
 
 afterEach(() => {
     vi.useRealTimers();
@@ -31,7 +31,7 @@ afterEach(() => {
 describe('sqlite core store', () => {
     it('keeps data and schema version across reopen without rerunning migrations', () => {
         const { path, store } = openStore();
-        store.appendEvent({ source: 'owner', channel: 'web', kind: 'message', text: '你好' }, 1);
+        store.appendEvent({ source: 'person', channel: 'web', kind: 'message', text: '你好' }, 1);
         store.close();
 
         const reopened = new SqliteCoreStore(path);
@@ -44,14 +44,14 @@ describe('sqlite core store', () => {
         const raw = new DatabaseSync(path);
         expect(
             (raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version,
-        ).toBe(4);
+        ).toBe(5);
         raw.close();
     });
 
-    it('treats messages from a version 2 database as already read', () => {
+    it('migrates a version 2 database: old messages are read and nothing says owner', () => {
         const { path, store } = openStore();
         const { event } = store.appendEvent(
-            { source: 'owner', channel: 'web', kind: 'message', text: '旧消息' },
+            { source: 'person', channel: 'web', kind: 'message', text: '旧消息' },
             5,
         );
         const run = store.createRun(
@@ -64,9 +64,16 @@ describe('sqlite core store', () => {
             },
             6,
         );
+        const note = store.writeNote({ scope: 'shared', text: '旧笔记', sourceRunId: null }, 7);
         store.close();
         const raw = new DatabaseSync(path);
         raw.exec(`
+            UPDATE core_event SET source = 'owner';
+            UPDATE core_note SET scope = 'owner';
+            UPDATE core_run
+            SET status = 'interrupted',
+                ended_at = 8,
+                error = '{"code":"owner_interrupt","message":"主人停止了本轮"}';
             DROP TABLE core_run_message;
             DROP TABLE core_run_prompt;
             DROP TABLE core_prompt_blob;
@@ -80,21 +87,31 @@ describe('sqlite core store', () => {
 
         const migrated = new SqliteCoreStore(path);
 
-        expect(migrated.getEvent(event.id)).toMatchObject({ claimedAt: 5, claimedRunId: run.id });
+        expect(migrated.getEvent(event.id)).toMatchObject({
+            source: 'person',
+            claimedAt: 5,
+            claimedRunId: run.id,
+        });
+        expect(migrated.getRun(run.id)!.error).toEqual({
+            code: 'stop_requested',
+            message: '对方停止了本轮',
+        });
+        expect(migrated.searchNotes('旧笔记', 5)).toEqual([{ ...note, scope: 'shared' }]);
         expect(migrated.listUnclaimedMessages()).toEqual([]);
         expect(migrated.listHistory('web', 10)).toHaveLength(1);
     });
 
-    it('claims each owner message once and keeps it out of history until claimed', () => {
+    it('claims each received message once and keeps it out of history until claimed', () => {
         const { store } = openStore();
-        const owner = (text: string, at: number) =>
-            store.appendEvent({ source: 'owner', channel: 'web', kind: 'message', text }, at).event;
-        const first = owner('第一条', 1);
+        const receive = (text: string, at: number) =>
+            store.appendEvent({ source: 'person', channel: 'web', kind: 'message', text }, at)
+                .event;
+        const first = receive('第一条', 1);
         const notice = store.appendEvent(
             { source: 'system', channel: 'web', kind: 'notice', text: '提示' },
             2,
         ).event;
-        const second = owner('第二条', 3);
+        const second = receive('第二条', 3);
         const run = store.createRun(
             {
                 lane: 'user',
@@ -125,11 +142,11 @@ describe('sqlite core store', () => {
     it('orders history by when the model read each message', () => {
         const { store } = openStore();
         const first = store.appendEvent(
-            { source: 'owner', channel: 'web', kind: 'message', text: '第一条' },
+            { source: 'person', channel: 'web', kind: 'message', text: '第一条' },
             1,
         ).event;
         const second = store.appendEvent(
-            { source: 'owner', channel: 'web', kind: 'message', text: '第二条' },
+            { source: 'person', channel: 'web', kind: 'message', text: '第二条' },
             1,
         ).event;
         const run = store.createRun(
@@ -159,7 +176,7 @@ describe('sqlite core store', () => {
     it('makes a write readable at once and durable only after a flush', () => {
         const { path, store } = openStore({ commitDelayMs: 60_000 });
 
-        const { event } = store.appendEvent(ownerMessage('先显示'), 1);
+        const { event } = store.appendEvent(personMessage('先显示'), 1);
 
         expect(store.getEvent(event.id)?.text).toBe('先显示');
         expect(committedEvents(path)).toBe(0);
@@ -172,8 +189,8 @@ describe('sqlite core store', () => {
         vi.useFakeTimers();
         const { path, store } = openStore({ commitDelayMs: 50 });
 
-        store.appendEvent(ownerMessage('第一条'), 1);
-        store.appendEvent(ownerMessage('第二条'), 2);
+        store.appendEvent(personMessage('第一条'), 1);
+        store.appendEvent(personMessage('第二条'), 2);
         vi.advanceTimersByTime(49);
         expect(committedEvents(path)).toBe(0);
         vi.advanceTimersByTime(1);
@@ -184,11 +201,11 @@ describe('sqlite core store', () => {
 
     it('rolls back a failed transaction without dropping the rest of its batch', () => {
         const { path, store } = openStore({ commitDelayMs: 60_000 });
-        store.appendEvent(ownerMessage('保留'), 1);
+        store.appendEvent(personMessage('保留'), 1);
 
         expect(() =>
             store.transaction(() => {
-                store.writeNote({ scope: 'owner', text: '撤销', sourceRunId: null }, 2);
+                store.writeNote({ scope: 'shared', text: '撤销', sourceRunId: null }, 2);
                 throw new Error('写到一半失败');
             }),
         ).toThrow('写到一半失败');
@@ -202,7 +219,7 @@ describe('sqlite core store', () => {
 
     it('commits pending writes when closed', () => {
         const { path, store } = openStore({ commitDelayMs: 60_000 });
-        store.appendEvent(ownerMessage('关闭前写入'), 1);
+        store.appendEvent(personMessage('关闭前写入'), 1);
 
         store.close();
 
@@ -224,11 +241,11 @@ describe('sqlite core store', () => {
     it('accepts an event once per dedupe key', () => {
         const { store } = openStore();
         const first = store.appendEvent(
-            { source: 'owner', channel: 'web', kind: 'message', text: 'a', dedupeKey: 'web:1' },
+            { source: 'person', channel: 'web', kind: 'message', text: 'a', dedupeKey: 'web:1' },
             1,
         );
         const again = store.appendEvent(
-            { source: 'owner', channel: 'web', kind: 'message', text: 'a', dedupeKey: 'web:1' },
+            { source: 'person', channel: 'web', kind: 'message', text: 'a', dedupeKey: 'web:1' },
             2,
         );
 
@@ -240,7 +257,7 @@ describe('sqlite core store', () => {
     it('orders a channel conversation by arrival even within the same millisecond', () => {
         const { store } = openStore();
         const { event } = store.appendEvent(
-            { source: 'owner', channel: 'web', kind: 'message', text: '问' },
+            { source: 'person', channel: 'web', kind: 'message', text: '问' },
             5,
         );
         const run = store.createRun(
@@ -254,9 +271,9 @@ describe('sqlite core store', () => {
             5,
         );
         store.createOutbound({ runId: run.id, channel: 'web', text: '答' }, 5);
-        store.appendEvent({ source: 'owner', channel: 'web', kind: 'message', text: '再问' }, 5);
+        store.appendEvent({ source: 'person', channel: 'web', kind: 'message', text: '再问' }, 5);
         store.appendEvent(
-            { source: 'owner', channel: 'other', kind: 'message', text: '别的渠道' },
+            { source: 'person', channel: 'other', kind: 'message', text: '别的渠道' },
             5,
         );
 
@@ -273,7 +290,7 @@ describe('sqlite core store', () => {
     it('finishes a run once and records delivery once', () => {
         const { store } = openStore();
         const { event } = store.appendEvent(
-            { source: 'owner', channel: 'web', kind: 'message', text: '问' },
+            { source: 'person', channel: 'web', kind: 'message', text: '问' },
             1,
         );
         const run = store.createRun(
@@ -312,7 +329,7 @@ describe('sqlite core store', () => {
 
     it('stores identical prompt sections once and resolves history references', () => {
         const { path, store } = openStore();
-        const { event } = store.appendEvent(ownerMessage('问'), 1);
+        const { event } = store.appendEvent(personMessage('问'), 1);
         const newRun = (at: number) =>
             store.createRun(
                 {
@@ -371,7 +388,7 @@ describe('sqlite core store', () => {
     it('pages runs newest first', () => {
         const { store } = openStore();
         const { event } = store.appendEvent(
-            { source: 'owner', channel: 'web', kind: 'message', text: '问' },
+            { source: 'person', channel: 'web', kind: 'message', text: '问' },
             1,
         );
         const ids = [1, 2, 3].map(
@@ -394,8 +411,8 @@ describe('sqlite core store', () => {
 
     it('matches note keywords literally, including LIKE wildcards', () => {
         const { store } = openStore();
-        store.writeNote({ scope: 'owner', text: '报告完成 100%', sourceRunId: null }, 1);
-        store.writeNote({ scope: 'owner', text: '报告完成 1000', sourceRunId: null }, 2);
+        store.writeNote({ scope: 'shared', text: '报告完成 100%', sourceRunId: null }, 1);
+        store.writeNote({ scope: 'shared', text: '报告完成 1000', sourceRunId: null }, 2);
 
         expect(store.searchNotes('100%', 10).map((note) => note.text)).toEqual(['报告完成 100%']);
         expect(store.searchNotes('报告', 10).map((note) => note.text)).toEqual([

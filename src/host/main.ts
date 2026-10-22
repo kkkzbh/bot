@@ -36,14 +36,14 @@ function log(level: 'info' | 'error', message: string, error?: unknown): void {
  */
 async function main(): Promise<void> {
     const config = loadHostConfig(process.env, __dirname);
-    const profile = loadProfile(config.profilePath);
+    const { profile, webPerson } = loadProfile(config.profilePath);
     const store = new SqliteCoreStore(config.databasePath, {
         onCommitError: (error) => log('error', 'database commit failed', error),
     });
     const runtime = new AgentRuntime({
         store,
         model: new OpenAiChatModel(config.model),
-        channels: { [WEB_CHANNEL]: new WebChannel() },
+        channels: { [WEB_CHANNEL]: new WebChannel(webPerson) },
         profile,
         limits: config.limits,
         historyTokenBudget: config.historyTokenBudget,
