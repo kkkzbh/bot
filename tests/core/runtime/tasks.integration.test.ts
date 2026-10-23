@@ -86,7 +86,7 @@ describe('task delegation', () => {
             `${TASK_PREAMBLE}\n\n任务：周报\n写本周周报，Markdown，中文。`,
         );
         expect(contentText(model.requests[1]!.messages.at(-1)!.content)).toBe(
-            `已派出任务 ${task.id}「周报」，在后台进行。完成、出错或它有问题时会通知你。`,
+            `已派出任务 ${task.id}「周报」，在后台进行。完成、出错或它有问题时会通知你。现在用 send 告诉对方一声，然后结束本轮。`,
         );
     });
 

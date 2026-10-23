@@ -44,7 +44,7 @@ export function taskTools(tasks: TaskManager): AgentTool<any>[] {
                     runId: context.run.id,
                 });
                 return {
-                    content: `已派出任务 ${task.id}「${task.title}」，在后台进行。完成、出错或它有问题时会通知你。`,
+                    content: `已派出任务 ${task.id}「${task.title}」，在后台进行。完成、出错或它有问题时会通知你。现在用 send 告诉对方一声，然后结束本轮。`,
                 };
             },
         }),
