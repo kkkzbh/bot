@@ -2,17 +2,23 @@
 /**
  * 对话页：显示对话和系统提示，提供输入框和停止按钮，并对显示出来的消息回传送达确认。
  *
+ * 还没有对话时，问候语和输入框一起居中；有对话后输入框固定在底部。自己的消息放在右侧的
+ * 气泡里，智能体的回复直接排在正文栏里。
+ *
  * 运行期间可以继续发消息：还没被模型读到的消息显示为未读，模型会在当前这批工具执行完后
  * 读到它们，或者在下一轮读到。
  */
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
+import { ArrowUp, Square } from '@lucide/vue';
 import { api, formatTime, type ConversationItem } from './api';
+import SparkMark from './SparkMark.vue';
 
 /**
  * - `items`：对话项，按到达顺序排列。
  * - `running`：是否有运行在进行，为 true 时显示"正在处理"。
+ * - `model`：主智能体使用的模型名，显示在输入框里；未加载时为空字符串。
  */
-const props = defineProps<{ items: ConversationItem[]; running: boolean }>();
+const props = defineProps<{ items: ConversationItem[]; running: boolean; model: string }>();
 /** `sent`：消息被服务受理后触发，带上新事件，让父组件立即显示，不必等推送。 */
 const emit = defineEmits<{ sent: [item: ConversationItem] }>();
 
@@ -22,8 +28,38 @@ const draft = ref('');
 const sendError = ref('');
 /** 消息列表元素，用于滚动到底部。 */
 const list = ref<HTMLElement | null>(null);
+/** 输入框元素，用于随内容调整高度。 */
+const input = ref<HTMLTextAreaElement | null>(null);
 /** 已经发出确认请求的发送记录编号，避免重复确认。 */
 const acked = new Set<string>();
+
+/** 空对话时的问候语，按当前时段变化。 */
+const greeting = computed(() => {
+    const hour = new Date().getHours();
+    if (hour >= 5 && hour < 11) {
+        return '早上好';
+    }
+    if (hour >= 11 && hour < 13) {
+        return '中午好';
+    }
+    if (hour >= 13 && hour < 18) {
+        return '下午好';
+    }
+    return '晚上好';
+});
+
+/** 等界面更新后让输入框高度贴合内容，超过样式里的最大高度后改为滚动。 */
+async function fitInput(): Promise<void> {
+    await nextTick();
+    const element = input.value;
+    if (!element) {
+        return;
+    }
+    element.style.height = 'auto';
+    element.style.height = `${element.scrollHeight}px`;
+}
+
+watch(draft, () => void fitInput());
 
 /** 等界面更新后滚动到对话底部。 */
 async function scrollToEnd(): Promise<void> {
@@ -132,48 +168,85 @@ function onKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-    <section class="chat">
+    <section class="chat" :class="{ fresh: items.length === 0 }">
         <div ref="list" class="messages" aria-live="polite">
-            <p v-if="items.length === 0" class="empty">还没有对话。</p>
-            <template
-                v-for="item in items"
-                :key="item.type === 'event' ? `e:${item.event.id}` : `o:${item.outbound.id}`"
-            >
-                <p
-                    v-if="item.type === 'event' && item.event.kind !== 'message'"
-                    class="notice"
-                    :class="item.event.kind"
-                >
-                    {{ item.event.text }}
-                </p>
-                <div
-                    v-else
-                    class="message"
-                    :class="[item.type === 'event' ? 'mine' : 'theirs', { unread: isUnread(item) }]"
-                >
-                    <div class="bubble">
-                        {{ item.type === 'event' ? item.event.text : item.outbound.text }}
-                    </div>
-                    <time>
-                        {{ isUnread(item) ? `未读 · ${formatTime(item.ts)}` : formatTime(item.ts) }}
-                    </time>
+            <div class="thread">
+                <div v-if="items.length === 0" class="welcome">
+                    <SparkMark />
+                    <h1>{{ greeting }}</h1>
                 </div>
-            </template>
-            <p v-if="running" class="typing">正在处理…</p>
+                <template
+                    v-for="item in items"
+                    :key="item.type === 'event' ? `e:${item.event.id}` : `o:${item.outbound.id}`"
+                >
+                    <p
+                        v-if="item.type === 'event' && item.event.kind !== 'message'"
+                        class="notice"
+                        :class="item.event.kind"
+                    >
+                        {{ item.event.text }}
+                    </p>
+                    <div
+                        v-else
+                        class="message"
+                        :class="[
+                            item.type === 'event' ? 'mine' : 'theirs',
+                            { unread: isUnread(item) },
+                        ]"
+                    >
+                        <div class="bubble">
+                            {{ item.type === 'event' ? item.event.text : item.outbound.text }}
+                        </div>
+                        <time>
+                            {{
+                                isUnread(item)
+                                    ? `未读 · ${formatTime(item.ts)}`
+                                    : formatTime(item.ts)
+                            }}
+                        </time>
+                    </div>
+                </template>
+                <p v-if="running" class="thinking">
+                    <SparkMark />
+                    <span>正在处理…</span>
+                </p>
+            </div>
         </div>
-        <form class="composer" @submit.prevent="send">
-            <textarea
-                v-model="draft"
-                rows="2"
-                placeholder="输入消息，Enter 发送，Shift+Enter 换行"
-                aria-label="消息"
-                @keydown="onKeydown"
-            />
-            <button v-if="running" type="button" class="stop" title="Esc" @click="stop">
-                停止
-            </button>
-            <button type="submit" :disabled="!draft.trim()">发送</button>
-        </form>
-        <p v-if="sendError" class="error">{{ sendError }}</p>
+        <div class="composer-dock">
+            <form class="composer" @submit.prevent="send">
+                <textarea
+                    ref="input"
+                    v-model="draft"
+                    rows="1"
+                    placeholder="发消息…"
+                    aria-label="消息"
+                    @keydown="onKeydown"
+                />
+                <div class="composer-bar">
+                    <span v-if="model" class="composer-model">{{ model }}</span>
+                    <button
+                        v-if="running && !draft.trim()"
+                        type="button"
+                        class="send stop"
+                        title="停止（Esc）"
+                        aria-label="停止"
+                        @click="stop"
+                    >
+                        <Square :size="14" fill="currentColor" />
+                    </button>
+                    <button
+                        v-else
+                        type="submit"
+                        class="send"
+                        title="发送（Enter）"
+                        aria-label="发送"
+                        :disabled="!draft.trim()"
+                    >
+                        <ArrowUp :size="18" :stroke-width="2.4" />
+                    </button>
+                </div>
+            </form>
+            <p v-if="sendError" class="error">{{ sendError }}</p>
+        </div>
     </section>
 </template>

@@ -1,0 +1,11 @@
+{
+    "version": "0.0.1",
+    "configurations": [
+        {
+            "name": "core-web",
+            "runtimeExecutable": "pnpm",
+            "runtimeArgs": ["core:web:dev"],
+            "port": 5143
+        }
+    ]
+}

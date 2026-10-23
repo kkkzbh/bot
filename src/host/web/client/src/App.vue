@@ -1,13 +1,18 @@
 <script setup lang="ts">
 /**
- * 根组件：顶栏（标签页、连接状态、模型和今日用量）加对话页、活动页。
+ * 根组件：左侧边栏（页面导航、连接状态和今日用量）加对话页、活动页。
+ *
+ * 宽屏上侧栏可以收起成只有图标的窄栏，收起状态记在本机；窄屏上侧栏默认隐藏，点菜单按钮
+ * 从左侧滑出。
  *
  * 持有对话、进行中的运行和服务状态，通过实时推送保持更新；每次连上推送都重新拉取一遍，
  * 补上断线期间错过的变化。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { Activity, MessageCircle, PanelLeft } from '@lucide/vue';
 import ActivityView from './ActivityView.vue';
 import ChatView from './ChatView.vue';
+import SparkMark from './SparkMark.vue';
 import {
     api,
     formatTokens,
@@ -41,14 +46,68 @@ const connected = ref(true);
 /** 加载失败的说明；没有错误时为空字符串。 */
 const loadError = ref('');
 
-/** 顶栏的今日用量，例如 `今日 12.6k / 2M tokens`。 */
+/** 侧栏收起状态在本机存储里的键。 */
+const COLLAPSED_KEY = 'qqbot-agent:sidebar-collapsed';
+/** 窄屏的媒体查询，和样式里的断点一致。 */
+const narrowQuery = window.matchMedia('(max-width: 767px)');
+/** 是否是窄屏。 */
+const narrow = ref(narrowQuery.matches);
+/** 宽屏上侧栏是否收起成窄栏。 */
+const collapsed = ref(readCollapsed());
+/** 窄屏上侧栏是否滑出。 */
+const drawerOpen = ref(false);
+
+/** 屏幕宽度跨过断点时更新窄屏状态，并收回滑出的侧栏。 */
+const onNarrowChange = () => {
+    narrow.value = narrowQuery.matches;
+    drawerOpen.value = false;
+};
+
+/** 今天已用的 tokens；加载前为 0。 */
+const usedTokens = computed(() => {
+    return status.value ? status.value.usageToday.tokensIn + status.value.usageToday.tokensOut : 0;
+});
+
+/** 侧栏的今日用量，例如 `12.6k / 2M`。 */
 const usage = computed(() => {
     if (!status.value) {
         return '';
     }
-    const used = status.value.usageToday.tokensIn + status.value.usageToday.tokensOut;
-    return `今日 ${formatTokens(used)} / ${formatTokens(status.value.limits.dailyTokenLimit)} tokens`;
+    return `${formatTokens(usedTokens.value)} / ${formatTokens(status.value.limits.dailyTokenLimit)}`;
 });
+
+/** 今日用量占上限的比例，0 到 1。 */
+const usageRatio = computed(() => {
+    const limit = status.value?.limits.dailyTokenLimit ?? 0;
+    return limit > 0 ? Math.min(usedTokens.value / limit, 1) : 0;
+});
+
+/**
+ * 读取本机记住的侧栏收起状态。
+ *
+ * @returns 记住的是收起时为 true；没有记录或存储不可用时为 false。
+ */
+function readCollapsed(): boolean {
+    try {
+        return localStorage.getItem(COLLAPSED_KEY) === '1';
+    } catch {
+        return false;
+    }
+}
+
+/** 窄屏上滑出或收回侧栏，宽屏上展开或收起侧栏并记住。 */
+function toggleSidebar(): void {
+    if (narrow.value) {
+        drawerOpen.value = !drawerOpen.value;
+        return;
+    }
+    collapsed.value = !collapsed.value;
+    try {
+        localStorage.setItem(COLLAPSED_KEY, collapsed.value ? '1' : '0');
+    } catch {
+        // 存储不可用时只在本次打开期间生效。
+    }
+}
 
 /**
  * 对话项的唯一键，事件和发送记录分开编号。
@@ -138,6 +197,7 @@ async function resync(): Promise<void> {
  */
 function selectTab(next: Tab): void {
     tab.value = next;
+    drawerOpen.value = false;
     history.replaceState(null, '', next === 'activity' ? '#activity' : '#');
 }
 
@@ -146,6 +206,7 @@ let unsubscribe: (() => void) | null = null;
 
 onMounted(() => {
     window.addEventListener('hashchange', onHashChange);
+    narrowQuery.addEventListener('change', onNarrowChange);
     unsubscribe = subscribe(
         (update) => {
             if (update.type === 'run') {
@@ -175,41 +236,88 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
     window.removeEventListener('hashchange', onHashChange);
+    narrowQuery.removeEventListener('change', onNarrowChange);
     unsubscribe?.();
 });
 </script>
 
 <template>
-    <div class="shell">
-        <header class="topbar">
-            <nav class="tabs" aria-label="页面">
+    <div class="shell" :class="{ collapsed: collapsed && !narrow }">
+        <aside class="sidebar" :class="{ open: drawerOpen }">
+            <div class="sidebar-head">
                 <button
                     type="button"
+                    class="icon-button"
+                    :title="narrow || !collapsed ? '收起侧栏' : '展开侧栏'"
+                    :aria-label="narrow || !collapsed ? '收起侧栏' : '展开侧栏'"
+                    @click="toggleSidebar"
+                >
+                    <PanelLeft :size="18" />
+                </button>
+                <span class="brand"><SparkMark />常驻智能体</span>
+            </div>
+            <nav class="nav" aria-label="页面">
+                <button
+                    type="button"
+                    class="nav-item"
                     :class="{ active: tab === 'chat' }"
+                    title="对话"
                     @click="selectTab('chat')"
                 >
-                    对话
+                    <MessageCircle :size="18" />
+                    <span>对话</span>
                 </button>
                 <button
                     type="button"
+                    class="nav-item"
                     :class="{ active: tab === 'activity' }"
+                    title="活动"
                     @click="selectTab('activity')"
                 >
-                    活动
+                    <Activity :size="18" />
+                    <span>活动</span>
                 </button>
             </nav>
-            <div class="meta">
-                <span v-if="!connected" class="offline">连接已断开，正在重连</span>
-                <span v-if="status" class="model">{{ status.model }}</span>
-                <span v-if="usage">{{ usage }}</span>
+            <div class="sidebar-foot">
+                <p
+                    class="connection"
+                    :class="{ offline: !connected }"
+                    :title="connected ? '已连接' : '连接已断开，正在重连'"
+                >
+                    <span class="dot" />
+                    <span>{{ connected ? '已连接' : '正在重连' }}</span>
+                </p>
+                <div v-if="usage" class="usage" :title="`今日 ${usage} tokens`">
+                    <div class="usage-label">
+                        <span>今日用量</span>
+                        <span>{{ usage }}</span>
+                    </div>
+                    <div class="usage-bar">
+                        <span :style="{ width: `${usageRatio * 100}%` }" />
+                    </div>
+                </div>
             </div>
-        </header>
-        <p v-if="loadError" class="banner">{{ loadError }}</p>
-        <main class="content">
+        </aside>
+        <div v-if="drawerOpen" class="scrim" @click="drawerOpen = false" />
+        <main class="main">
+            <header class="mobile-bar">
+                <button
+                    type="button"
+                    class="icon-button"
+                    aria-label="打开侧栏"
+                    @click="toggleSidebar"
+                >
+                    <PanelLeft :size="18" />
+                </button>
+                <span>{{ tab === 'chat' ? '对话' : '活动' }}</span>
+                <span v-if="!connected" class="offline-dot" title="连接已断开，正在重连" />
+            </header>
+            <p v-if="loadError" class="banner">{{ loadError }}</p>
             <ChatView
                 v-show="tab === 'chat'"
                 :items="items"
                 :running="runningRuns.size > 0"
+                :model="status?.model ?? ''"
                 @sent="upsertItem"
             />
             <ActivityView v-if="tab === 'activity'" :updates="runUpdates" />

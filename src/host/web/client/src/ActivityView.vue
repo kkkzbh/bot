@@ -100,6 +100,7 @@ onMounted(() => void load());
 
 <template>
     <section class="activity">
+        <h1 class="page-title">活动</h1>
         <div class="run-list">
             <p v-if="error" class="error">{{ error }}</p>
             <p v-if="runs.length === 0 && !error" class="empty">还没有运行记录。</p>
