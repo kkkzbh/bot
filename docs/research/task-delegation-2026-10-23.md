@@ -72,8 +72,8 @@ Codex 0.157.1 没有 `codex mcp-server` 子命令，以 MCP 工具方式接入�
 
 1. **协议能用。** 依次收到 `thread/started`、`thread/status/changed`（active）、`turn/started`、`item/completed`（用户消息、过程说明、命令、最终回答）、`thread/status/changed`（idle）、`turn/completed`。最终回答的 `phase` 是 `final_answer`，过程说明是 `commentary`。
 2. **模型要显式指定。** 第一次用的是用户配置里的 `gpt-6.1-sol`，返回 400，说明这个账号不能用这个模型。本机 Codex 登录的是 ChatGPT 免费账号，`model/list` 只有 `gpt-6-luna`（默认）、`gpt-5.6-terra`、`gpt-5.6-luna`。改用 `gpt-6.1-luna` 也被拒绝，原文是 “The 'gpt-6.1-luna' model is not supported when using Codex with a ChatGPT account.”。magpie 上也没有 `gpt-6.x` 模型。失败原因完整写在 `turn/completed` 的 `error` 里，可以原样保存。
-3. **沙箱失败是测试环境造成的。** 第一次在 `workspace-write` 下，Codex 的命令失败，它照实回答“当前执行环境无法建立隔离挂载”。原因是测试脚本运行在 Claude Code 自己的沙箱里，Codex 的 bubblewrap 无法在里面再建挂载。把测试脚本移到 Claude Code 沙箱外面重跑，`workspace-write` 正常，用 `gpt-6-luna`、`effort: high` 在 27.8 秒内建好了文件。外循环和宿主本身不运行在沙箱里，部署后不会出现这种嵌套。
-4. **能产出文件。** 关掉 Codex 沙箱时 8.5 秒（`effort: low`），开着沙箱时 27.8 秒（`effort: high`），两次都建好了 `hello.md`，内容正确。
+3. **本机的 Codex 沙箱建不起来。** `workspace-write` 下 Codex 的命令都失败，报“cannot establish app-server socket mount isolation”。一开始以为是嵌套在 Claude Code 的沙箱里造成的，移到沙箱外后文件也建好了，就当成了“正常”。实现后复查才发现，命令在沙箱外同样失败，是 Codex 改用其他写文件的方式完成的；`codex sandbox -- ls` 直接运行、换干净的 `CODEX_HOME` 也一样失败。所以 Codex 的沙箱在本机不可用，缺省改为 `danger-full-access`，见下文“已定”。
+4. **能产出文件。** 两次都建好了 `hello.md`，内容正确（8.5 秒，`effort: low`；27.8 秒，`effort: high`，命令失败后改用其他方式）。
 5. **改动通知不全。** Codex 用 shell 命令写的文件，没有对应的 `fileChange` 事件。产出清单不能只靠事件，见下文“产出与交付”。
 6. **会继承用户配置。** 启动时加载了用户配置里的 15 个 MCP 服务和钩子。任务运行器应该用独立的 `CODEX_HOME`（单独的 `config.toml`，不带 MCP 和钩子），在里面单独登录一次。
 
@@ -249,8 +249,17 @@ Pi（`@earendil-works/pi-coding-agent` 1.4.0，看的是 npm 包里的代码和�
 - **账号**：用本机已经登录的 Codex 账号。
 - **模型**：目标 `gpt-6.1-luna` 加 `high`。当前账号不支持，先用 `gpt-6-luna` 加 `high`。
 - **联网**：允许。
-- **沙箱**：外循环和宿主不使用沙箱；Codex 用自己的 `workspace-write`，只能写任务目录。
+- **沙箱**：外循环和宿主不使用沙箱。Codex 原定用 `workspace-write`，但本机的 Codex 沙箱建不起来（见“实测”第 3 条），`QQBOT_CORE_CODEX_SANDBOX` 缺省为 `danger-full-access`，沙箱可用后可以改回 `workspace-write`。
 - **外循环的工具**：照 Pi 给 `read`、`bash`、`edit`、`write`，不为当前模型削减能力。
+
+## 实现后的调整（2026-10-23）
+
+实现和验收记录见 [多类消息与任务委派本机验收](../validation/multimodal-tasks-2026-10-23.md)。和上文设计不同的地方：
+
+- **隔离个人配置**：用户的 Codex 配置带着插件、MCP 服务、浏览器和电脑操作、钩子和子代理，任务继承它们时会调用个人配置里的工具。app-server 启动时用 `--disable` 关掉这些功能、`-c mcp_servers={}` 去掉 MCP 服务，不另建 `CODEX_HOME`（另建要复制登录信息，令牌刷新后两边会不一致）。`code_mode_host` 是执行命令的方式，不能关。
+- **交付物路径**：Codex 报告里会写绝对路径，核实时相对路径和 `outputs/` 内的绝对路径都接受。
+- **派完任务要说一声**：`task_start` 的结果里加上“现在用 send 告诉对方一声，然后结束本轮”。没有这句时，评测里一半的情况派完任务直接写文字，对方收不到。
+- **上限**：外循环用工具做事要多几步，步数上限从 8 提到 16，单轮 token 上限从 8 万提到 20 万。
 
 ## 待定
 
