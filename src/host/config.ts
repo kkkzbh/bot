@@ -44,7 +44,7 @@ const envSchema = z.object({
     QQBOT_CORE_MODEL: z.string().min(1).default('workbuddy-ai/deepseek-v4.1-flash'),
     QQBOT_CORE_MODEL_API_KEY: z.string().optional(),
     QQBOT_CORE_MODEL_TIMEOUT_MS: integer(120_000),
-    QQBOT_CORE_MAX_STEPS: integer(8),
+    QQBOT_CORE_MAX_STEPS: integer(16),
     QQBOT_CORE_MAX_OUTPUT_TOKENS: integer(2048),
     QQBOT_CORE_RUN_TOKEN_LIMIT: integer(80_000),
     QQBOT_CORE_DAILY_TOKEN_LIMIT: integer(2_000_000),

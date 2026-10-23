@@ -129,6 +129,14 @@ export interface CompactionOptions {
 const NOTES_IN_SNAPSHOT = 12;
 
 /**
+ * 系统提示词里关于工作区的说明。不写工作区的绝对路径：路径因人而异，写进去会让不同人的
+ * 系统提示词前缀不同，提示词缓存不能共用；评测里每次采样的临时目录不同，实测首次缓存命中从
+ * 78% 掉到 17%。bash 的当前目录就是工作区，相对路径够用。
+ */
+const WORKSPACE_NOTE =
+    '你有一个自己的工作区：bash 的当前目录就是它，read、write、edit 的相对路径也以它为起点。';
+
+/**
  * 外循环运行时。
  *
  * 负责：
@@ -465,10 +473,7 @@ export class AgentRuntime {
             profile: this.options.profile,
             person: channelAdapter.person,
             channelLabel: channelAdapter.label,
-            environment: [
-                `工作区：${workspace}，相对路径以这里为起点。`,
-                this.options.environment ?? '',
-            ]
+            environment: [WORKSPACE_NOTE, this.options.environment ?? '']
                 .filter(Boolean)
                 .join('\n'),
         });

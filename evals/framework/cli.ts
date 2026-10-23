@@ -16,6 +16,8 @@
  * - `--concurrency N`：同时进行的采样数，缺省 6。
  * - `--gap S`：`session` 评测中两条消息之间等待的秒数，缺省 5。
  * - `--allow-dirty`：有未提交的修改时也运行，只打印汇总表，不保存快照。用于改提示词时先试试看。
+ * - `--only a,b`：只跑这几个场景（逗号分隔的场景编号），只对单独采样的评测有效。快照里的
+ *   场景列表就是实际跑过的场景。
  *
  * 评测前必须先提交影响结果的代码（范围见 `provenance.ts`）：快照要绑定一个提交，以后才能知道
  * 结果是哪一版代码得出的。每个评测结束后在终端打印汇总表，并在
@@ -56,6 +58,8 @@ interface Options {
     readonly gapSeconds: number;
     /** 有未提交的修改时也运行，但不保存快照。 */
     readonly allowDirty: boolean;
+    /** 只跑这些场景；null 表示全部。 */
+    readonly only: readonly string[] | null;
 }
 
 /**
@@ -69,10 +73,17 @@ function parseOptions(args: readonly string[]): Options {
     const names: string[] = [];
     const numbers: Record<string, number> = {};
     let allowDirty = false;
+    let only: string[] | null = null;
     for (let index = 0; index < args.length; index += 1) {
         const arg = args[index]!;
         if (arg === '--allow-dirty') {
             allowDirty = true;
+        } else if (arg === '--only') {
+            only = (args[index + 1] ?? '').split(',').filter(Boolean);
+            if (only.length === 0) {
+                throw new Error('参数 --only 需要场景编号，例如 --only chat-1,chat-4。');
+            }
+            index += 1;
         } else if (arg.startsWith('--')) {
             const value = Number(args[index + 1]);
             if (!Number.isInteger(value) || value < (arg === '--gap' ? 0 : 1)) {
@@ -90,6 +101,7 @@ function parseOptions(args: readonly string[]): Options {
         concurrency: numbers.concurrency ?? 6,
         gapSeconds: numbers.gap ?? 5,
         allowDirty,
+        only,
     };
 }
 
@@ -98,16 +110,27 @@ function parseOptions(args: readonly string[]): Options {
  *
  * @param env - 评测环境。
  * @param code - 代码版本。
- * @param definition - 评测。
+ * @param full - 评测；`--only` 时只跑其中的部分场景。
  * @param options - 命令行参数。
  * @returns 快照中 `.html` 报告的路径；没有保存时为 null。
  */
 async function runEval(
     env: EvalEnv,
     code: CodeVersion,
-    definition: EvalDefinition,
+    full: EvalDefinition,
     options: Options,
 ): Promise<string | null> {
+    const only = options.only;
+    const definition =
+        only && full.mode === 'independent'
+            ? {
+                  ...full,
+                  scenarios: full.scenarios.filter((scenario) => only.includes(scenario.id)),
+              }
+            : full;
+    if (definition.scenarios.length === 0) {
+        throw new Error(`${full.name} 里没有场景 ${only?.join('、')}。`);
+    }
     const samples = options.samples ?? definition.defaultSamples;
     const startedAt = Date.now();
     const runs: SampleRun[][] = definition.scenarios.map(() => []);

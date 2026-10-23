@@ -139,7 +139,9 @@ describe('agent run loop', () => {
             'environment',
         ]);
         expect(context!.sections[0]!.text).toBe('你是小祥。说话简洁。');
-        expect(context!.sections[4]!.text).toMatch(/^工作区：.*tester，相对路径以这里为起点。$/);
+        expect(context!.sections[4]!.text).toBe(
+            '你有一个自己的工作区：bash 的当前目录就是它，read、write、edit 的相对路径也以它为起点。',
+        );
         expect(context!.sections[2]!.text).toBe('现在和你说话的是阿明。\n喜欢简短的回答。');
         expect(String(model.requests[0]!.messages[0]!.content)).not.toContain('主人');
     });
