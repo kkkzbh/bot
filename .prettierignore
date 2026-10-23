@@ -11,3 +11,8 @@
 !/tests/architecture
 /tests/architecture/*
 !/tests/architecture/core-boundaries.test.ts
+!/evals
+/evals/*
+!/evals/core
+/evals/core/results
+/evals/core/fixtures

@@ -1,0 +1,18 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "rootDir": "..",
+    "outDir": "../.runtime/evals",
+    "types": ["node"]
+  },
+  "include": [
+    "../src/core/**/*.ts",
+    "../src/host/**/*.ts",
+    "../evals/core/*.ts"
+  ],
+  "exclude": [
+    "../src/host/web/client"
+  ]
+}

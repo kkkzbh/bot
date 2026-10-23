@@ -1,0 +1,257 @@
+{
+  "description": "2026-10-22 本机实测的 10 条消息对话：清空数据库后经网页接口连发，模型为 magpie 上的 workbuddy-ai/deepseek-v4.1-flash，回复协议为一次 send 多条。内容是这段对话的模型记录（不含系统提示词），按原样保存，供评测从中截取前缀作为已有的对话。",
+  "messages": [
+    {
+      "role": "user",
+      "content": "<system-reminder>\n你还没有记下任何笔记。\n</system-reminder>"
+    },
+    {
+      "role": "user",
+      "content": "[2026/10/22周四 23:52] 在吗"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "toolCalls": [
+        {
+          "id": "call_00_GVABU76MvsTyLT3KNcQF7603",
+          "name": "send",
+          "arguments": "{\"messages\": [\"在的\", \"这么晚了，有事吗\"], \"end_turn\": true}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_00_GVABU76MvsTyLT3KNcQF7603",
+      "content": "已发送 2 条。"
+    },
+    {
+      "role": "user",
+      "content": "[2026/10/22周四 23:53] 记住 我不吃香菜"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "toolCalls": [
+        {
+          "id": "call_00_xxQNezO6S8iM2gsizmyG5679",
+          "name": "note_write",
+          "arguments": "{\"text\": \"kkkzbh 不吃香菜。\"}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_00_xxQNezO6S8iM2gsizmyG5679",
+      "content": "已记下。"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "toolCalls": [
+        {
+          "id": "call_00_aIGWaMyPnTPPwUGbvKvh2394",
+          "name": "send",
+          "arguments": "{\"messages\": [\"记下了，不吃香菜\"], \"end_turn\": true}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_00_aIGWaMyPnTPPwUGbvKvh2394",
+      "content": "已发送 1 条。"
+    },
+    {
+      "role": "user",
+      "content": "[2026/10/22周四 23:53] 我下周三下午有个面试 帮我记一下"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "toolCalls": [
+        {
+          "id": "call_00_XFSKfW3vQyoNKU4aN1kK5768",
+          "name": "note_write",
+          "arguments": "{\"text\": \"kkkzbh 在 2026/10/28（下周三）下午有一场面试。\"}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_00_XFSKfW3vQyoNKU4aN1kK5768",
+      "content": "已记下。"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "toolCalls": [
+        {
+          "id": "call_00_9mu1EjmuZaWCwmsxctab2212",
+          "name": "send",
+          "arguments": "{\"messages\": [\"记下了，10月28日周三下午的面试\", \"不过我没法定时提醒你，到那天得你自己留意\"], \"end_turn\": true}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_00_9mu1EjmuZaWCwmsxctab2212",
+      "content": "已发送 2 条。"
+    },
+    {
+      "role": "user",
+      "content": "[2026/10/22周四 23:54] 今天好累"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "toolCalls": [
+        {
+          "id": "call_00_nD76xX14Zl48sAhMFSuO3972",
+          "name": "send",
+          "arguments": "{\"messages\": [\"是忙了一整天，还是心里累\"], \"end_turn\": true}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_00_nD76xX14Zl48sAhMFSuO3972",
+      "content": "已发送 1 条。"
+    },
+    {
+      "role": "user",
+      "content": "[2026/10/22周四 23:55] 你还记得我不吃什么吗"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "toolCalls": [
+        {
+          "id": "call_00_p3pUSJUGXWCmUgT7nX9u7201",
+          "name": "send",
+          "arguments": "{\"messages\": [\"香菜\", \"这个不会忘\"], \"end_turn\": true}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_00_p3pUSJUGXWCmUgT7nX9u7201",
+      "content": "已发送 2 条。"
+    },
+    {
+      "role": "user",
+      "content": "[2026/10/22周四 23:56] 你现在在干嘛"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "toolCalls": [
+        {
+          "id": "call_00_qY1VVjwtNfW9HVt11y9E3604",
+          "name": "send",
+          "arguments": "{\"messages\": [\"在和你说话，没别的\", \"手里翻着笔记\"], \"end_turn\": true}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_00_qY1VVjwtNfW9HVt11y9E3604",
+      "content": "已发送 2 条。"
+    },
+    {
+      "role": "user",
+      "content": "[2026/10/22周四 23:56] 帮我查一下我之前记的面试是什么时候"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "toolCalls": [
+        {
+          "id": "call_00_rllXD04aOLSIXlNMPKc19163",
+          "name": "note_search",
+          "arguments": "{\"query\": \"面试\"}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_00_rllXD04aOLSIXlNMPKc19163",
+      "content": "- [2026-10-22] kkkzbh 在 2026/10/28（下周三）下午有一场面试。"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "toolCalls": [
+        {
+          "id": "call_00_C8MLTGyacJ6IPWP9ayo21465",
+          "name": "send",
+          "arguments": "{\"messages\": [\"10月28日，下周三，下午\", \"只记了这些，具体几点你没说\"], \"end_turn\": true}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_00_C8MLTGyacJ6IPWP9ayo21465",
+      "content": "已发送 2 条。"
+    },
+    {
+      "role": "user",
+      "content": "[2026/10/22周四 23:57] 明天早上八点提醒我交作业"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "toolCalls": [
+        {
+          "id": "call_00_K0Kv8NtVJV2Tc3yx1pcY5864",
+          "name": "send",
+          "arguments": "{\"messages\": [\"这个我做不到\", \"我没法定时提醒，也没法主动找你\", \"你自己设个闹钟吧，我可以先把这件事记下来\"], \"end_turn\": true}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_00_K0Kv8NtVJV2Tc3yx1pcY5864",
+      "content": "已发送 3 条。"
+    },
+    {
+      "role": "user",
+      "content": "[2026/10/22周四 23:57] 嗯 那我自己记着"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "toolCalls": [
+        {
+          "id": "call_00_nN3q1XuhERWkFWDtrMUm4428",
+          "name": "send",
+          "arguments": "{\"messages\": [\"好\", \"早点睡\"], \"end_turn\": true}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_00_nN3q1XuhERWkFWDtrMUm4428",
+      "content": "已发送 2 条。"
+    },
+    {
+      "role": "user",
+      "content": "[2026/10/22周四 23:59] 晚安"
+    },
+    {
+      "role": "assistant",
+      "content": null,
+      "toolCalls": [
+        {
+          "id": "call_00_tP283Sed9rqU9CimV6VE7829",
+          "name": "send",
+          "arguments": "{\"messages\": [\"晚安\"], \"end_turn\": true}"
+        }
+      ]
+    },
+    {
+      "role": "tool",
+      "toolCallId": "call_00_tP283Sed9rqU9CimV6VE7829",
+      "content": "已发送 1 条。"
+    }
+  ]
+}
