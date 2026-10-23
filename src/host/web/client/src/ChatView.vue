@@ -2,8 +2,9 @@
 /**
  * 对话页：显示对话和系统提示，提供输入框和停止按钮，并对显示出来的消息回传送达确认。
  *
- * 还没有对话时，问候语和输入框一起居中；有对话后输入框固定在底部。自己的消息放在右侧的
- * 气泡里，智能体的回复直接排在正文栏里。
+ * 还没有对话时，问候语和两行高的输入框一起居中，模型名显示在输入框里；有对话后输入框
+ * 收成一行固定在底部，模型名移到输入框下方。自己的消息放在右侧的气泡里，智能体的回复
+ * 直接排在正文栏里。
  *
  * 运行期间可以继续发消息：还没被模型读到的消息显示为未读，模型会在当前这批工具执行完后
  * 读到它们，或者在下一轮读到。
@@ -32,6 +33,9 @@ const list = ref<HTMLElement | null>(null);
 const input = ref<HTMLTextAreaElement | null>(null);
 /** 已经发出确认请求的发送记录编号，避免重复确认。 */
 const acked = new Set<string>();
+
+/** 是否还没有对话。 */
+const fresh = computed(() => props.items.length === 0);
 
 /** 空对话时的问候语，按当前时段变化。 */
 const greeting = computed(() => {
@@ -168,10 +172,10 @@ function onKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-    <section class="chat" :class="{ fresh: items.length === 0 }">
+    <section class="chat" :class="{ fresh }">
         <div ref="list" class="messages" aria-live="polite">
             <div class="thread">
-                <div v-if="items.length === 0" class="welcome">
+                <div v-if="fresh" class="welcome">
                     <SparkMark />
                     <h1>{{ greeting }}</h1>
                 </div>
@@ -208,7 +212,7 @@ function onKeydown(event: KeyboardEvent): void {
                 </template>
                 <p v-if="running" class="thinking">
                     <SparkMark />
-                    <span>正在处理…</span>
+                    <span class="shimmer">正在处理…</span>
                 </p>
             </div>
         </div>
@@ -223,7 +227,7 @@ function onKeydown(event: KeyboardEvent): void {
                     @keydown="onKeydown"
                 />
                 <div class="composer-bar">
-                    <span v-if="model" class="composer-model">{{ model }}</span>
+                    <span v-if="fresh && model" class="composer-model">{{ model }}</span>
                     <button
                         v-if="running && !draft.trim()"
                         type="button"
@@ -232,7 +236,7 @@ function onKeydown(event: KeyboardEvent): void {
                         aria-label="停止"
                         @click="stop"
                     >
-                        <Square :size="14" fill="currentColor" />
+                        <Square :size="12" fill="currentColor" :stroke-width="0" />
                     </button>
                     <button
                         v-else
@@ -242,11 +246,12 @@ function onKeydown(event: KeyboardEvent): void {
                         aria-label="发送"
                         :disabled="!draft.trim()"
                     >
-                        <ArrowUp :size="18" :stroke-width="2.4" />
+                        <ArrowUp :size="17" :stroke-width="2.2" />
                     </button>
                 </div>
             </form>
             <p v-if="sendError" class="error">{{ sendError }}</p>
+            <p v-else-if="!fresh && model" class="composer-note">{{ model }}</p>
         </div>
     </section>
 </template>

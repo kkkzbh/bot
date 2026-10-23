@@ -1,41 +1,47 @@
 <script setup lang="ts">
 /**
- * 根组件：左侧边栏（页面导航、连接状态和今日用量）加对话页、活动页。
+ * 根组件：左侧边栏（对话入口、最近活动、今日用量和连接状态）加对话页、活动页。
  *
- * 宽屏上侧栏可以收起成只有图标的窄栏，收起状态记在本机；窄屏上侧栏默认隐藏，点菜单按钮
- * 从左侧滑出。
+ * 在侧栏点一条最近活动就打开这次运行的活动页，地址栏 hash 记下运行编号，刷新和前进后退
+ * 都能回到同一次运行。宽屏上侧栏可以完全收起，只在页面左上角留一个展开按钮，收起状态
+ * 记在本机；窄屏上侧栏默认隐藏，点菜单按钮从左侧滑出。
  *
  * 持有对话、进行中的运行和服务状态，通过实时推送保持更新；每次连上推送都重新拉取一遍，
  * 补上断线期间错过的变化。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { Activity, MessageCircle, PanelLeft } from '@lucide/vue';
+import { MessageCircle, PanelLeft } from '@lucide/vue';
 import ActivityView from './ActivityView.vue';
 import ChatView from './ChatView.vue';
-import SparkMark from './SparkMark.vue';
 import {
     api,
     formatTokens,
     subscribe,
     type ConversationItem,
     type RunRecord,
+    type RunSummary,
     type Status,
 } from './api';
 
-/** 标签页：对话或活动。 */
-type Tab = 'chat' | 'activity';
+/**
+ * 从地址栏 hash 读出要看的运行。
+ *
+ * @returns `#activity/<运行编号>` 时为运行编号；其他 hash 是对话页，返回 null。
+ */
+function runFromHash(): string | null {
+    const match = /^#activity\/(.+)$/.exec(location.hash);
+    return match ? decodeURIComponent(match[1]!) : null;
+}
 
-/** 根据地址栏的 hash 决定当前标签页，`#activity` 是活动页，其他都是对话页。 */
-const tabFromHash = (): Tab => (location.hash === '#activity' ? 'activity' : 'chat');
-/** 当前标签页。 */
-const tab = ref<Tab>(tabFromHash());
-/** 地址栏 hash 变化时同步标签页，支持浏览器前进后退和直接改地址。 */
+/** 活动页显示的运行编号；为 null 时显示对话页。 */
+const activeRun = ref<string | null>(runFromHash());
+/** 地址栏 hash 变化时同步当前页面，支持浏览器前进后退和直接改地址。 */
 const onHashChange = () => {
-    tab.value = tabFromHash();
+    activeRun.value = runFromHash();
 };
 /** 对话项，按到达顺序排列。 */
 const items = ref<ConversationItem[]>([]);
-/** 收到的运行变化，按到达顺序追加，交给活动页更新列表。 */
+/** 收到的运行变化，按到达顺序追加，交给活动页刷新详情。 */
 const runUpdates = ref<RunRecord[]>([]);
 /** 进行中的运行编号；不为空时对话页显示"正在处理"。 */
 const runningRuns = ref(new Set<string>());
@@ -45,6 +51,10 @@ const status = ref<Status | null>(null);
 const connected = ref(true);
 /** 加载失败的说明；没有错误时为空字符串。 */
 const loadError = ref('');
+/** 侧栏的最近活动，最新的在前，按页向更早加载。 */
+const recentRuns = ref<RunSummary[]>([]);
+/** 是否可能还有更早的运行可以加载。 */
+const hasMoreRuns = ref(false);
 
 /** 侧栏收起状态在本机存储里的键。 */
 const COLLAPSED_KEY = 'qqbot-agent:sidebar-collapsed';
@@ -52,7 +62,7 @@ const COLLAPSED_KEY = 'qqbot-agent:sidebar-collapsed';
 const narrowQuery = window.matchMedia('(max-width: 767px)');
 /** 是否是窄屏。 */
 const narrow = ref(narrowQuery.matches);
-/** 宽屏上侧栏是否收起成窄栏。 */
+/** 宽屏上侧栏是否完全收起。 */
 const collapsed = ref(readCollapsed());
 /** 窄屏上侧栏是否滑出。 */
 const drawerOpen = ref(false);
@@ -75,6 +85,9 @@ const usage = computed(() => {
     }
     return `${formatTokens(usedTokens.value)} / ${formatTokens(status.value.limits.dailyTokenLimit)}`;
 });
+
+/** 用量圆环的周长，圆环半径为 8。 */
+const RING_LENGTH = 2 * Math.PI * 8;
 
 /** 今日用量占上限的比例，0 到 1。 */
 const usageRatio = computed(() => {
@@ -180,6 +193,8 @@ async function resync(): Promise<void> {
             api.status(),
         ]);
         items.value = conversation.items;
+        recentRuns.value = runs.runs;
+        hasMoreRuns.value = runs.runs.length === 50;
         runningRuns.value = new Set(
             runs.runs.filter((run) => run.status === 'running').map((run) => run.id),
         );
@@ -191,14 +206,51 @@ async function resync(): Promise<void> {
 }
 
 /**
- * 切换标签页并更新地址栏 hash，不产生新的历史记录。
+ * 用运行变化更新侧栏的最近活动：已有就合并；没有就拉取第一页，把还没有的几条（带上触发
+ * 消息）插到最前面，已经加载的更早记录保留不动。
  *
- * @param next - 目标标签页。
+ * @param run - 开始或结束的运行。
  */
-function selectTab(next: Tab): void {
-    tab.value = next;
+function mergeRecent(run: RunRecord): void {
+    const index = recentRuns.value.findIndex((existing) => existing.id === run.id);
+    if (index >= 0) {
+        recentRuns.value.splice(index, 1, { ...recentRuns.value[index]!, ...run });
+        return;
+    }
+    void api
+        .runs()
+        .then((page) => {
+            const known = new Set(recentRuns.value.map((existing) => existing.id));
+            const added = page.runs.filter((candidate) => !known.has(candidate.id));
+            recentRuns.value = [...added, ...recentRuns.value];
+        })
+        .catch(() => {});
+}
+
+/** 在最近活动末尾加载更早的一页；失败时在顶部显示原因。 */
+async function loadMoreRuns(): Promise<void> {
+    const last = recentRuns.value.at(-1);
+    if (!last) {
+        return;
+    }
+    try {
+        const page = await api.runs(last.id);
+        recentRuns.value = [...recentRuns.value, ...page.runs];
+        hasMoreRuns.value = page.runs.length === 50;
+    } catch (error) {
+        loadError.value = (error as Error).message;
+    }
+}
+
+/**
+ * 打开对话页或某次运行的活动页，记进地址栏 hash 和浏览器历史，窄屏上同时收回侧栏。
+ *
+ * @param runId - 运行编号；为 null 时打开对话页。
+ */
+function show(runId: string | null): void {
+    activeRun.value = runId;
     drawerOpen.value = false;
-    history.replaceState(null, '', next === 'activity' ? '#activity' : '#');
+    location.hash = runId ? `activity/${encodeURIComponent(runId)}` : '';
 }
 
 /** 取消实时推送订阅；组件卸载时调用。 */
@@ -211,6 +263,7 @@ onMounted(() => {
         (update) => {
             if (update.type === 'run') {
                 trackRun(update.run);
+                mergeRecent(update.run);
                 runUpdates.value = [...runUpdates.value, update.run];
                 if (update.run.status !== 'running') {
                     void api
@@ -243,63 +296,98 @@ onBeforeUnmount(() => {
 
 <template>
     <div class="shell" :class="{ collapsed: collapsed && !narrow }">
-        <aside class="sidebar" :class="{ open: drawerOpen }">
-            <div class="sidebar-head">
-                <button
-                    type="button"
-                    class="icon-button"
-                    :title="narrow || !collapsed ? '收起侧栏' : '展开侧栏'"
-                    :aria-label="narrow || !collapsed ? '收起侧栏' : '展开侧栏'"
-                    @click="toggleSidebar"
-                >
-                    <PanelLeft :size="18" />
-                </button>
-                <span class="brand"><SparkMark />常驻智能体</span>
-            </div>
-            <nav class="nav" aria-label="页面">
-                <button
-                    type="button"
-                    class="nav-item"
-                    :class="{ active: tab === 'chat' }"
-                    title="对话"
-                    @click="selectTab('chat')"
-                >
-                    <MessageCircle :size="18" />
-                    <span>对话</span>
-                </button>
-                <button
-                    type="button"
-                    class="nav-item"
-                    :class="{ active: tab === 'activity' }"
-                    title="活动"
-                    @click="selectTab('activity')"
-                >
-                    <Activity :size="18" />
-                    <span>活动</span>
-                </button>
-            </nav>
-            <div class="sidebar-foot">
-                <p
-                    class="connection"
-                    :class="{ offline: !connected }"
-                    :title="connected ? '已连接' : '连接已断开，正在重连'"
-                >
-                    <span class="dot" />
-                    <span>{{ connected ? '已连接' : '正在重连' }}</span>
-                </p>
-                <div v-if="usage" class="usage" :title="`今日 ${usage} tokens`">
-                    <div class="usage-label">
-                        <span>今日用量</span>
-                        <span>{{ usage }}</span>
+        <aside
+            class="sidebar"
+            :class="{ open: drawerOpen }"
+            :inert="narrow ? !drawerOpen : collapsed"
+        >
+            <div class="sidebar-inner">
+                <div class="sidebar-head">
+                    <button
+                        type="button"
+                        class="icon-button"
+                        title="收起侧栏"
+                        aria-label="收起侧栏"
+                        @click="toggleSidebar"
+                    >
+                        <PanelLeft :size="18" :stroke-width="1.75" />
+                    </button>
+                    <span class="brand">常驻智能体</span>
+                </div>
+                <nav class="nav" aria-label="页面">
+                    <button
+                        type="button"
+                        class="nav-item"
+                        :class="{ active: !activeRun }"
+                        @click="show(null)"
+                    >
+                        <MessageCircle :size="18" :stroke-width="1.75" />
+                        <span>对话</span>
+                    </button>
+                </nav>
+                <section v-if="recentRuns.length > 0" class="recents" aria-label="最近活动">
+                    <h2>最近活动</h2>
+                    <button
+                        v-for="run in recentRuns"
+                        :key="run.id"
+                        type="button"
+                        class="recent"
+                        :class="{ active: run.id === activeRun }"
+                        :title="run.triggerText ?? '没有触发消息'"
+                        @click="show(run.id)"
+                    >
+                        <span class="recent-mark" :data-status="run.status" />
+                        <span class="recent-text">{{ run.triggerText ?? '没有触发消息' }}</span>
+                    </button>
+                    <button
+                        v-if="hasMoreRuns"
+                        type="button"
+                        class="recent more"
+                        @click="loadMoreRuns"
+                    >
+                        加载更早的记录
+                    </button>
+                </section>
+                <div class="sidebar-foot" :title="usage ? `今日用量 ${usage} tokens` : ''">
+                    <svg v-if="status" class="usage-ring" viewBox="0 0 20 20" aria-hidden="true">
+                        <circle cx="10" cy="10" r="8" />
+                        <circle
+                            cx="10"
+                            cy="10"
+                            r="8"
+                            class="usage-value"
+                            :stroke-dasharray="`${usageRatio * RING_LENGTH} ${RING_LENGTH}`"
+                        />
+                    </svg>
+                    <div v-if="usage" class="usage">
+                        <span class="usage-title">今日用量</span>
+                        <span class="usage-value-text">{{ usage }} tokens</span>
                     </div>
-                    <div class="usage-bar">
-                        <span :style="{ width: `${usageRatio * 100}%` }" />
-                    </div>
+                    <span
+                        class="connection"
+                        :class="{ offline: !connected }"
+                        :title="connected ? '已连接' : '连接已断开，正在重连'"
+                        :aria-label="connected ? '已连接' : '连接已断开，正在重连'"
+                    />
                 </div>
             </div>
         </aside>
-        <div v-if="drawerOpen" class="scrim" @click="drawerOpen = false" />
+        <Transition name="scrim">
+            <div v-if="drawerOpen" class="scrim" @click="drawerOpen = false" />
+        </Transition>
         <main class="main">
+            <Transition name="toggle">
+                <button
+                    v-if="collapsed && !narrow"
+                    type="button"
+                    class="icon-button floating-toggle"
+                    title="展开侧栏"
+                    aria-label="展开侧栏"
+                    @click="toggleSidebar"
+                >
+                    <PanelLeft :size="18" :stroke-width="1.75" />
+                </button>
+            </Transition>
             <header class="mobile-bar">
                 <button
                     type="button"
@@ -307,20 +395,24 @@ onBeforeUnmount(() => {
                     aria-label="打开侧栏"
                     @click="toggleSidebar"
                 >
-                    <PanelLeft :size="18" />
+                    <PanelLeft :size="18" :stroke-width="1.75" />
                 </button>
-                <span>{{ tab === 'chat' ? '对话' : '活动' }}</span>
-                <span v-if="!connected" class="offline-dot" title="连接已断开，正在重连" />
+                <span>{{ activeRun ? '活动' : '对话' }}</span>
+                <span
+                    class="connection"
+                    :class="{ offline: !connected }"
+                    :title="connected ? '已连接' : '连接已断开，正在重连'"
+                />
             </header>
             <p v-if="loadError" class="banner">{{ loadError }}</p>
             <ChatView
-                v-show="tab === 'chat'"
+                v-show="!activeRun"
                 :items="items"
                 :running="runningRuns.size > 0"
                 :model="status?.model ?? ''"
                 @sent="upsertItem"
             />
-            <ActivityView v-if="tab === 'activity'" :updates="runUpdates" />
+            <ActivityView v-if="activeRun" :run-id="activeRun" :updates="runUpdates" />
         </main>
     </div>
 </template>

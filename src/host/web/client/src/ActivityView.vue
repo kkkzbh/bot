@@ -1,61 +1,42 @@
 <script setup lang="ts">
 /**
- * 活动页：左边是运行列表，右边是选中运行的状态、用量和每个步骤。
+ * 活动页：一次运行的状态、用量和每个步骤。要看哪次运行由侧栏的最近活动决定。
  */
-import { computed, onMounted, ref, watch } from 'vue';
-import {
-    api,
-    formatTime,
-    formatTokens,
-    RUN_STATUS_LABELS,
-    type RunDetail,
-    type RunRecord,
-    type RunSummary,
-} from './api';
+import { nextTick, ref, watch } from 'vue';
+import { api, formatTime, RUN_STATUS_LABELS, type RunDetail, type RunRecord } from './api';
 import RunStep from './RunStep.vue';
 
-/** `updates`：父组件收到的运行变化，按到达顺序追加。 */
-const props = defineProps<{ updates: RunRecord[] }>();
+/**
+ * - `runId`：要显示的运行编号。
+ * - `updates`：父组件收到的运行变化，按到达顺序追加；显示中的运行有变化时重新加载详情。
+ */
+const props = defineProps<{ runId: string; updates: RunRecord[] }>();
 
-/** 已加载的运行，最新的在前。 */
-const runs = ref<RunSummary[]>([]);
-/** 选中的运行编号。 */
-const selectedId = ref<string | null>(null);
-/** 选中运行的详情；未加载时为 null。 */
+/** 运行详情；未加载时为 null。 */
 const detail = ref<RunDetail | null>(null);
-/** 是否可能还有更早的运行可以加载。 */
-const hasMore = ref(true);
 /** 加载失败的说明；没有错误时为空字符串。 */
 const error = ref('');
-
-/** 选中的运行在列表中的那一项；不在列表中时为 null。 */
-const selected = computed(() => runs.value.find((run) => run.id === selectedId.value) ?? null);
-
-/**
- * 加载一页运行。
- *
- * @param before - 当前最后一次运行的编号，加载更早的一页并追加；省略时重新加载第一页。
- */
-async function load(before?: string): Promise<void> {
-    try {
-        const page = await api.runs(before);
-        runs.value = before ? [...runs.value, ...page.runs] : page.runs;
-        hasMore.value = page.runs.length === 50;
-        error.value = '';
-    } catch (cause) {
-        error.value = (cause as Error).message;
-    }
-}
+/** 页面的滚动容器，换一次运行时回到顶部。 */
+const page = ref<HTMLElement | null>(null);
 
 /**
- * 选中一次运行并加载它的详情。
+ * 加载一次运行的详情。
  *
  * @param id - 运行编号。
+ * @param fromTop - 加载后是否滚回顶部；换了一次运行时为 true，同一次运行刷新时为 false。
  */
-async function open(id: string): Promise<void> {
-    selectedId.value = id;
+async function load(id: string, fromTop: boolean): Promise<void> {
     try {
-        detail.value = await api.run(id);
+        const next = await api.run(id);
+        if (id !== props.runId) {
+            return;
+        }
+        detail.value = next;
+        error.value = '';
+        if (fromTop) {
+            await nextTick();
+            page.value?.scrollTo({ top: 0 });
+        }
     } catch (cause) {
         error.value = (cause as Error).message;
     }
@@ -88,63 +69,29 @@ function duration(run: RunRecord): string {
     return seconds < 60 ? `${seconds.toFixed(1)} 秒` : `${Math.round(seconds / 60)} 分钟`;
 }
 
-// 收到运行变化时：列表里已有就合并更新，没有就重新加载第一页；选中的那次运行同时刷新详情。
+watch(
+    () => props.runId,
+    (id) => void load(id, true),
+    { immediate: true },
+);
+
+// 显示中的运行开始或结束时刷新详情，保持滚动位置。
 watch(
     () => props.updates.length,
     () => {
-        const update = props.updates.at(-1);
-        if (!update) {
-            return;
-        }
-        const index = runs.value.findIndex((run) => run.id === update.id);
-        if (index >= 0) {
-            runs.value.splice(index, 1, { ...runs.value[index]!, ...update });
-        } else {
-            void load();
-        }
-        if (update.id === selectedId.value) {
-            void open(update.id);
+        if (props.updates.at(-1)?.id === props.runId) {
+            void load(props.runId, false);
         }
     },
 );
-
-onMounted(() => void load());
 </script>
 
 <template>
-    <section class="activity">
-        <h1 class="page-title">活动</h1>
-        <div class="run-list">
-            <p v-if="error" class="error">{{ error }}</p>
-            <p v-if="runs.length === 0 && !error" class="empty">还没有运行记录。</p>
-            <button
-                v-for="run in runs"
-                :key="run.id"
-                type="button"
-                class="run-row"
-                :class="{ active: run.id === selectedId }"
-                @click="open(run.id)"
-            >
-                <span class="run-time">{{ formatTime(run.startedAt) }}</span>
-                <span class="status" :data-status="statusOf(run).key">{{
-                    statusOf(run).label
-                }}</span>
-                <span class="run-trigger">{{ run.triggerText ?? '—' }}</span>
-                <span class="run-tokens">{{ formatTokens(run.tokensIn + run.tokensOut) }}</span>
-            </button>
-            <button
-                v-if="hasMore && runs.length > 0"
-                type="button"
-                class="more"
-                @click="load(runs.at(-1)!.id)"
-            >
-                加载更早的记录
-            </button>
-        </div>
-
-        <article v-if="detail && selected" class="run-detail">
+    <section ref="page" class="activity">
+        <p v-if="error" class="error">{{ error }}</p>
+        <article v-if="detail" :key="detail.run.id" class="run-detail">
             <header>
-                <h2>{{ detail.triggerText ?? '运行详情' }}</h2>
+                <h1>{{ detail.triggerText ?? '运行详情' }}</h1>
                 <dl>
                     <div>
                         <dt>状态</dt>
@@ -194,6 +141,5 @@ onMounted(() => void load());
                 <p>{{ detail.run.finalText }}</p>
             </section>
         </article>
-        <p v-else class="run-placeholder empty">选择一条运行记录查看详情。</p>
     </section>
 </template>
