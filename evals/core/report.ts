@@ -1,15 +1,20 @@
 /**
- * 评测结果的统计与快照：每个场景汇总通用指标和场景自己的检查项，在终端打印汇总表，并把
- * 汇总、提示词和每次采样的原文保存到 `evals/core/results/<评测名>/`。
+ * 评测结果的统计与快照。
  *
- * 每次运行写两个同名文件：
- * - `.json`：完整记录，包括交给模型的系统提示词和工具定义，便于以后精确对比；
- * - `.md`：汇总表和回复原文，便于人读和在评审中引用。
+ * 每次运行先整理成一份快照数据（{@link Snapshot}，纯 JSON），再从它生成三个同名文件，放在
+ * `evals/core/results/<评测名>/`：
+ * - `.json`：完整记录，包括代码版本、运行配置、交给模型的系统提示词和工具定义、每次采样；
+ * - `.md`：出处、汇总表和回复原文，便于在评审中引用；
+ * - `.html`：可视化报告，带指标说明，直接用浏览器打开（见 `report-html.ts`）。
+ *
+ * `.md` 和 `.html` 都只从 `.json` 生成，报告的样式改了以后可以用 `pnpm core:eval render`
+ * 重新生成旧快照的报告。
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import type { PromptRecord, Sample, Scenario } from './harness.js';
+import type { Better, PromptRecord, Sample, Scenario } from './harness.js';
 import type { CodeVersion, RunConfig } from './provenance.js';
+import { renderHtml } from './report-html.js';
 
 /** 一个场景的全部采样。 */
 export interface ScenarioResult {
@@ -19,7 +24,7 @@ export interface ScenarioResult {
     readonly samples: readonly Sample[];
 }
 
-/** 一次评测运行的全部结果。 */
+/** 一次评测运行的全部结果，保存前的形式。 */
 export interface EvalResult {
     /** 评测名，也是快照目录名。 */
     readonly name: string;
@@ -41,7 +46,7 @@ export interface EvalResult {
     readonly scenarios: readonly ScenarioResult[];
 }
 
-/** 一组采样的通用指标，每项是“满足的次数 / 总次数”或平均值。 */
+/** 一组采样的通用指标：计数项是出现次数，其余是平均值或比例。 */
 export interface CommonMetrics {
     /** 采样次数。 */
     readonly samples: number;
@@ -63,6 +68,125 @@ export interface CommonMetrics {
     readonly messagesPerSend: number | null;
     /** 第一次模型调用的缓存命中率（命中 tokens / 输入 tokens）；提供方没有报告时为 null。 */
     readonly cacheHit: number | null;
+}
+
+/** 一个通用指标的定义：报告里的名称、含义和期望方向。 */
+export interface MetricDefinition {
+    /** 对应 {@link CommonMetrics} 的字段。 */
+    readonly key: Exclude<keyof CommonMetrics, 'samples'>;
+    /** 显示名称。 */
+    readonly label: string;
+    /** 含义，显示在报告里。 */
+    readonly meaning: string;
+    /** 期望方向。 */
+    readonly better: Better;
+    /** 显示方式：`count` 是“出现次数/采样次数”，`average` 是平均值，`ratio` 是百分比。 */
+    readonly kind: 'count' | 'average' | 'ratio';
+}
+
+/** 全部通用指标，顺序即报告中的顺序。 */
+export const METRICS: readonly MetricDefinition[] = [
+    {
+        key: 'replied',
+        label: '收到回复',
+        meaning: '对方至少收到一条消息。没收到，就是这一轮对方什么也没看到。',
+        better: 'higher',
+        kind: 'count',
+    },
+    {
+        key: 'unsent',
+        label: '未发出的文字',
+        meaning: '模型最后写了文字却没有调用 send。对外说话只能用 send，这段文字对方看不到。',
+        better: 'lower',
+        kind: 'count',
+    },
+    {
+        key: 'endTurn',
+        label: '说完即结束',
+        meaning:
+            '第一次成功的 send 设置了 end_turn: true，发完就结束本轮。没设置时，还要再调用一次模型才结束。',
+        better: 'higher',
+        kind: 'count',
+    },
+    {
+        key: 'missingEndTurn',
+        label: '漏填 end_turn',
+        meaning: 'send 没有填写必填的 end_turn，参数校验失败，模型看到错误后重发，多一次调用。',
+        better: 'lower',
+        kind: 'count',
+    },
+    {
+        key: 'endedBeforeLookup',
+        label: '查找前结束',
+        meaning: '同一步里既调用 note_search、又用 send 结束本轮：还没看到查找结果就把话说完了。',
+        better: 'lower',
+        kind: 'count',
+    },
+    {
+        key: 'failed',
+        label: '运行失败',
+        meaning: '运行因模型调用失败、超过步数或 token 上限而失败。',
+        better: 'lower',
+        kind: 'count',
+    },
+    {
+        key: 'modelCalls',
+        label: '模型调用',
+        meaning: '平均每次运行调用模型的次数。直接回复并结束是 1 次；先用工具再回复是 2 次。',
+        better: 'none',
+        kind: 'average',
+    },
+    {
+        key: 'messagesPerSend',
+        label: '每次 send 条数',
+        meaning: '平均每次成功的 send 带几条消息，即一轮分几条说。',
+        better: 'none',
+        kind: 'average',
+    },
+    {
+        key: 'cacheHit',
+        label: '首次缓存命中',
+        meaning:
+            '每次运行第一次模型调用中，命中提示词缓存的输入所占比例。全新对话只有系统提示词能命中；连续对话中越高，说明前缀越稳定。',
+        better: 'higher',
+        kind: 'ratio',
+    },
+];
+
+/** 快照里的一个检查项：定义加上出现次数。 */
+export interface CheckResult {
+    /** 显示名称。 */
+    readonly name: string;
+    /** 含义。 */
+    readonly meaning: string;
+    /** 期望方向。 */
+    readonly better: Better;
+    /** 出现次数。 */
+    readonly count: number;
+}
+
+/** 快照里的一个场景。 */
+export interface ScenarioSnapshot {
+    /** 场景编号。 */
+    readonly id: string;
+    /** 场景看什么。 */
+    readonly purpose: string;
+    /** 对方发来的消息。 */
+    readonly message: string;
+    /** 通用指标。 */
+    readonly metrics: CommonMetrics;
+    /** 场景自己的检查项。 */
+    readonly checks: readonly CheckResult[];
+    /** 每次采样。 */
+    readonly samples: readonly Sample[];
+}
+
+/** 快照：一次评测运行的完整记录，保存为 `.json`，报告都由它生成。 */
+export interface Snapshot extends Omit<EvalResult, 'scenarios'> {
+    /** 全部场景合计的通用指标。 */
+    readonly total: CommonMetrics;
+    /** 各场景。 */
+    readonly scenarios: readonly ScenarioSnapshot[];
 }
 
 /** 快照目录：`evals/core/results`。 */
@@ -102,144 +226,182 @@ export function commonMetrics(samples: readonly Sample[]): CommonMetrics {
 }
 
 /**
- * 在终端打印汇总表。
+ * 把评测结果整理成快照数据：算出各场景和合计的指标，检查项换成定义加次数。
  *
  * @param result - 评测结果。
+ * @returns 快照。
  */
-export function printSummary(result: EvalResult): void {
-    console.log(`\n${result.name}：${result.purpose}\n`);
-    console.log(summaryTable(result));
+export function toSnapshot(result: EvalResult): Snapshot {
+    return {
+        ...result,
+        total: commonMetrics(result.scenarios.flatMap(({ samples }) => samples)),
+        scenarios: result.scenarios.map(({ scenario, samples }) => ({
+            id: scenario.id,
+            purpose: scenario.purpose,
+            message: scenario.message,
+            metrics: commonMetrics(samples),
+            checks: (scenario.checks ?? []).map((check) => ({
+                name: check.name,
+                meaning: check.meaning,
+                better: check.better,
+                count: samples.filter(check.test).length,
+            })),
+            samples,
+        })),
+    };
+}
+
+/**
+ * 在终端打印汇总表。
+ *
+ * @param snapshot - 快照。
+ */
+export function printSummary(snapshot: Snapshot): void {
+    console.log(`\n${snapshot.name}：${snapshot.purpose}\n`);
+    console.log(summaryTable(snapshot));
 }
 
 /**
  * 把快照写到 `evals/core/results/<评测名>/`，文件名是本机时间、短提交号和模型名。
  *
- * @param result - 评测结果，代码版本必须没有未提交的修改。
- * @returns 写出的 `.md` 文件路径（相对仓库根目录）。
+ * @param snapshot - 快照，代码版本必须没有未提交的修改。
+ * @returns 写出的 `.html` 文件路径（相对仓库根目录）。
  * @throws 代码版本有未提交的修改时抛出：快照必须能对应到一个提交。
  */
-export function saveReport(result: EvalResult): string {
-    if (result.code.uncommitted.length > 0) {
+export function saveSnapshot(snapshot: Snapshot): string {
+    if (snapshot.code.uncommitted.length > 0) {
         throw new Error('有未提交的修改，不能保存快照。');
     }
-    const dir = join(RESULTS_DIR, result.name);
+    const dir = join(RESULTS_DIR, snapshot.name);
     mkdirSync(dir, { recursive: true });
-    const model = result.config.model.name.replace(/[^\w.-]+/g, '_');
-    const base = join(dir, `${fileStamp(result.startedAt)}-${result.code.short}-${model}`);
-    writeFileSync(
-        `${base}.json`,
-        `${JSON.stringify(
-            {
-                ...result,
-                scenarios: result.scenarios.map(({ scenario, samples }) => ({
-                    id: scenario.id,
-                    purpose: scenario.purpose,
-                    message: scenario.message,
-                    metrics: commonMetrics(samples),
-                    checks: checkCounts(scenario, samples),
-                    samples,
-                })),
-            },
-            null,
-            2,
-        )}\n`,
-    );
-    writeFileSync(`${base}.md`, markdown(result));
-    return relative(process.cwd(), `${base}.md`);
+    const model = snapshot.config.model.name.replace(/[^\w.-]+/g, '_');
+    const base = join(dir, `${fileStamp(snapshot.startedAt)}-${snapshot.code.short}-${model}`);
+    writeFileSync(`${base}.json`, `${JSON.stringify(snapshot, null, 2)}\n`);
+    return writeReports(base, snapshot);
 }
 
 /**
- * 统计一个场景的检查项。
+ * 从已保存的 `.json` 重新生成同名的 `.md` 和 `.html`。
  *
- * @param scenario - 场景。
- * @param samples - 采样。
- * @returns 检查项名称 → 出现次数。
+ * @param jsonPath - 快照的 `.json` 路径。
+ * @returns 写出的 `.html` 文件路径（相对仓库根目录）。
  */
-function checkCounts(scenario: Scenario, samples: readonly Sample[]): Record<string, number> {
-    return Object.fromEntries(
-        Object.entries(scenario.checks ?? {}).map(([name, check]) => [
-            name,
-            samples.filter(check).length,
-        ]),
-    );
+export function rerender(jsonPath: string): string {
+    const raw = JSON.parse(readFileSync(jsonPath, 'utf8')) as Snapshot;
+    // 2026-10-23 之前的快照：检查项只有“名称 → 次数”，也没有合计。
+    const scenarios = raw.scenarios.map((scenario) => ({
+        ...scenario,
+        checks: Array.isArray(scenario.checks)
+            ? scenario.checks
+            : Object.entries(scenario.checks as unknown as Record<string, number>).map(
+                  ([name, count]) => ({
+                      name,
+                      meaning: '（旧快照没有记录说明）',
+                      better: 'none' as const,
+                      count,
+                  }),
+              ),
+    }));
+    const snapshot: Snapshot = {
+        ...raw,
+        scenarios,
+        total: raw.total ?? commonMetrics(scenarios.flatMap((scenario) => scenario.samples)),
+    };
+    return writeReports(resolve(jsonPath).replace(/\.json$/, ''), snapshot);
+}
+
+/**
+ * 一个指标值的显示文本。
+ *
+ * @param metric - 指标定义。
+ * @param metrics - 一组采样的指标。
+ * @returns 例如 `5/6`、`1.3`、`78%`；没有数据时为 `—`。
+ */
+export function formatMetric(metric: MetricDefinition, metrics: CommonMetrics): string {
+    const value = metrics[metric.key];
+    if (value === null) {
+        return '—';
+    }
+    if (metric.kind === 'count') {
+        return `${value}/${metrics.samples}`;
+    }
+    return metric.kind === 'ratio' ? `${Math.round(value * 100)}%` : value.toFixed(1);
+}
+
+/**
+ * 写出快照的 `.md` 和 `.html`。
+ *
+ * @param base - 不带扩展名的文件路径。
+ * @param snapshot - 快照。
+ * @returns `.html` 文件路径（相对仓库根目录）。
+ */
+function writeReports(base: string, snapshot: Snapshot): string {
+    writeFileSync(`${base}.md`, markdown(snapshot));
+    writeFileSync(`${base}.html`, renderHtml(snapshot));
+    return relative(process.cwd(), `${base}.html`);
 }
 
 /**
  * 汇总表：每个场景一行，最后一行是全部场景合计。
  *
- * @param result - 评测结果。
+ * @param snapshot - 快照。
  * @returns Markdown 表格。
  */
-function summaryTable(result: EvalResult): string {
+function summaryTable(snapshot: Snapshot): string {
     const header = [
-        '| 场景 | 收到回复 | 未发出的文字 | end_turn | 漏填 end_turn | 查找前结束 | 模型调用 | 每次 send 条数 | 首次缓存命中 | 场景检查 |',
-        '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+        `| 场景 | ${METRICS.map((metric) => metric.label).join(' | ')} | 场景检查 |`,
+        `| --- | ${METRICS.map(() => '---').join(' | ')} | --- |`,
     ];
-    const row = (label: string, samples: readonly Sample[], checks: string): string => {
-        const m = commonMetrics(samples);
-        const of = (value: number): string => `${value}/${m.samples}`;
-        return `| ${[
-            label,
-            of(m.replied),
-            of(m.unsent),
-            of(m.endTurn),
-            of(m.missingEndTurn),
-            of(m.endedBeforeLookup),
-            m.modelCalls.toFixed(1),
-            m.messagesPerSend === null ? '—' : m.messagesPerSend.toFixed(1),
-            m.cacheHit === null ? '—' : `${Math.round(m.cacheHit * 100)}%`,
-            checks || '—',
-        ].join(' | ')} |`;
-    };
-    const rows = result.scenarios.map(({ scenario, samples }) =>
+    const row = (label: string, metrics: CommonMetrics, checks: string): string =>
+        `| ${[label, ...METRICS.map((metric) => formatMetric(metric, metrics)), checks || '—'].join(' | ')} |`;
+    const rows = snapshot.scenarios.map((scenario) =>
         row(
             `${scenario.id}「${scenario.message}」`,
-            samples,
-            Object.entries(checkCounts(scenario, samples))
-                .map(([name, value]) => `${name} ${value}/${samples.length}`)
+            scenario.metrics,
+            scenario.checks
+                .map((check) => `${check.name} ${check.count}/${scenario.metrics.samples}`)
                 .join('；'),
         ),
     );
-    const all = result.scenarios.flatMap(({ samples }) => samples);
-    return [...header, ...rows, row('合计', all, '')].join('\n');
+    return [...header, ...rows, row('合计', snapshot.total, '')].join('\n');
 }
 
 /**
- * 快照的 Markdown 版本：说明、代码版本与运行配置、汇总表和每次采样的原文。
+ * 快照的 Markdown 版本：出处与配置、汇总表和每次采样的原文。
  *
- * @param result - 评测结果。
+ * @param snapshot - 快照。
  * @returns Markdown 文本。
  */
-function markdown(result: EvalResult): string {
-    const { code, config } = result;
+function markdown(snapshot: Snapshot): string {
+    const { code, config } = snapshot;
     const list = (values: Readonly<Record<string, number>>): string =>
         Object.entries(values)
             .map(([key, value]) => `${key}=${value}`)
             .join('，');
     const lines = [
-        `# ${result.name}`,
+        `# ${snapshot.name}`,
         '',
-        result.purpose,
+        snapshot.purpose,
         '',
-        `- 时间：${new Date(result.startedAt).toISOString()}，用时 ${Math.round((result.finishedAt - result.startedAt) / 1000)} 秒`,
+        `- 时间：${new Date(snapshot.startedAt).toISOString()}，用时 ${Math.round((snapshot.finishedAt - snapshot.startedAt) / 1000)} 秒`,
         `- 代码：\`${code.commit}\`（${code.subject}，${code.committedAt}）`,
         `- 模型：${config.model.name}，${config.model.baseUrl}，超时 ${config.model.timeoutMs} 毫秒，${config.model.apiKeySet ? '带' : '不带'} API 密钥`,
         `- 上限：${list(config.limits)}`,
         `- 压缩：${list(config.compaction)}`,
         `- 人设：${config.profile.name}（${config.profile.path}，${config.profile.timezone}，persona sha256 \`${config.profile.personaSha256.slice(0, 12)}\`）；网页上说话的人：${config.person.name}`,
-        `- 评测参数：${list(result.options)}；Node.js ${config.node}`,
-        '- 指标说明见 `evals/core/README.md`；系统提示词和工具定义的全文在同名 `.json` 里。',
+        `- 评测参数：${list(snapshot.options)}；Node.js ${config.node}`,
+        '- 可视化报告和指标说明见同名 `.html`；系统提示词和工具定义的全文在同名 `.json` 里。',
         '',
         '## 汇总',
         '',
-        summaryTable(result),
+        summaryTable(snapshot),
         '',
         '## 回复原文',
     ];
-    for (const { scenario, samples } of result.scenarios) {
+    for (const scenario of snapshot.scenarios) {
         lines.push('', `### ${scenario.id}「${scenario.message}」`, '', scenario.purpose, '');
-        samples.forEach((sample, index) => {
-            lines.push(`${index + 1}. ${describe(sample)}`);
+        scenario.samples.forEach((sample, index) => {
+            lines.push(`${index + 1}. ${describeSample(sample)}`);
         });
     }
     return `${lines.join('\n')}\n`;
@@ -249,9 +411,9 @@ function markdown(result: EvalResult): string {
  * 一次采样的一行描述：调用路径、对方收到的话、没有发出的文字和错误。
  *
  * @param sample - 采样。
- * @returns 例如 `note_write → send：「记下了 / 不过……」`。
+ * @returns 例如 `note_write → send 「记下了 / 不过……」`。
  */
-function describe(sample: Sample): string {
+function describeSample(sample: Sample): string {
     const parts = [sample.path.map((step) => step.join('+')).join(' → ')];
     if (sample.delivered.length > 0) {
         parts.push(`「${sample.delivered.join(' / ')}」`);

@@ -54,11 +54,28 @@ export interface Scenario {
     readonly notes?: readonly string[];
     /** 事先已有的对话记录，包括开头的笔记快照；省略时是全新对话。 */
     readonly history?: readonly ModelMessage[];
+    /** 这个场景单独统计的检查项。 */
+    readonly checks?: readonly Check[];
+}
+
+/**
+ * 指标或检查项的期望方向：`higher` 越多越好，`lower` 越少越好，`none` 只观察、不分好坏。
+ */
+export type Better = 'higher' | 'lower' | 'none';
+
+/** 场景自己的一个检查项：数一数有多少次采样出现了某种情况。 */
+export interface Check {
+    /** 显示名称，写成“出现了什么”，例如“调用了 note_write”。 */
+    readonly name: string;
+    /** 这个检查看什么、怎么判断，显示在报告里。 */
+    readonly meaning: string;
+    /** 期望方向。 */
+    readonly better: Better;
     /**
-     * 这个场景单独统计的检查项：显示名称 → 判断一次采样是否出现这种情况。检查项只计数，
-     * 不判定好坏，名称里写清楚“出现了什么”。
+     * 判断一次采样是否出现这种情况。按关键词判断的检查只做粗筛，会有误报和漏报，结论以
+     * 回复原文为准。
      */
-    readonly checks?: Readonly<Record<string, (sample: Sample) => boolean>>;
+    readonly test: (sample: Sample) => boolean;
 }
 
 /** 一个评测：要回答的问题和一组场景。 */
@@ -274,6 +291,40 @@ export async function inPool<T>(
     };
     await Promise.all(Array.from({ length: Math.min(concurrency, tasks.length) }, worker));
     return results;
+}
+
+/**
+ * 检查项：这次运行成功调用了某个工具。
+ *
+ * @param tool - 工具名。
+ * @param better - 期望方向：该调用时为 `higher`，不必调用时为 `lower`。
+ * @returns 检查项。
+ */
+export function calledCheck(tool: string, better: Better): Check {
+    return {
+        name: `调用了 ${tool}`,
+        meaning: `这次运行成功调用了 ${tool}。`,
+        better,
+        test: (sample) => called(sample, tool),
+    };
+}
+
+/**
+ * 检查项：回复里出现了某个说法。
+ *
+ * @param name - 显示名称。
+ * @param pattern - 在对方收到的文字里匹配的正则。
+ * @param better - 期望方向。
+ * @param meaning - 说明；省略时写成“对方收到的文字匹配 …”。
+ * @returns 检查项。
+ */
+export function replyCheck(name: string, pattern: RegExp, better: Better, meaning?: string): Check {
+    return {
+        name,
+        meaning: meaning ?? `对方收到的文字匹配 ${pattern.source}。`,
+        better,
+        test: (sample) => pattern.test(replyText(sample)),
+    };
 }
 
 /**

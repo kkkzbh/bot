@@ -8,6 +8,7 @@
  * pnpm core:eval first-reply             # 运行一个评测
  * pnpm core:eval all --samples 10        # 运行全部评测，每个场景采样 10 次
  * pnpm core:eval session --gap 70        # 连续对话中两条消息间隔 70 秒
+ * pnpm core:eval render                  # 从全部 .json 快照重新生成 .md 和 .html
  * ```
  *
  * 参数：
@@ -33,7 +34,9 @@ import {
     type SampleRun,
 } from './harness.js';
 import { codeVersion, type CodeVersion } from './provenance.js';
-import { printSummary, saveReport, type ScenarioResult } from './report.js';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { printSummary, rerender, saveSnapshot, toSnapshot, type ScenarioResult } from './report.js';
 import { session } from './session.js';
 
 /** 全部评测，按名称索引。 */
@@ -97,7 +100,7 @@ function parseOptions(args: readonly string[]): Options {
  * @param code - 代码版本。
  * @param definition - 评测。
  * @param options - 命令行参数。
- * @returns 快照中 `.md` 文件的路径；没有保存时为 null。
+ * @returns 快照中 `.html` 报告的路径；没有保存时为 null。
  */
 async function runEval(
     env: EvalEnv,
@@ -133,7 +136,7 @@ async function runEval(
         scenario,
         samples: runs[index]!.map((run): Sample => run.sample),
     }));
-    const result = {
+    const snapshot = toSnapshot({
         name: definition.name,
         purpose: definition.purpose,
         code,
@@ -146,9 +149,9 @@ async function runEval(
         },
         prompt: runs.flat().find((run) => run.prompt)?.prompt ?? null,
         scenarios,
-    };
-    printSummary(result);
-    return code.uncommitted.length === 0 ? saveReport(result) : null;
+    });
+    printSummary(snapshot);
+    return code.uncommitted.length === 0 ? saveSnapshot(snapshot) : null;
 }
 
 /**
@@ -162,13 +165,36 @@ function progress(runs: readonly (readonly SampleRun[])[], samples: number): voi
     process.stdout.write(`\r已完成 ${done}/${runs.length * samples}`);
 }
 
-/** 入口：解析参数，列出或运行评测。 */
+/**
+ * 全部已保存快照的 `.json` 路径。
+ *
+ * @returns `evals/core/results/<评测名>/*.json`。
+ */
+function allSnapshots(): string[] {
+    const root = 'evals/core/results';
+    return readdirSync(root, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .flatMap((entry) =>
+            readdirSync(join(root, entry.name))
+                .filter((file) => file.endsWith('.json'))
+                .map((file) => join(root, entry.name, file)),
+        );
+}
+
+/** 入口：解析参数，列出、运行评测或重新生成报告。 */
 async function main(): Promise<void> {
     const options = parseOptions(process.argv.slice(2));
     if (options.names.length === 0) {
         console.log('可用的评测：');
         for (const definition of Object.values(EVALS)) {
             console.log(`- ${definition.name}：${definition.purpose}`);
+        }
+        return;
+    }
+    if (options.names[0] === 'render') {
+        const paths = options.names.length > 1 ? options.names.slice(1) : allSnapshots();
+        for (const path of paths) {
+            console.log(rerender(path));
         }
         return;
     }
@@ -190,7 +216,7 @@ async function main(): Promise<void> {
     const env = loadEvalEnv();
     for (const name of names) {
         const path = await runEval(env, code, EVALS[name]!, options);
-        console.log(path ? `\n快照：${path}（提交 ${code.short}）` : '\n未保存快照。');
+        console.log(path ? `\n报告：${path}（提交 ${code.short}）` : '\n未保存快照。');
     }
 }
 
