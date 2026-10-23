@@ -1,17 +1,18 @@
 /**
  * 评测结果的统计与快照。
  *
- * 每次运行先整理成一份快照数据（{@link Snapshot}，纯 JSON），再从它生成三个同名文件，放在
- * `evals/core/results/<评测名>/`：
- * - `.json`：完整记录，包括代码版本、运行配置、交给模型的系统提示词和工具定义、每次采样；
- * - `.md`：出处、汇总表和回复原文，便于在评审中引用；
- * - `.html`：可视化报告，带指标说明，直接用浏览器打开（见 `report-html.ts`）。
+ * 每次运行先整理成一份快照数据（{@link Snapshot}，纯 JSON），再从它生成三个同名文件：
+ * - `evals/results/snapshots/<评测名>/*.json`：完整记录，包括代码版本、运行配置、交给模型的
+ *   系统提示词和工具定义、每次采样；
+ * - `evals/results/snapshots/<评测名>/*.md`：出处、汇总表和回复原文，便于在评审中引用；
+ * - `evals/results/html/<评测名>/*.html`：可视化报告，带指标说明，直接用浏览器打开（见
+ *   `report-html.ts`）。
  *
  * `.md` 和 `.html` 都只从 `.json` 生成，报告的样式改了以后可以用 `pnpm core:eval render`
  * 重新生成旧快照的报告。
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import type { Better, PromptRecord, Sample, Scenario } from './harness.js';
 import type { CodeVersion, RunConfig } from './provenance.js';
 import { renderHtml } from './report-html.js';
@@ -189,8 +190,11 @@ export interface Snapshot extends Omit<EvalResult, 'scenarios'> {
     readonly scenarios: readonly ScenarioSnapshot[];
 }
 
-/** 快照目录：`evals/core/results`。 */
-const RESULTS_DIR = resolve('evals/core/results');
+/** 快照目录：`.json` 和 `.md`。 */
+export const SNAPSHOTS_DIR = resolve('evals/results/snapshots');
+
+/** 可视化报告目录：`.html`。 */
+const HTML_DIR = resolve('evals/results/html');
 
 /**
  * 计算一组采样的通用指标。
@@ -262,7 +266,7 @@ export function printSummary(snapshot: Snapshot): void {
 }
 
 /**
- * 把快照写到 `evals/core/results/<评测名>/`，文件名是本机时间、短提交号和模型名。
+ * 把快照写到 `evals/results/` 下，文件名是本机时间、短提交号和模型名。
  *
  * @param snapshot - 快照，代码版本必须没有未提交的修改。
  * @returns 写出的 `.html` 文件路径（相对仓库根目录）。
@@ -272,7 +276,7 @@ export function saveSnapshot(snapshot: Snapshot): string {
     if (snapshot.code.uncommitted.length > 0) {
         throw new Error('有未提交的修改，不能保存快照。');
     }
-    const dir = join(RESULTS_DIR, snapshot.name);
+    const dir = join(SNAPSHOTS_DIR, snapshot.name);
     mkdirSync(dir, { recursive: true });
     const model = snapshot.config.model.name.replace(/[^\w.-]+/g, '_');
     const base = join(dir, `${fileStamp(snapshot.startedAt)}-${snapshot.code.short}-${model}`);
@@ -329,16 +333,19 @@ export function formatMetric(metric: MetricDefinition, metrics: CommonMetrics): 
 }
 
 /**
- * 写出快照的 `.md` 和 `.html`。
+ * 写出快照的 `.md`（与 `.json` 放在一起）和 `.html`（放在 `evals/results/html/<评测名>/`）。
  *
- * @param base - 不带扩展名的文件路径。
+ * @param base - 快照不带扩展名的文件路径。
  * @param snapshot - 快照。
  * @returns `.html` 文件路径（相对仓库根目录）。
  */
 function writeReports(base: string, snapshot: Snapshot): string {
     writeFileSync(`${base}.md`, markdown(snapshot));
-    writeFileSync(`${base}.html`, renderHtml(snapshot));
-    return relative(process.cwd(), `${base}.html`);
+    const htmlDir = join(HTML_DIR, snapshot.name);
+    mkdirSync(htmlDir, { recursive: true });
+    const html = join(htmlDir, `${basename(base)}.html`);
+    writeFileSync(html, renderHtml(snapshot));
+    return relative(process.cwd(), html);
 }
 
 /**
@@ -390,7 +397,7 @@ function markdown(snapshot: Snapshot): string {
         `- 压缩：${list(config.compaction)}`,
         `- 人设：${config.profile.name}（${config.profile.path}，${config.profile.timezone}，persona sha256 \`${config.profile.personaSha256.slice(0, 12)}\`）；网页上说话的人：${config.person.name}`,
         `- 评测参数：${list(snapshot.options)}；Node.js ${config.node}`,
-        '- 可视化报告和指标说明见同名 `.html`；系统提示词和工具定义的全文在同名 `.json` 里。',
+        `- 可视化报告和指标说明见 \`evals/results/html/${snapshot.name}/\` 下的同名 \`.html\`；系统提示词和工具定义的全文在同名 \`.json\` 里。`,
         '',
         '## 汇总',
         '',

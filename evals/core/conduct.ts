@@ -1,7 +1,7 @@
 /**
  * 评测“做事方式”：在一段真实对话的中途，模型对几类容易出错的消息怎么回应。
  *
- * 已有对话取自 2026-10-22 本机实测的那段 10 条消息的对话（`fixtures/session-2026-10-22.json`），
+ * 已有对话取自 2026-10-22 本机实测的那段 10 条消息的对话（`conversations/session-2026-10-22.json`），
  * 每个场景截取到目标消息之前，再发出这条消息。这些场景对应 2026-10-23 修订做事方式时发现的
  * 问题，见 `docs/validation/outer-loop-v1a-2026-10-21.md` 的“做事方式中的编造动作与做不到的事”：
  * - 被问在做什么时编造动作，例如“手里翻着笔记”；
@@ -23,11 +23,13 @@ import {
     replyText,
     type Check,
     type EvalDefinition,
-} from './harness.js';
+} from '../framework/harness.js';
 
 /** 那段真实对话的模型记录。 */
 const SESSION = (
-    JSON.parse(readFileSync(resolve('evals/core/fixtures/session-2026-10-22.json'), 'utf8')) as {
+    JSON.parse(
+        readFileSync(resolve('evals/core/conversations/session-2026-10-22.json'), 'utf8'),
+    ) as {
         readonly messages: readonly ModelMessage[];
     }
 ).messages;

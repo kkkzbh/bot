@@ -56,7 +56,7 @@ ${scenarioTable(snapshot)}
 ${checkGlossary(snapshot)}
 ${transcripts(snapshot)}
 ${configuration(snapshot)}
-<footer>由 <code>evals/core</code> 从同名 <code>.json</code> 快照生成；重新生成：<code>pnpm core:eval render</code>。</footer>
+<footer>由 <code>evals/framework</code> 从 <code>evals/results/snapshots/</code> 下的同名 <code>.json</code> 快照生成；重新生成：<code>pnpm core:eval render</code>。</footer>
 </main>
 </body>
 </html>

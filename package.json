@@ -23,10 +23,10 @@
     "core:start": "node --env-file-if-exists=.env.local .runtime/core/dist/host/main.js",
     "core:web:dev": "vite --config src/host/web/client/vite.config.ts",
     "core:web:typecheck": "vue-tsc --noEmit -p src/host/web/client/tsconfig.json",
-    "core:eval": "tsc -p config/tsconfig.evals.json && node --env-file-if-exists=.env.local .runtime/evals/evals/core/run.js",
+    "core:eval": "tsc -p config/tsconfig.evals.json && node --env-file-if-exists=.env.local .runtime/evals/evals/framework/cli.js",
     "core:test": "vitest run --config config/vitest.config.ts tests/core tests/host tests/architecture/core-boundaries.test.ts",
-    "core:format": "prettier --write src/core src/host tests/core tests/host tests/architecture/core-boundaries.test.ts evals/core/*.ts",
-    "core:format:check": "prettier --check src/core src/host tests/core tests/host tests/architecture/core-boundaries.test.ts evals/core/*.ts",
+    "core:format": "prettier --write src/core src/host tests/core tests/host tests/architecture/core-boundaries.test.ts evals/framework evals/core",
+    "core:format:check": "prettier --check src/core src/host tests/core tests/host tests/architecture/core-boundaries.test.ts evals/framework evals/core",
     "test": "vitest run --config config/vitest.config.ts",
     "test:watch": "vitest --config config/vitest.config.ts"
   },

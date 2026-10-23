@@ -10,6 +10,7 @@
   "include": [
     "../src/core/**/*.ts",
     "../src/host/**/*.ts",
+    "../evals/framework/*.ts",
     "../evals/core/*.ts"
   ],
   "exclude": [

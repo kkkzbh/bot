@@ -19,10 +19,9 @@
  *
  * 评测前必须先提交影响结果的代码（范围见 `provenance.ts`）：快照要绑定一个提交，以后才能知道
  * 结果是哪一版代码得出的。每个评测结束后在终端打印汇总表，并在
- * `evals/core/results/<评测名>/` 写入快照，快照里记录提交号和运行配置。
+ * `evals/results/` 写入快照和报告，快照里记录提交号和运行配置。
  */
-import { conduct } from './conduct.js';
-import { firstReply } from './first-reply.js';
+import { EVALS } from '../core/index.js';
 import {
     inPool,
     loadEvalEnv,
@@ -36,13 +35,14 @@ import {
 import { codeVersion, type CodeVersion } from './provenance.js';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { printSummary, rerender, saveSnapshot, toSnapshot, type ScenarioResult } from './report.js';
-import { session } from './session.js';
-
-/** 全部评测，按名称索引。 */
-const EVALS: Readonly<Record<string, EvalDefinition>> = Object.fromEntries(
-    [firstReply, conduct, session].map((definition) => [definition.name, definition]),
-);
+import {
+    SNAPSHOTS_DIR,
+    printSummary,
+    rerender,
+    saveSnapshot,
+    toSnapshot,
+    type ScenarioResult,
+} from './report.js';
 
 /** 命令行参数。 */
 interface Options {
@@ -168,10 +168,10 @@ function progress(runs: readonly (readonly SampleRun[])[], samples: number): voi
 /**
  * 全部已保存快照的 `.json` 路径。
  *
- * @returns `evals/core/results/<评测名>/*.json`。
+ * @returns `evals/results/snapshots/<评测名>/*.json`。
  */
 function allSnapshots(): string[] {
-    const root = 'evals/core/results';
+    const root = SNAPSHOTS_DIR;
     return readdirSync(root, { withFileTypes: true })
         .filter((entry) => entry.isDirectory())
         .flatMap((entry) =>

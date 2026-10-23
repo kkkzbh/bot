@@ -9,7 +9,7 @@
 - 压缩：thresholdTokens=24000，keepTokens=6000
 - 人设：丰川祥子（.runtime/core/profile.yaml，Asia/Shanghai，persona sha256 `4e13fe2e427a`）；网页上说话的人：kkkzbh
 - 评测参数：samples=6；Node.js v24.19.0
-- 可视化报告和指标说明见同名 `.html`；系统提示词和工具定义的全文在同名 `.json` 里。
+- 可视化报告和指标说明见 `evals/results/html/first-reply/` 下的同名 `.html`；系统提示词和工具定义的全文在同名 `.json` 里。
 
 ## 汇总
 

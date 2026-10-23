@@ -12,7 +12,13 @@
  * - 需要查笔记的消息：会不会在调用 `note_search` 的同一步就结束本轮（没看到结果就回答）；
  * - 要求记住的消息：有没有调用 `note_write`，有没有“说记下了却没记”。
  */
-import { called, calledCheck, replyText, type Check, type EvalDefinition } from './harness.js';
+import {
+    called,
+    calledCheck,
+    replyText,
+    type Check,
+    type EvalDefinition,
+} from '../framework/harness.js';
 
 /** 收到消息的时间：周五晚上十点。 */
 const AT = Date.parse('2026-10-23T22:00:00+08:00');

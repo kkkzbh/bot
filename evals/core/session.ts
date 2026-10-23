@@ -8,7 +8,12 @@
  * 看什么：每条消息的回复方式、模型调用次数、一次 `send` 带几条消息，以及对话记录变长后
  * 每次运行第一次调用的缓存命中率（提示词前缀是否稳定）。
  */
-import { calledCheck, replyCheck, type EvalDefinition, type Scenario } from './harness.js';
+import {
+    calledCheck,
+    replyCheck,
+    type EvalDefinition,
+    type Scenario,
+} from '../framework/harness.js';
 
 /**
  * 一条只看通用指标、没有场景检查项的消息。

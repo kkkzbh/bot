@@ -4,7 +4,7 @@
  *
  * 影响评测结果的代码必须先提交再评测：
  * - `src/core`、`src/host`（不含网页前端）：提示词、工具定义、主智能体循环、模型客户端；
- * - `evals/core`（不含 `results/`）：场景、检查项和统计方式。
+ * - `evals/framework`、`evals/core`：评测的运行、统计方式和场景、检查项。
  *
  * 不在仓库里的本机配置（`.env.local` 中的模型、`.runtime/core/profile.yaml` 中的人设）无法用
  * 提交绑定，记在快照的运行配置里；人设全文另见快照中的系统提示词。
@@ -17,8 +17,8 @@ export const TRACKED_PATHS = [
     'src/core',
     'src/host',
     ':!src/host/web/client',
+    'evals/framework',
     'evals/core',
-    ':!evals/core/results',
     'config/tsconfig.evals.json',
 ] as const;
 

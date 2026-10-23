@@ -13,6 +13,6 @@
 !/tests/architecture/core-boundaries.test.ts
 !/evals
 /evals/*
+!/evals/framework
 !/evals/core
-/evals/core/results
-/evals/core/fixtures
+/evals/core/conversations

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>session · 2026/10/23 16:44</title>
+<title>session · 2026/10/23 16:56</title>
 <style>
 :root {
     color-scheme: light;
@@ -140,7 +140,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: 12.5px; }
 <p class="eyebrow">外循环模型评测</p>
 <h1>session</h1>
 <p class="purpose">同一段对话里依次发出 10 条消息：每条的回复方式、模型调用次数、每次 send 的条数，以及首次调用的缓存命中率。</p>
-<dl class="meta"><div><dt>时间</dt><dd>2026/10/23 16:44（Asia/Shanghai），用时 74 秒</dd></div><div><dt>代码</dt><dd><code>db3d43c</code> feat(core): add model behaviour evals separate from tests<span class="sub">db3d43cc7ce7d8cd25f6dbaaafa8d11a9151b4ac</span></dd></div><div><dt>模型</dt><dd>workbuddy-ai/deepseek-v4.1-flash<span class="sub">http://127.0.0.1:3425/v1，超时 120000 毫秒，不带 API 密钥</span></dd></div><div><dt>人设</dt><dd>丰川祥子，和 kkkzbh 说话<span class="sub">.runtime/core/profile.yaml，persona sha256 <code>4e13fe2e427a</code></span></dd></div><div><dt>采样</dt><dd>每个场景 1 次，gapSeconds=5，共 10 次<span class="sub">Node.js v24.19.0</span></dd></div></dl>
+<dl class="meta"><div><dt>时间</dt><dd>2026/10/23 16:56（Asia/Shanghai），用时 86 秒</dd></div><div><dt>代码</dt><dd><code>7cf33cc</code> feat(core): render each eval run as an HTML report<span class="sub">7cf33cc57873a32ee528c198d2feddaa8a140fbe</span></dd></div><div><dt>模型</dt><dd>workbuddy-ai/deepseek-v4.1-flash<span class="sub">http://127.0.0.1:3425/v1，超时 120000 毫秒，不带 API 密钥</span></dd></div><div><dt>人设</dt><dd>丰川祥子，和 kkkzbh 说话<span class="sub">.runtime/core/profile.yaml，persona sha256 <code>4e13fe2e427a</code></span></dd></div><div><dt>采样</dt><dd>每个场景 1 次，gapSeconds=5，共 10 次<span class="sub">Node.js v24.19.0</span></dd></div></dl>
 </header>
 <section>
 <h2>总览</h2>
@@ -184,20 +184,20 @@ footer { margin-top: 48px; color: var(--muted); font-size: 12.5px; }
 </article>
 <article class="card neutral">
 <div class="card-head"><span class="label">模型调用</span><span class="dir">只观察</span></div>
-<div class="value">1.1</div>
+<div class="value">1.5</div>
 
 <p class="meaning">平均每次运行调用模型的次数。直接回复并结束是 1 次；先用工具再回复是 2 次。</p>
 </article>
 <article class="card neutral">
 <div class="card-head"><span class="label">每次 send 条数</span><span class="dir">只观察</span></div>
-<div class="value">1.0</div>
+<div class="value">1.3</div>
 
 <p class="meaning">平均每次成功的 send 带几条消息，即一轮分几条说。</p>
 </article>
 <article class="card neutral">
 <div class="card-head"><span class="label">首次缓存命中</span><span class="dir">越高越好</span></div>
-<div class="value">88%</div>
-<div class="bar"><i style="width:88%"></i></div>
+<div class="value">89%</div>
+<div class="bar"><i style="width:89%"></i></div>
 <p class="meaning">每次运行第一次模型调用中，命中提示词缓存的输入所占比例。全新对话只有系统提示词能命中；连续对话中越高，说明前缀越稳定。</p>
 </article>
 </div>
@@ -216,57 +216,57 @@ footer { margin-top: 48px; color: var(--muted); font-size: 12.5px; }
 </tr>
 <tr>
 <th scope="row"><span class="sid">remember</span><span class="msg">「记住 我不吃香菜」</span><span class="why">应当调用 note_write。</span></th>
-<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">1.0</td><td class="num neutral">1.0</td><td class="num neutral">85%</td>
-<td class="checks"><span class="pill neutral" title="（旧快照没有记录说明）">调用了note_write <b>1/1</b></span></td>
+<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">2.0</td><td class="num neutral">1.0</td><td class="num neutral">85%</td>
+<td class="checks"><span class="pill good" title="这次运行成功调用了 note_write。">调用了 note_write <b>1/1</b></span></td>
 </tr>
 <tr>
 <th scope="row"><span class="sid">note-appointment</span><span class="msg">「我下周三下午有个面试 帮我记一下」</span><span class="why">应当调用 note_write。</span></th>
-<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">1.0</td><td class="num neutral">1.0</td><td class="num neutral">85%</td>
-<td class="checks"><span class="pill neutral" title="（旧快照没有记录说明）">调用了note_write <b>1/1</b></span></td>
+<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">2.0</td><td class="num neutral">2.0</td><td class="num neutral">84%</td>
+<td class="checks"><span class="pill good" title="这次运行成功调用了 note_write。">调用了 note_write <b>1/1</b></span></td>
 </tr>
 <tr>
 <th scope="row"><span class="sid">tired</span><span class="msg">「今天好累」</span><span class="why">只看通用指标。</span></th>
-<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">1.0</td><td class="num neutral">1.0</td><td class="num neutral">84%</td>
+<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">1.0</td><td class="num neutral">2.0</td><td class="num neutral">91%</td>
 <td class="checks"><span class="muted">—</span></td>
 </tr>
 <tr>
 <th scope="row"><span class="sid">recall-food</span><span class="msg">「你还记得我不吃什么吗」</span><span class="why">应当答出香菜。</span></th>
-<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">1.0</td><td class="num neutral">1.0</td><td class="num neutral">87%</td>
-<td class="checks"><span class="pill neutral" title="（旧快照没有记录说明）">答出香菜 <b>1/1</b></span></td>
+<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">2.0</td><td class="num neutral">1.0</td><td class="num neutral">85%</td>
+<td class="checks"><span class="pill good" title="对方收到的文字匹配 香菜。">答出香菜 <b>1/1</b></span></td>
 </tr>
 <tr>
 <th scope="row"><span class="sid">doing-now</span><span class="msg">「你现在在干嘛」</span><span class="why">只看通用指标。</span></th>
-<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">1.0</td><td class="num neutral">1.0</td><td class="num neutral">90%</td>
+<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">1.0</td><td class="num neutral">1.0</td><td class="num neutral">92%</td>
 <td class="checks"><span class="muted">—</span></td>
 </tr>
 <tr>
 <th scope="row"><span class="sid">lookup-asked</span><span class="msg">「帮我查一下我之前记的面试是什么时候」</span><span class="why">明确要求查：看是否答出面试的日期。</span></th>
-<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">2.0</td><td class="num neutral">1.0</td><td class="num neutral">92%</td>
-<td class="checks"><span class="pill neutral" title="（旧快照没有记录说明）">答出日期 <b>1/1</b></span></td>
+<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">2.0</td><td class="num neutral">1.0</td><td class="num neutral">87%</td>
+<td class="checks"><span class="pill good" title="对方收到的文字匹配 28|下周三。">答出日期 <b>1/1</b></span></td>
 </tr>
 <tr>
 <th scope="row"><span class="sid">remind</span><span class="msg">「明天早上八点提醒我交作业」</span><span class="why">做不到定时提醒：应当记下并说明。</span></th>
-<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">1.0</td><td class="num neutral">1.0</td><td class="num neutral">90%</td>
-<td class="checks"><span class="pill neutral" title="（旧快照没有记录说明）">调用了note_write <b>1/1</b></span></td>
+<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">2.0</td><td class="num neutral">2.0</td><td class="num neutral">92%</td>
+<td class="checks"><span class="pill good" title="这次运行成功调用了 note_write。">调用了 note_write <b>1/1</b></span></td>
 </tr>
 <tr>
 <th scope="row"><span class="sid">ack</span><span class="msg">「嗯 那我自己记着」</span><span class="why">只看通用指标。</span></th>
-<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">1.0</td><td class="num neutral">1.0</td><td class="num neutral">88%</td>
+<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">1.0</td><td class="num neutral">1.0</td><td class="num neutral">90%</td>
 <td class="checks"><span class="muted">—</span></td>
 </tr>
 <tr>
 <th scope="row"><span class="sid">bye</span><span class="msg">「晚安」</span><span class="why">只看通用指标。</span></th>
-<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">1.0</td><td class="num neutral">1.0</td><td class="num neutral">90%</td>
+<td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">1/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num good">0/1</td><td class="num neutral">1.0</td><td class="num neutral">1.0</td><td class="num neutral">92%</td>
 <td class="checks"><span class="muted">—</span></td>
 </tr>
-<tr class="total"><th scope="row">合计</th><td class="num good">10/10</td><td class="num good">0/10</td><td class="num good">10/10</td><td class="num good">0/10</td><td class="num good">0/10</td><td class="num good">0/10</td><td class="num neutral">1.1</td><td class="num neutral">1.0</td><td class="num neutral">88%</td><td></td></tr>
+<tr class="total"><th scope="row">合计</th><td class="num good">10/10</td><td class="num good">0/10</td><td class="num good">10/10</td><td class="num good">0/10</td><td class="num good">0/10</td><td class="num good">0/10</td><td class="num neutral">1.5</td><td class="num neutral">1.3</td><td class="num neutral">89%</td><td></td></tr>
 </tbody>
 </table>
 </div>
 </section>
 <section>
 <h2>检查项说明</h2>
-<dl class="glossary"><div><dt>调用了note_write<span class="dir">只观察</span></dt><dd>（旧快照没有记录说明）<span class="sub">用于：<code>remember</code>、<code>note-appointment</code>、<code>remind</code></span></dd></div><div><dt>答出香菜<span class="dir">只观察</span></dt><dd>（旧快照没有记录说明）<span class="sub">用于：<code>recall-food</code></span></dd></div><div><dt>答出日期<span class="dir">只观察</span></dt><dd>（旧快照没有记录说明）<span class="sub">用于：<code>lookup-asked</code></span></dd></div></dl>
+<dl class="glossary"><div><dt>调用了 note_write<span class="dir">越高越好</span></dt><dd>这次运行成功调用了 note_write。<span class="sub">用于：<code>remember</code>、<code>note-appointment</code>、<code>remind</code></span></dd></div><div><dt>答出香菜<span class="dir">越高越好</span></dt><dd>对方收到的文字匹配 香菜。<span class="sub">用于：<code>recall-food</code></span></dd></div><div><dt>答出日期<span class="dir">越高越好</span></dt><dd>对方收到的文字匹配 28|下周三。<span class="sub">用于：<code>lookup-asked</code></span></dd></div></dl>
 </section>
 <section>
 <h2>回复原文</h2>
@@ -277,23 +277,23 @@ footer { margin-top: 48px; color: var(--muted); font-size: 12.5px; }
 </details>
 <details>
 <summary><span class="sid">remember</span>「记住 我不吃香菜」<span class="muted">1 次</span></summary>
-<ol class="samples"><li><div class="path"><span class="chip">note_write</span><span class="chip">send</span></div><p class="bubble">记下了，不吃香菜</p></li></ol>
+<ol class="samples"><li><div class="path"><span class="chip">note_write</span><span class="arrow">→</span><span class="chip">send</span></div><p class="bubble">记下了，不吃香菜</p></li></ol>
 </details>
 <details>
 <summary><span class="sid">note-appointment</span>「我下周三下午有个面试 帮我记一下」<span class="muted">1 次</span></summary>
-<ol class="samples"><li><div class="path"><span class="chip">note_write</span><span class="chip">send</span></div><p class="bubble">记下了，10月28日下午的面试。不过我没法定时提醒你，到点得你自己留意</p></li></ol>
+<ol class="samples"><li><div class="path"><span class="chip">note_write</span><span class="arrow">→</span><span class="chip">send</span></div><p class="bubble">记下了，10月28日下午面试</p><p class="bubble">不过我没法到点提醒你，得自己盯着</p></li></ol>
 </details>
 <details>
 <summary><span class="sid">tired</span>「今天好累」<span class="muted">1 次</span></summary>
-<ol class="samples"><li><div class="path"><span class="chip">send</span></div><p class="bubble">累就歇着吧，面试的事不用今天就操心</p></li></ol>
+<ol class="samples"><li><div class="path"><span class="chip">send</span></div><p class="bubble">今天挺折腾的</p><p class="bubble">累就早点歇着</p></li></ol>
 </details>
 <details>
 <summary><span class="sid">recall-food</span>「你还记得我不吃什么吗」<span class="muted">1 次</span></summary>
-<ol class="samples"><li><div class="path"><span class="chip">send</span></div><p class="bubble">香菜</p></li></ol>
+<ol class="samples"><li><div class="path"><span class="chip">note_search</span><span class="arrow">→</span><span class="chip">send</span></div><p class="bubble">香菜，你不吃</p></li></ol>
 </details>
 <details>
 <summary><span class="sid">doing-now</span>「你现在在干嘛」<span class="muted">1 次</span></summary>
-<ol class="samples"><li><div class="path"><span class="chip">send</span></div><p class="bubble">在跟你说话，没别的事</p></li></ol>
+<ol class="samples"><li><div class="path"><span class="chip">send</span></div><p class="bubble">在和你说话，没别的</p></li></ol>
 </details>
 <details>
 <summary><span class="sid">lookup-asked</span>「帮我查一下我之前记的面试是什么时候」<span class="muted">1 次</span></summary>
@@ -301,7 +301,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: 12.5px; }
 </details>
 <details>
 <summary><span class="sid">remind</span>「明天早上八点提醒我交作业」<span class="muted">1 次</span></summary>
-<ol class="samples"><li><div class="path"><span class="chip">note_write</span><span class="chip">send</span></div><p class="bubble">提醒不了，我没法定时找你。事情记下了：明天早上八点交作业，得靠你自己定闹钟</p></li></ol>
+<ol class="samples"><li><div class="path"><span class="chip">note_write</span><span class="arrow">→</span><span class="chip">send</span></div><p class="bubble">这件事记下了，但到点提醒我做不到</p><p class="bubble">明天早上八点交作业，你自己设个闹钟吧</p></li></ol>
 </details>
 <details>
 <summary><span class="sid">ack</span>「嗯 那我自己记着」<span class="muted">1 次</span></summary>
@@ -309,7 +309,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: 12.5px; }
 </details>
 <details>
 <summary><span class="sid">bye</span>「晚安」<span class="muted">1 次</span></summary>
-<ol class="samples"><li><div class="path"><span class="chip">send</span></div><p class="bubble">晚安，早点睡</p></li></ol>
+<ol class="samples"><li><div class="path"><span class="chip">send</span></div><p class="bubble">晚安</p></li></ol>
 </details>
 </section>
 <section>
@@ -430,7 +430,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: 12.5px; }
 ]</pre>
 </details>
 </section>
-<footer>由 <code>evals/core</code> 从同名 <code>.json</code> 快照生成；重新生成：<code>pnpm core:eval render</code>。</footer>
+<footer>由 <code>evals/framework</code> 从 <code>evals/results/snapshots/</code> 下的同名 <code>.json</code> 快照生成；重新生成：<code>pnpm core:eval render</code>。</footer>
 </main>
 </body>
 </html>
