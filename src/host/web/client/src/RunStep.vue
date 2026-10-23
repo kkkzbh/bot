@@ -3,7 +3,8 @@
  * 活动页里的一个运行步骤。
  *
  * 模型步骤显示输出文本、每个工具调用及其参数，以及截断提示；工具步骤显示返回结果；补发
- * 步骤显示代为发出的文本；插话步骤显示插入的新消息。没有详情的旧步骤只显示一行摘要。
+ * 步骤显示代为发出的文本；插话步骤显示插入的新消息；压缩步骤显示摘要。没有详情的步骤（模型调用失败）只显示
+ * 一行摘要。
  * 模型步骤还可以展开查看这次调用的完整输入。
  */
 import { computed, ref } from 'vue';
@@ -15,12 +16,13 @@ import {
 } from './api';
 import ModelInput from './ModelInput.vue';
 
-/** `step`：要显示的步骤；`context`：所在运行的上下文，旧运行没有时为 null。 */
+/** `step`：要显示的步骤；`context`：所在运行的上下文，运行在加载上下文之前就失败时为 null。 */
 const props = defineProps<{ step: RunStepRecord; context: RunContext | null }>();
 
 /** 内置工具参数的显示名称；不在表里的参数直接显示参数名。 */
 const ARGUMENT_LABELS: Record<string, string> = {
     text: '内容',
+    messages: '消息',
     end_turn: '结束本轮',
     query: '关键词',
     limit: '条数',
@@ -42,10 +44,9 @@ const model = computed(() => {
 /** 是否展开这次模型调用的输入。 */
 const showInput = ref(false);
 
-/** 模型调用的输入条数，含系统提示词；没有保存输入时为 null。 */
+/** 模型调用的输入条数，含系统提示词；不是模型步骤或运行没有上下文时为 null。 */
 const inputCount = computed(() => {
-    const count = model.value?.inputMessages;
-    return props.context && count !== undefined ? count : null;
+    return props.context && model.value ? model.value.inputMessages : null;
 });
 
 /** 输入的概要，例如 `系统提示词 + 历史 6 条 + 本轮 2 条`。 */
@@ -64,9 +65,9 @@ const tool = computed(() => {
     return props.step.detail?.kind === 'tool' ? props.step.detail : null;
 });
 
-/** 补发步骤的详情；不是补发步骤或没有详情时为 null。 */
-const fallback = computed(() => {
-    return props.step.detail?.kind === 'fallback_send' ? props.step.detail : null;
+/** 压缩步骤的详情；不是压缩步骤或没有详情时为 null。 */
+const compact = computed(() => {
+    return props.step.detail?.kind === 'compact' ? props.step.detail : null;
 });
 
 /** 插话步骤的详情；不是插话步骤或没有详情时为 null。 */
@@ -110,7 +111,7 @@ function argumentRows(call: RecordedToolCall): ArgumentRow[] | null {
  * 参数值的显示文本。
  *
  * @param value - 参数值。
- * @returns 布尔值显示为是或否，字符串原样显示，其他值显示为 JSON。
+ * @returns 布尔值显示为是或否，字符串原样显示，字符串数组每项一行并编号，其他值显示为 JSON。
  */
 function formatValue(value: unknown): string {
     if (typeof value === 'boolean') {
@@ -118,6 +119,9 @@ function formatValue(value: unknown): string {
     }
     if (typeof value === 'string') {
         return value;
+    }
+    if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
+        return value.map((item, index) => `${index + 1}. ${item}`).join('\n');
     }
     return JSON.stringify(value);
 }
@@ -170,16 +174,20 @@ function formatValue(value: unknown): string {
 
         <p v-else-if="tool" class="step-text">{{ tool.result }}</p>
 
-        <template v-else-if="fallback">
-            <p class="step-text muted">模型没有调用 send，下面的文本作为回复发出。</p>
-            <p class="step-text">{{ fallback.text }}</p>
-        </template>
-
         <template v-else-if="steer">
             <p class="step-text muted">运行期间对方发来的新消息，插进本轮交给模型。</p>
             <p v-for="(message, index) in steer.messages" :key="index" class="step-text">
                 {{ message }}
             </p>
+        </template>
+
+        <template v-else-if="compact">
+            <p class="step-text muted">
+                对话记录约 {{ compact.tokensBefore }} tokens，超过压缩阈值，开始新的段落：保留最近
+                {{ compact.kept }} 条，{{ compact.summary ? '较早的' : '直接丢弃较早的' }}
+                {{ compact.dropped }} 条{{ compact.summary ? '由下面的摘要代替' : '' }}。
+            </p>
+            <p v-if="compact.summary" class="step-text">{{ compact.summary }}</p>
         </template>
 
         <p v-else class="step-text">{{ step.summary }}</p>

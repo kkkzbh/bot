@@ -16,12 +16,10 @@ import type { AgentLimits } from './limits.js';
 export interface AgentLoopInput {
     /** 已经创建好的运行记录。 */
     readonly run: RunRecord;
-    /** 初始上下文：系统提示词加对话历史。循环会在副本上追加模型输出和工具结果。 */
+    /** 初始上下文：系统提示词加当前段落的对话记录。循环会在副本上追加新消息。 */
     readonly messages: readonly ModelMessage[];
     /** 取消信号；触发后不再发起新的模型调用，进行中的模型调用会被取消。 */
     readonly signal: AbortSignal;
-    /** 为 true 时，如果整轮都没有调用 `send`，就把模型最后的文本代为发出，而不是丢掉。 */
-    readonly fallbackSend: boolean;
 }
 
 /** 循环依赖的外部部件，由运行时注入，测试中可以替换。 */
@@ -41,14 +39,20 @@ export interface AgentLoopDeps {
     /** 向运行所属渠道发出一条消息，返回发送记录；运行已失效时抛出。 */
     readonly say: (run: RunRecord, text: string) => Promise<OutboundRecord>;
     /**
-     * 取出运行期间新到的消息并标记为已读，返回它们的正文（按到达顺序）。在每批工具
-     * 执行完后调用，用于插话。
+     * 把一条追加到上下文的消息写进对话记录。上下文里追加的每条消息都要经过这里，下一次
+     * 运行才能原样看到。
      */
-    readonly takeNewMessages: (run: RunRecord) => readonly string[];
+    readonly record: (run: RunRecord, message: ModelMessage) => void;
+    /**
+     * 取出运行期间新到的消息并标记为已读，返回渲染好的消息（带时间前缀，按到达顺序）。
+     * 在每批工具执行完后调用，用于插话。
+     */
+    readonly takeNewMessages: (run: RunRecord) => readonly ModelMessage[];
 }
 
 /**
- * 一次运行的结果。`finalText` 是模型产出但没有发出去的文本。
+ * 一次运行的结果。`finalText` 是模型最后写下的文字。对外说话只能用 `send`，这段文字对方
+ * 看不到，只留在对话记录和活动页里。
  *
  * - `completed`：正常结束。
  * - `interrupted`：取消信号触发，运行提前结束；由调用方判断是对方停止还是服务停止。
@@ -73,7 +77,7 @@ export type AgentLoopResult =
  *
  * 每次模型调用前都检查预算；每个模型调用、工具执行和插话都记录为一个运行步骤。
  *
- * @param input - 运行、初始上下文、取消信号和兜底开关。
+ * @param input - 运行、初始上下文和取消信号。
  * @param deps - 存储、模型、工具、上限等外部部件。
  * @returns 运行结果；模型和预算错误都转成 `failed` 返回，不会抛出。
  */
@@ -86,20 +90,15 @@ export async function runAgentLoop(
     const toolSpecs = deps.tools.specs();
     let finalText: string | null = null;
     let spent = 0;
-    let sent = 0;
 
-    /** 把一条消息追加到上下文，同时保存到运行上下文里，活动页据此查看每次调用的输入。 */
+    /** 把一条消息追加到上下文，同时写进对话记录。 */
     const record = (message: ModelMessage): void => {
         messages.push(message);
-        deps.store.appendRunMessage(run.id, message);
+        deps.record(run, message);
     };
 
-    /** 包一层 `deps.say`，统计本轮实际发出了几条消息，用来决定是否需要兜底发送。 */
-    const say = async (text: string): Promise<OutboundRecord> => {
-        const outbound = await deps.say(run, text);
-        sent += 1;
-        return outbound;
-    };
+    /** 以当前运行的身份发出一条消息。 */
+    const say = (text: string): Promise<OutboundRecord> => deps.say(run, text);
 
     for (let step = 0; step < deps.limits.maxSteps; step += 1) {
         if (signal.aborted) {
@@ -176,6 +175,9 @@ export async function runAgentLoop(
             finalText = text;
         }
         if (response.toolCalls.length === 0) {
+            if (text) {
+                record({ role: 'assistant', content: response.text });
+            }
             break;
         }
 
@@ -223,26 +225,6 @@ export async function runAgentLoop(
         }
     }
 
-    if (sent === 0 && input.fallbackSend && finalText && !signal.aborted) {
-        const startedAt = deps.now();
-        await say(finalText);
-        deps.store.appendRunStep({
-            runId: run.id,
-            kind: 'fallback_send',
-            name: null,
-            startedAt,
-            durationMs: deps.now() - startedAt,
-            tokensIn: 0,
-            tokensOut: 0,
-            summary: '模型未调用 send，最终文本作为回复发出',
-            detail: {
-                kind: 'fallback_send',
-                text: finalText,
-            },
-            error: null,
-        });
-        return { status: 'completed', finalText: null };
-    }
     return { status: 'completed', finalText };
 }
 
@@ -259,14 +241,15 @@ function steer(
     deps: AgentLoopDeps,
     record: (message: ModelMessage) => void,
 ): number {
-    const texts = deps.takeNewMessages(input.run);
-    if (texts.length === 0) {
+    const incoming = deps.takeNewMessages(input.run);
+    if (incoming.length === 0) {
         return 0;
     }
     const at = deps.now();
-    for (const text of texts) {
-        record({ role: 'user', content: text });
+    for (const message of incoming) {
+        record(message);
     }
+    const texts = incoming.map((message) => message.content ?? '');
     deps.store.appendRunStep({
         runId: input.run.id,
         kind: 'steer',
@@ -317,7 +300,7 @@ function checkBudget(deps: AgentLoopDeps, spentThisRun: number): RunError | null
  * @returns 错误代码为 `model_failed` 的运行错误；不是 {@link ModelInvocationError} 时，
  *   阶段记为 `request`。
  */
-function modelRunError(error: unknown): RunError {
+export function modelRunError(error: unknown): RunError {
     if (error instanceof ModelInvocationError) {
         const { stage, message, status, providerCode } = error.failure;
         return {

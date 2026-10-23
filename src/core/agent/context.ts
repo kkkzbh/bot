@@ -1,15 +1,20 @@
 /**
- * 组装每次运行交给模型的上下文：系统提示词分段、对话历史，以及时间相关的工具函数。
+ * 系统提示词：固定的分段、分段摘要，以及时间相关的工具函数。
+ *
+ * 系统提示词只放不随时间变化的内容。当前时间、笔记和唤醒等会变化的信息都作为消息追加进
+ * 对话记录（见 `transcript.ts`），这样同一段落内的请求前缀不变，提示词缓存可以一直命中。
  */
 import { createHash } from 'node:crypto';
-import type { ModelMessage } from '../model.js';
-import type { ConversationItem, HistoryRef, NoteRecord, PromptSection } from '../store/types.js';
+import type { PromptSection } from '../store/types.js';
 
 /** 智能体自己的人设，来自宿主读取的人设文件。 */
 export interface AgentProfile {
     /** 智能体自己的名字。 */
     readonly name: string;
-    /** 智能体是谁、怎么说话。 */
+    /**
+     * 身份与说话风格，原文作为系统提示词的第一段，应当自己写明“你是谁”。只写身份和说话
+     * 方式；做事方式由外循环提供，渠道相关的写法放在渠道说明里。
+     */
     readonly persona: string;
     /** 智能体所在的 IANA 时区，例如 `Asia/Shanghai`；决定提示词里的时间和每日预算按哪天算。 */
     readonly timezone: string;
@@ -37,26 +42,40 @@ export interface SystemPromptInput {
     readonly person: Person;
     /** 当前渠道的说明，告诉模型它在哪里说话。 */
     readonly channelLabel: string;
-    /** 放进提示词的近期笔记。 */
-    readonly notes: readonly NoteRecord[];
-    /** 本次运行的开始时间。 */
-    readonly now: number;
 }
+
+/**
+ * 常驻运行的做事方式，每次运行都放在人设之后。人设只管身份和说话风格，这里管怎么做事：
+ * 对话会延续、怎么说话、说到做到、不编造、怎么用笔记。依据见
+ * `docs/research/system-prompt-design-2026-10-22.md`。
+ */
+export const CONDUCT = [
+    '你一直在。和每个人的对话会延续下去：之前聊过的事和记下的笔记，你都用得上。',
+    '- 说话用 send，一次可以发几条，像聊天时分开发那样；说完且没有别的事时设置 end_turn。',
+    '  每次回复对方都要调用 send；直接写出的文字不会发给任何人。',
+    '- 说到做到：答应记住的事，先用 note_write 记下，再说记下了。没真的做，就不要说做了。',
+    '- 不知道就说不知道，没查过就不说查过，工具出错就照实说。只说你真做过的事，不描述自己没做的动作。',
+    '- 对方每条消息前方括号里是收到它的时间，现在的时间以最新一条为准。',
+    '- 回忆以前的事，先看记录里的笔记，没有再用 note_search。',
+    '- 对方提到的事实、偏好、约定和待办，以后用得上的就记下；闲聊不记。',
+    '- 你现在还不能定时提醒或主动找人。只有对方要你提醒或来找他时，才说一句做不到，并用 note_write 把这件事记下。',
+].join('\n');
 
 /**
  * 生成系统提示词的各个分段。
  *
- * 分段顺序固定，稳定的在前：身份、正在说话的人、渠道、工具规则、近期笔记、当前时间。这样
- * 不变的前缀能命中提供方的提示词缓存；时间每次都变，所以放在最后。说话的人用名字称呼，
- * 规则里称“对方”，不设特殊称呼。
+ * 分段顺序固定：身份与说话风格、做事方式、正在说话的人、渠道。内容只由配置决定，不随
+ * 时间变化，所以每次请求的开头都相同。身份一段直接用人设原文，人设为空时只写名字。说话的
+ * 人用名字称呼，规则里称“对方”，不设特殊称呼。
  *
- * @param input - 人设、正在说话的人、渠道、笔记和当前时间。
- * @returns 按顺序排列的分段；没有笔记时不含 `notes` 分段。
+ * @param input - 人设、正在说话的人和渠道。
+ * @returns 按顺序排列的分段。
  */
 export function buildSystemSections(input: SystemPromptInput): PromptSection[] {
     const { profile } = input;
-    const sections: PromptSection[] = [
-        { name: 'identity', text: `你是${profile.name}。\n${profile.persona}`.trim() },
+    return [
+        { name: 'identity', text: profile.persona.trim() || `你是${profile.name}。` },
+        { name: 'conduct', text: CONDUCT },
         {
             name: 'person',
             text: [`现在和你说话的是${input.person.name}。`, input.person.notes]
@@ -64,26 +83,7 @@ export function buildSystemSections(input: SystemPromptInput): PromptSection[] {
                 .join('\n'),
         },
         { name: 'channel', text: `当前渠道：${input.channelLabel}。` },
-        {
-            name: 'tools',
-            text: [
-                '对外说话只能通过 send 工具。你在这里写的普通文本不会被任何人看到。',
-                '回复对方时调用 send；说完且没有别的事要做时设置 end_turn。',
-                '需要长期记住的事用 note_write 记下；需要回忆时先用 note_search。',
-            ].join('\n'),
-        },
     ];
-    if (input.notes.length > 0) {
-        sections.push({
-            name: 'notes',
-            text: `近期笔记：\n${input.notes.map((note) => `- ${note.text}`).join('\n')}`,
-        });
-    }
-    sections.push({
-        name: 'clock',
-        text: `现在是 ${formatLocalTime(input.now, profile.timezone)}（${profile.timezone}）。`,
-    });
-    return sections;
 }
 
 /**
@@ -101,78 +101,8 @@ export function digestSections(sections: readonly PromptSection[]): string {
         .join(',');
 }
 
-/** 对方停止一次运行后，后续运行的模型在那个位置看到的说明。 */
-export const INTERRUPT_MARKER = '[对方打断了你上一轮的回复。]';
-
 /**
- * 从对话记录中选出交给模型的历史。
- *
- * 包含已读的消息、智能体实际发出的消息，以及对方停止运行的说明；系统提示只显示在对话
- * 页上，未读的消息留给读取它的运行，都不放进历史。从最新的一条往回取，直到用完
- * token 预算；最新的一条无论多长都会保留。
- *
- * @param items - 对话记录，按模型读到的顺序从旧到新排列，见 `CoreStore.listHistory`。
- * @param tokenBudget - 历史消息的估算 token 上限。
- * @returns 选中的对话记录，按从旧到新排列；用 {@link historyMessage} 转成模型消息。
- */
-export function selectHistory(
-    items: readonly ConversationItem[],
-    tokenBudget: number,
-): ConversationItem[] {
-    const selected: ConversationItem[] = [];
-    let used = 0;
-    for (let index = items.length - 1; index >= 0; index -= 1) {
-        const item = items[index]!;
-        const message = historyMessage(item);
-        if (!message) {
-            continue;
-        }
-        const cost = estimateTokens(message.content);
-        if (used + cost > tokenBudget && selected.length > 0) {
-            break;
-        }
-        used += cost;
-        selected.push(item);
-    }
-    return selected.reverse();
-}
-
-/**
- * 把一条对话记录转成模型消息。
- *
- * @param item - 对话记录。
- * @returns 已读的消息转成 `user`，智能体发出的消息转成 `assistant`，对方停止运行转成
- *   一条 `user` 说明；系统提示和未读消息返回 null。
- */
-export function historyMessage(
-    item: ConversationItem,
-): (ModelMessage & { content: string }) | null {
-    if (item.type === 'outbound') {
-        return { role: 'assistant', content: item.outbound.text };
-    }
-    if (item.event.kind === 'interrupt') {
-        return { role: 'user', content: INTERRUPT_MARKER };
-    }
-    if (item.event.kind !== 'message' || item.event.claimedAt === null) {
-        return null;
-    }
-    return { role: 'user', content: item.event.text };
-}
-
-/**
- * 生成对话记录的引用，保存在运行上下文里。
- *
- * @param item - 对话记录。
- * @returns 事件或发送记录的编号。
- */
-export function historyRef(item: ConversationItem): HistoryRef {
-    return item.type === 'event'
-        ? { type: 'event', id: item.event.id }
-        : { type: 'outbound', id: item.outbound.id };
-}
-
-/**
- * 粗略估算文本的 token 数，用于裁剪历史。
+ * 粗略估算文本的 token 数，用于判断对话记录是否需要压缩。
  *
  * 中日韩字符和全角符号按每个约 1 个 token 计，其他字符按约 4 个一个 token 计。
  *

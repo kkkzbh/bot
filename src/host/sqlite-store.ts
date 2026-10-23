@@ -18,7 +18,6 @@ import type {
     CoreStore,
     DailyUsage,
     NewEvent,
-    HistoryRef,
     NewRun,
     NewRunPrompt,
     NewRunStep,
@@ -28,6 +27,9 @@ import type {
     RunError,
     RunFinish,
     RunPrompt,
+    SegmentReason,
+    TranscriptEntry,
+    TranscriptSegment,
     RunRecord,
     RunStepDetail,
     RunStepRecord,
@@ -41,18 +43,18 @@ type Row = Record<string, SQLInputValue>;
  * 按顺序排列的表结构迁移。每条只执行一次，已执行到第几条记录在 `PRAGMA user_version` 里。
  * 只能在末尾追加，不能修改已有的迁移。
  *
- * - 第 1 条：建立全部基础表。`core_counter` 提供事件和发送记录共用的到达序号。
- * - 第 2 条：运行步骤增加 `detail` 列，保存步骤详情。
- * - 第 3 条：事件增加 `claimed_run_id`、`claimed_at`、`claim_seq`，记录收到的消息被哪次运行、
- *   在什么时候、以什么先后被读取。`claim_seq` 和到达序号共用同一个计数器，用来排出模型
- *   看到的顺序。已有的事件都视为已读，读取先后等于到达先后；收到的消息（当时来源记为
- *   `owner`）能找到由它触发的运行时，补上运行编号。
- * - 第 4 条：保存每次运行加载的上下文。`core_prompt_blob` 按内容的 SHA-256 保存系统提示词
- *   分段和工具说明，相同内容只存一份；`core_run_prompt` 记录运行引用了哪些分段、哪份工具
- *   说明和哪些对话历史；`core_run_message` 保存运行中追加的消息。
- * - 第 5 条：不再有“主人”。事件来源 `owner` 改为 `person`，笔记范围 `owner` 改为 `shared`，
- *   停止原因 `owner_interrupt` 改为 `stop_requested`，已保存上下文中的 `owner` 分段改名为
- *   `person`（分段原文保持当时的内容）。
+ * - 第 1 条：建立全部表。2026-10-22 上下文组装改为只追加的对话记录时，之前只有本机测试
+ *   数据，所以把此前的六条迁移合并成这一条，旧数据直接清空，不做迁移。
+ *   - `core_counter`：事件和发送记录共用的到达序号。
+ *   - `core_event`：收到的消息和系统事件；`claimed_run_id`、`claimed_at` 记录消息被哪次
+ *     运行、在什么时候读取，未读时为空。
+ *   - `core_run`、`core_run_step`：运行和它的步骤，`detail` 保存步骤详情。
+ *   - `core_outbound`：智能体发出的消息。
+ *   - `core_note`、`core_usage_daily`：笔记和每日用量。
+ *   - `core_prompt_blob`：按内容的 SHA-256 保存系统提示词分段和工具说明，相同内容只存一份。
+ *   - `core_transcript_segment`、`core_transcript`：每段对话只追加的对话记录，按段落保存
+ *     交给模型的每条消息，压缩时开始新段落。
+ *   - `core_run_prompt`：每次运行引用的分段、工具说明和段落。
  */
 const MIGRATIONS: readonly string[] = [
     `
@@ -70,9 +72,12 @@ const MIGRATIONS: readonly string[] = [
         channel TEXT NOT NULL,
         kind TEXT NOT NULL,
         text TEXT NOT NULL,
-        dedupe_key TEXT UNIQUE
+        dedupe_key TEXT UNIQUE,
+        claimed_run_id TEXT REFERENCES core_run (id),
+        claimed_at INTEGER
     );
     CREATE INDEX core_event_channel_feed ON core_event (channel, feed_seq);
+    CREATE INDEX core_event_unclaimed ON core_event (feed_seq) WHERE claimed_at IS NULL;
 
     CREATE TABLE core_run (
         seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -102,6 +107,7 @@ const MIGRATIONS: readonly string[] = [
         tokens_in INTEGER NOT NULL,
         tokens_out INTEGER NOT NULL,
         summary TEXT NOT NULL,
+        detail TEXT,
         error TEXT,
         PRIMARY KEY (run_id, seq)
     );
@@ -134,53 +140,36 @@ const MIGRATIONS: readonly string[] = [
         tokens_in INTEGER NOT NULL,
         tokens_out INTEGER NOT NULL
     );
-    `,
-    `
-    ALTER TABLE core_run_step ADD COLUMN detail TEXT;
-    `,
-    `
-    ALTER TABLE core_event ADD COLUMN claimed_run_id TEXT REFERENCES core_run (id);
-    ALTER TABLE core_event ADD COLUMN claimed_at INTEGER;
-    ALTER TABLE core_event ADD COLUMN claim_seq INTEGER;
-    UPDATE core_event SET claimed_at = ts, claim_seq = feed_seq;
-    UPDATE core_event
-    SET claimed_run_id = (
-        SELECT id FROM core_run
-        WHERE core_run.trigger_event_id = core_event.id
-        ORDER BY seq
-        LIMIT 1
-    )
-    WHERE source = 'owner' AND kind = 'message';
-    CREATE INDEX core_event_unclaimed ON core_event (feed_seq) WHERE claimed_at IS NULL;
-    `,
-    `
+
     CREATE TABLE core_prompt_blob (
         hash TEXT PRIMARY KEY,
         text TEXT NOT NULL
+    );
+
+    CREATE TABLE core_transcript_segment (
+        id TEXT PRIMARY KEY,
+        conversation TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        reason TEXT NOT NULL,
+        started_at INTEGER NOT NULL,
+        UNIQUE (conversation, seq)
+    );
+
+    CREATE TABLE core_transcript (
+        segment_id TEXT NOT NULL REFERENCES core_transcript_segment (id),
+        seq INTEGER NOT NULL,
+        run_id TEXT REFERENCES core_run (id),
+        created_at INTEGER NOT NULL,
+        message TEXT NOT NULL,
+        PRIMARY KEY (segment_id, seq)
     );
 
     CREATE TABLE core_run_prompt (
         run_id TEXT PRIMARY KEY REFERENCES core_run (id),
         sections TEXT NOT NULL,
         tools_hash TEXT NOT NULL REFERENCES core_prompt_blob (hash),
-        history TEXT NOT NULL
+        segment_id TEXT NOT NULL REFERENCES core_transcript_segment (id)
     );
-
-    CREATE TABLE core_run_message (
-        run_id TEXT NOT NULL REFERENCES core_run (id),
-        seq INTEGER NOT NULL,
-        message TEXT NOT NULL,
-        PRIMARY KEY (run_id, seq)
-    );
-    `,
-    `
-    UPDATE core_event SET source = 'person' WHERE source = 'owner';
-    UPDATE core_note SET scope = 'shared' WHERE scope = 'owner';
-    UPDATE core_run
-    SET error = json_set(error, '$.code', 'stop_requested', '$.message', '对方停止了本轮')
-    WHERE json_extract(error, '$.code') = 'owner_interrupt';
-    UPDATE core_run_prompt
-    SET sections = replace(sections, '"name":"owner"', '"name":"person"');
     `,
 ];
 
@@ -306,10 +295,9 @@ export class SqliteCoreStore implements CoreStore {
             this.run(
                 `
                     INSERT INTO core_event (
-                        id, feed_seq, ts, source, channel, kind, text, dedupe_key,
-                        claimed_at, claim_seq
+                        id, feed_seq, ts, source, channel, kind, text, dedupe_key, claimed_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 `,
                 id,
                 feedSeq,
@@ -320,7 +308,6 @@ export class SqliteCoreStore implements CoreStore {
                 input.text,
                 dedupeKey,
                 personMessage ? null : at,
-                personMessage ? null : feedSeq,
             );
             return { event: this.getEvent(id)!, created: true };
         });
@@ -362,34 +349,6 @@ export class SqliteCoreStore implements CoreStore {
     }
 
     /**
-     * {@inheritDoc CoreStore.listHistory}
-     *
-     * 实现：事件按 `claim_seq` 排序，发送记录按 `feed_seq` 排序；两者来自同一个计数器，可以
-     * 直接比较。未读消息的 `claim_seq` 为空，被排除在外。
-     */
-    listHistory(channel: string, limit: number): ConversationItem[] {
-        const rows = this.all(
-            `
-                SELECT * FROM (
-                    SELECT 'event' AS item_type, id, claim_seq AS order_seq
-                    FROM core_event
-                    WHERE channel = ? AND claim_seq IS NOT NULL
-                    UNION ALL
-                    SELECT 'outbound' AS item_type, id, feed_seq AS order_seq
-                    FROM core_outbound
-                    WHERE channel = ?
-                )
-                ORDER BY order_seq DESC
-                LIMIT ?
-            `,
-            channel,
-            channel,
-            limit,
-        );
-        return rows.reverse().map((row) => this.toItem(row));
-    }
-
-    /**
      * {@inheritDoc CoreStore.listUnclaimedMessages}
      */
     listUnclaimedMessages(channel?: string): CoreEventRecord[] {
@@ -418,12 +377,11 @@ export class SqliteCoreStore implements CoreStore {
                 const result = this.run(
                     `
                         UPDATE core_event
-                        SET claimed_run_id = ?, claimed_at = ?, claim_seq = ?
+                        SET claimed_run_id = ?, claimed_at = ?
                         WHERE id = ? AND claimed_at IS NULL
                     `,
                     runId,
                     at,
-                    this.nextFeedSeq(),
                     id,
                 );
                 if (result.changes > 0) {
@@ -601,7 +559,7 @@ export class SqliteCoreStore implements CoreStore {
      * {@inheritDoc CoreStore.saveRunPrompt}
      *
      * 实现：分段正文和工具说明按内容哈希写入 `core_prompt_blob`，已有的跳过；运行只记哈希
-     * 和对话历史引用。
+     * 和段落编号。
      */
     saveRunPrompt(runId: string, prompt: NewRunPrompt): void {
         this.transaction(() => {
@@ -611,40 +569,21 @@ export class SqliteCoreStore implements CoreStore {
             }));
             this.run(
                 `
-                    INSERT INTO core_run_prompt (run_id, sections, tools_hash, history)
+                    INSERT INTO core_run_prompt (run_id, sections, tools_hash, segment_id)
                     VALUES (?, ?, ?, ?)
                 `,
                 runId,
                 JSON.stringify(sections),
                 this.saveBlob(JSON.stringify(prompt.tools)),
-                JSON.stringify(prompt.history),
+                prompt.segmentId,
             );
         });
     }
 
     /**
-     * {@inheritDoc CoreStore.appendRunMessage}
-     */
-    appendRunMessage(runId: string, message: ModelMessage): void {
-        this.run(
-            `
-                INSERT INTO core_run_message (run_id, seq, message)
-                VALUES (
-                    ?,
-                    (SELECT COALESCE(MAX(seq), 0) + 1 FROM core_run_message WHERE run_id = ?),
-                    ?
-                )
-            `,
-            runId,
-            runId,
-            JSON.stringify(message),
-        );
-    }
-
-    /**
      * {@inheritDoc CoreStore.getRunPrompt}
      *
-     * 实现：按哈希取回分段正文和工具说明，按引用取回事件和发送记录。
+     * 实现：按哈希取回分段正文和工具说明。
      */
     getRunPrompt(runId: string): RunPrompt | null {
         const row = this.get('SELECT * FROM core_run_prompt WHERE run_id = ?', runId);
@@ -656,25 +595,106 @@ export class SqliteCoreStore implements CoreStore {
             name: section.name,
             text: this.getBlob(section.hash) ?? '',
         }));
-        const historyRefs = parseJson<HistoryRef[]>(row.history) ?? [];
-        const history = historyRefs.flatMap((ref): ConversationItem[] => {
-            if (ref.type === 'event') {
-                const event = this.getEvent(ref.id);
-                return event ? [{ type: 'event', ts: event.ts, event }] : [];
-            }
-            const outbound = this.getOutbound(ref.id);
-            return outbound ? [{ type: 'outbound', ts: outbound.createdAt, outbound }] : [];
-        });
-        const messages = this.all(
-            'SELECT message FROM core_run_message WHERE run_id = ? ORDER BY seq',
-            runId,
-        ).map((message) => parseJson<ModelMessage>(message.message)!);
         return {
             sections,
             tools: parseJson<ModelToolSpec[]>(this.getBlob(String(row.tools_hash))) ?? [],
-            history,
-            messages,
+            segmentId: String(row.segment_id),
         };
+    }
+
+    /**
+     * {@inheritDoc CoreStore.currentSegment}
+     */
+    currentSegment(conversation: string): TranscriptSegment | null {
+        const row = this.get(
+            `
+                SELECT * FROM core_transcript_segment
+                WHERE conversation = ?
+                ORDER BY seq DESC
+                LIMIT 1
+            `,
+            conversation,
+        );
+        return row ? toSegment(row) : null;
+    }
+
+    /**
+     * {@inheritDoc CoreStore.startSegment}
+     *
+     * 实现：段落序号取这段对话已有段落的最大序号加一。
+     */
+    startSegment(
+        input: { conversation: string; reason: SegmentReason },
+        at: number,
+    ): TranscriptSegment {
+        const id = randomUUID();
+        this.run(
+            `
+                INSERT INTO core_transcript_segment (id, conversation, seq, reason, started_at)
+                VALUES (
+                    ?,
+                    ?,
+                    (
+                        SELECT COALESCE(MAX(seq), 0) + 1 FROM core_transcript_segment
+                        WHERE conversation = ?
+                    ),
+                    ?,
+                    ?
+                )
+            `,
+            id,
+            input.conversation,
+            input.conversation,
+            input.reason,
+            at,
+        );
+        return toSegment(this.get('SELECT * FROM core_transcript_segment WHERE id = ?', id)!);
+    }
+
+    /**
+     * {@inheritDoc CoreStore.appendTranscript}
+     */
+    appendTranscript(
+        input: { segmentId: string; runId: string | null; message: ModelMessage },
+        at: number,
+    ): TranscriptEntry {
+        this.run(
+            `
+                INSERT INTO core_transcript (segment_id, seq, run_id, created_at, message)
+                VALUES (
+                    ?,
+                    (SELECT COALESCE(MAX(seq), 0) + 1 FROM core_transcript WHERE segment_id = ?),
+                    ?,
+                    ?,
+                    ?
+                )
+            `,
+            input.segmentId,
+            input.segmentId,
+            input.runId,
+            at,
+            JSON.stringify(input.message),
+        );
+        const row = this.get(
+            `
+                SELECT * FROM core_transcript
+                WHERE segment_id = ?
+                ORDER BY seq DESC
+                LIMIT 1
+            `,
+            input.segmentId,
+        )!;
+        return toTranscriptEntry(row);
+    }
+
+    /**
+     * {@inheritDoc CoreStore.listTranscript}
+     */
+    listTranscript(segmentId: string): TranscriptEntry[] {
+        return this.all(
+            'SELECT * FROM core_transcript WHERE segment_id = ? ORDER BY seq',
+            segmentId,
+        ).map(toTranscriptEntry);
     }
 
     /**
@@ -991,6 +1011,38 @@ function toEvent(row: Row): CoreEventRecord {
         dedupeKey: nullableString(row.dedupe_key),
         claimedRunId: nullableString(row.claimed_run_id),
         claimedAt: nullableNumber(row.claimed_at),
+    };
+}
+
+/**
+ * 把一行转成对话记录段落。
+ *
+ * @param row - `core_transcript_segment` 的一行。
+ * @returns 段落。
+ */
+function toSegment(row: Row): TranscriptSegment {
+    return {
+        id: String(row.id),
+        conversation: String(row.conversation),
+        seq: Number(row.seq),
+        reason: String(row.reason) as SegmentReason,
+        startedAt: Number(row.started_at),
+    };
+}
+
+/**
+ * 把一行转成对话记录。
+ *
+ * @param row - `core_transcript` 的一行。
+ * @returns 对话记录。
+ */
+function toTranscriptEntry(row: Row): TranscriptEntry {
+    return {
+        segmentId: String(row.segment_id),
+        seq: Number(row.seq),
+        runId: nullableString(row.run_id),
+        createdAt: Number(row.created_at),
+        message: parseJson<ModelMessage>(row.message)!,
     };
 }
 

@@ -44,64 +44,11 @@ describe('sqlite core store', () => {
         const raw = new DatabaseSync(path);
         expect(
             (raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version,
-        ).toBe(5);
+        ).toBe(1);
         raw.close();
     });
 
-    it('migrates a version 2 database: old messages are read and nothing says owner', () => {
-        const { path, store } = openStore();
-        const { event } = store.appendEvent(
-            { source: 'person', channel: 'web', kind: 'message', text: '旧消息' },
-            5,
-        );
-        const run = store.createRun(
-            {
-                lane: 'user',
-                channel: 'web',
-                triggerEventId: event.id,
-                model: 'm',
-                contextDigest: null,
-            },
-            6,
-        );
-        const note = store.writeNote({ scope: 'shared', text: '旧笔记', sourceRunId: null }, 7);
-        store.close();
-        const raw = new DatabaseSync(path);
-        raw.exec(`
-            UPDATE core_event SET source = 'owner';
-            UPDATE core_note SET scope = 'owner';
-            UPDATE core_run
-            SET status = 'interrupted',
-                ended_at = 8,
-                error = '{"code":"owner_interrupt","message":"主人停止了本轮"}';
-            DROP TABLE core_run_message;
-            DROP TABLE core_run_prompt;
-            DROP TABLE core_prompt_blob;
-            DROP INDEX core_event_unclaimed;
-            ALTER TABLE core_event DROP COLUMN claim_seq;
-            ALTER TABLE core_event DROP COLUMN claimed_at;
-            ALTER TABLE core_event DROP COLUMN claimed_run_id;
-            PRAGMA user_version = 2;
-        `);
-        raw.close();
-
-        const migrated = new SqliteCoreStore(path);
-
-        expect(migrated.getEvent(event.id)).toMatchObject({
-            source: 'person',
-            claimedAt: 5,
-            claimedRunId: run.id,
-        });
-        expect(migrated.getRun(run.id)!.error).toEqual({
-            code: 'stop_requested',
-            message: '对方停止了本轮',
-        });
-        expect(migrated.searchNotes('旧笔记', 5)).toEqual([{ ...note, scope: 'shared' }]);
-        expect(migrated.listUnclaimedMessages()).toEqual([]);
-        expect(migrated.listHistory('web', 10)).toHaveLength(1);
-    });
-
-    it('claims each received message once and keeps it out of history until claimed', () => {
+    it('claims each received message once and records system events as already read', () => {
         const { store } = openStore();
         const receive = (text: string, at: number) =>
             store.appendEvent({ source: 'person', channel: 'web', kind: 'message', text }, at)
@@ -133,44 +80,6 @@ describe('sqlite core store', () => {
         ]);
         expect(store.claimMessages([first.id], run.id, 6)).toEqual([]);
         expect(store.listUnclaimedMessages().map((event) => event.id)).toEqual([second.id]);
-        // The notice was recorded before the first message was read, so it comes first.
-        expect(
-            store.listHistory('web', 10).map((item) => item.type === 'event' && item.event.text),
-        ).toEqual(['提示', '第一条']);
-    });
-
-    it('orders history by when the model read each message', () => {
-        const { store } = openStore();
-        const first = store.appendEvent(
-            { source: 'person', channel: 'web', kind: 'message', text: '第一条' },
-            1,
-        ).event;
-        const second = store.appendEvent(
-            { source: 'person', channel: 'web', kind: 'message', text: '第二条' },
-            1,
-        ).event;
-        const run = store.createRun(
-            {
-                lane: 'user',
-                channel: 'web',
-                triggerEventId: first.id,
-                model: 'm',
-                contextDigest: null,
-            },
-            1,
-        );
-        store.claimMessages([first.id], run.id, 1);
-        store.createOutbound({ runId: run.id, channel: 'web', text: '回复第一条' }, 1);
-        store.claimMessages([second.id], run.id, 1);
-
-        const text = (item: ReturnType<typeof store.listHistory>[number]) =>
-            item.type === 'event' ? item.event.text : item.outbound.text;
-        expect(store.listHistory('web', 10).map(text)).toEqual(['第一条', '回复第一条', '第二条']);
-        expect(store.listConversation('web', 10).map(text)).toEqual([
-            '第一条',
-            '第二条',
-            '回复第一条',
-        ]);
     });
 
     it('makes a write readable at once and durable only after a flush', () => {
@@ -327,7 +236,7 @@ describe('sqlite core store', () => {
         expect(store.markOutboundDelivered('missing', 9)).toBeNull();
     });
 
-    it('stores identical prompt sections once and resolves history references', () => {
+    it('keeps transcript segments in order and stores identical prompt sections once', () => {
         const { path, store } = openStore();
         const { event } = store.appendEvent(personMessage('问'), 1);
         const newRun = (at: number) =>
@@ -342,27 +251,40 @@ describe('sqlite core store', () => {
                 at,
             );
         const first = newRun(2);
-        const outbound = store.createOutbound({ runId: first.id, channel: 'web', text: '答' }, 3);
-        const second = newRun(4);
+        const second = newRun(5);
         const tools = [{ name: 'send', description: '发送', parameters: { type: 'object' } }];
         const persona = { name: 'identity', text: '很长的人设' };
 
+        expect(store.currentSegment('web')).toBeNull();
+        const opening = store.startSegment({ conversation: 'web', reason: 'start' }, 2);
+        store.appendTranscript(
+            { segmentId: opening.id, runId: first.id, message: { role: 'user', content: '问' } },
+            2,
+        );
+        store.appendTranscript(
+            {
+                segmentId: opening.id,
+                runId: first.id,
+                message: { role: 'tool', toolCallId: 'c1', content: '已发送。' },
+            },
+            3,
+        );
+        const next = store.startSegment({ conversation: 'web', reason: 'compaction' }, 4);
+        store.appendTranscript(
+            { segmentId: next.id, runId: null, message: { role: 'user', content: '摘要' } },
+            4,
+        );
+        store.startSegment({ conversation: 'other', reason: 'start' }, 4);
         store.saveRunPrompt(first.id, {
-            sections: [persona, { name: 'clock', text: '10:00' }],
+            sections: [persona, { name: 'channel', text: '网页' }],
             tools,
-            history: [{ type: 'event', id: event.id }],
+            segmentId: opening.id,
         });
         store.saveRunPrompt(second.id, {
-            sections: [persona, { name: 'clock', text: '10:05' }],
+            sections: [persona, { name: 'channel', text: '网页' }],
             tools,
-            history: [
-                { type: 'event', id: event.id },
-                { type: 'outbound', id: outbound.id },
-                { type: 'outbound', id: 'missing' },
-            ],
+            segmentId: next.id,
         });
-        store.appendRunMessage(second.id, { role: 'assistant', content: null });
-        store.appendRunMessage(second.id, { role: 'tool', toolCallId: 'c1', content: '已发送。' });
         store.close();
 
         const raw = new DatabaseSync(path, { readOnly: true });
@@ -370,17 +292,33 @@ describe('sqlite core store', () => {
             n: number;
         };
         raw.close();
-        expect(blobs.n).toBe(4);
+        expect(blobs.n).toBe(3);
         const reopened = new SqliteCoreStore(path);
-        const prompt = reopened.getRunPrompt(second.id)!;
-        expect(prompt.sections).toEqual([persona, { name: 'clock', text: '10:05' }]);
-        expect(prompt.tools).toEqual(tools);
-        expect(prompt.history.map((item) => item.type)).toEqual(['event', 'outbound']);
-        expect(prompt.messages).toEqual([
-            { role: 'assistant', content: null },
-            { role: 'tool', toolCallId: 'c1', content: '已发送。' },
+        expect(reopened.currentSegment('web')).toMatchObject({
+            id: next.id,
+            seq: 2,
+            reason: 'compaction',
+        });
+        expect(
+            reopened.listTranscript(opening.id).map((entry) => [entry.seq, entry.message.role]),
+        ).toEqual([
+            [1, 'user'],
+            [2, 'tool'],
         ]);
-        expect(reopened.getRunPrompt(first.id)!.messages).toEqual([]);
+        expect(reopened.listTranscript(next.id)).toEqual([
+            {
+                segmentId: next.id,
+                seq: 1,
+                runId: null,
+                createdAt: 4,
+                message: { role: 'user', content: '摘要' },
+            },
+        ]);
+        expect(reopened.getRunPrompt(second.id)).toEqual({
+            sections: [persona, { name: 'channel', text: '网页' }],
+            tools,
+            segmentId: next.id,
+        });
         expect(reopened.getRunPrompt('missing')).toBeNull();
         reopened.close();
     });

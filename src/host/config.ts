@@ -7,6 +7,7 @@ import { parse } from 'yaml';
 import { z } from 'zod/v4';
 import type { AgentProfile, Person } from '../core/agent/context.js';
 import type { AgentLimits } from '../core/agent/limits.js';
+import type { CompactionOptions } from '../core/runtime.js';
 
 /**
  * 整数型环境变量：字符串转数字，必须是不小于 `min` 的整数，缺省时取 `fallback`。
@@ -26,8 +27,8 @@ const integer = (fallback: number, min = 1) => z.coerce.number().int().min(min).
  * - `QQBOT_CORE_MODEL_*`：模型服务地址、模型名、API 密钥和超时。
  * - `QQBOT_CORE_MAX_STEPS`、`QQBOT_CORE_MAX_OUTPUT_TOKENS`、`QQBOT_CORE_RUN_TOKEN_LIMIT`、
  *   `QQBOT_CORE_DAILY_TOKEN_LIMIT`：主智能体循环的上限。
- * - `QQBOT_CORE_HISTORY_TOKENS`：提示词里对话历史的估算 token 上限。
- * - `QQBOT_CORE_FALLBACK_SEND`：是否开启兜底发送。
+ * - `QQBOT_CORE_COMPACT_TOKENS`、`QQBOT_CORE_COMPACT_KEEP_TOKENS`：对话记录的压缩阈值，以及压缩时
+ *   原样保留的最近几轮的上限（估算 tokens）。
  */
 const envSchema = z.object({
     QQBOT_CORE_HOST: z.string().default('127.0.0.1'),
@@ -42,8 +43,8 @@ const envSchema = z.object({
     QQBOT_CORE_MAX_OUTPUT_TOKENS: integer(2048),
     QQBOT_CORE_RUN_TOKEN_LIMIT: integer(80_000),
     QQBOT_CORE_DAILY_TOKEN_LIMIT: integer(2_000_000),
-    QQBOT_CORE_HISTORY_TOKENS: integer(12_000),
-    QQBOT_CORE_FALLBACK_SEND: z.enum(['true', 'false']).default('true'),
+    QQBOT_CORE_COMPACT_TOKENS: integer(24_000),
+    QQBOT_CORE_COMPACT_KEEP_TOKENS: integer(6_000),
 });
 
 /** 人设文件里的一个人。 */
@@ -117,10 +118,8 @@ export interface HostConfig {
     };
     /** 主智能体循环的上限。 */
     readonly limits: AgentLimits;
-    /** 提示词里对话历史的估算 token 上限。 */
-    readonly historyTokenBudget: number;
-    /** 是否开启兜底发送。 */
-    readonly fallbackSend: boolean;
+    /** 对话记录的压缩阈值与保留量。 */
+    readonly compaction: CompactionOptions;
 }
 
 /**
@@ -157,8 +156,10 @@ export function loadHostConfig(env: NodeJS.ProcessEnv, moduleDir: string): HostC
             runTokenLimit: values.QQBOT_CORE_RUN_TOKEN_LIMIT,
             dailyTokenLimit: values.QQBOT_CORE_DAILY_TOKEN_LIMIT,
         },
-        historyTokenBudget: values.QQBOT_CORE_HISTORY_TOKENS,
-        fallbackSend: values.QQBOT_CORE_FALLBACK_SEND === 'true',
+        compaction: {
+            thresholdTokens: values.QQBOT_CORE_COMPACT_TOKENS,
+            keepTokens: values.QQBOT_CORE_COMPACT_KEEP_TOKENS,
+        },
     };
 }
 

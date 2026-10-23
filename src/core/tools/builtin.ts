@@ -11,29 +11,79 @@ export const SEND_TOOL = 'send';
 
 /** 单条消息的最大字符数。 */
 const MAX_MESSAGE_LENGTH = 4000;
+/** 一次 `send` 最多带几条消息。 */
+const MAX_MESSAGES = 5;
 /** 单条笔记的最大字符数。 */
 const MAX_NOTE_LENGTH = 2000;
 
 /**
- * `send`：向当前运行的渠道发出一条消息，这是智能体对外说话的唯一方式。
+ * `send`：向当前运行的渠道发出一组消息，这是智能体对外说话的唯一方式。模型写的其他文字
+ * 对方看不到。
  *
  * 参数：
- * - `text`：消息正文。
- * - `end_turn`：为 true 时发送后立即结束本轮，省下一次模型调用。
+ * - `messages`：1 到 5 条消息，按顺序逐条发出。
+ * - `end_turn`：为 true 时发送后立即结束本轮，省下一次模型调用。必填：可选时模型在新对话里
+ *   常常不设，多一次模型调用；必填后每次都要明确选择。
+ *
+ * 每发一条之前都检查运行是否已被停止；中途被停止或发送失败时，剩下的消息不再发出，结果里
+ * 写明发出了几条和原因。一条都没发出就失败时，错误照常交给注册表。设计见 `docs/research/reply-protocol-2026-10-22.md`。
  */
 export const sendTool = defineTool({
     name: SEND_TOOL,
     description:
-        '向当前对话发送一条消息。这是对外说话的唯一方式；不调用它，对方就看不到任何内容。说完且本轮没有其他事要做时，设置 end_turn。',
+        '向当前对话发送消息。这是对外说话的唯一方式，你写的其他文字对方看不到。messages 里的每一项是一条消息，按顺序发出。说完且本轮没有别的事时，设置 end_turn。',
     parameters: z.object({
-        text: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH).describe('要发送的消息正文'),
-        end_turn: z.boolean().optional().describe('发送后结束本轮'),
+        messages: z
+            .array(z.string().trim().min(1).max(MAX_MESSAGE_LENGTH))
+            .min(1)
+            .max(MAX_MESSAGES)
+            .describe('要发送的消息，每一项是一条'),
+        end_turn: z.boolean().describe('发送后结束本轮'),
     }),
-    async execute({ text, end_turn }, context) {
-        await context.say(text);
-        return { content: '已发送。', endTurn: end_turn === true };
+    async execute({ messages, end_turn }, context) {
+        let sent = 0;
+        let stopped: string | null = null;
+        for (const text of messages) {
+            if (context.signal.aborted) {
+                stopped = '本轮被停止了';
+                break;
+            }
+            try {
+                await context.say(text);
+            } catch (error) {
+                if (sent === 0) {
+                    throw error;
+                }
+                stopped = (error instanceof Error ? error.message : String(error)).replace(
+                    /。$/,
+                    '',
+                );
+                break;
+            }
+            sent += 1;
+        }
+        if (stopped !== null) {
+            const unsent = messages.length - sent;
+            return {
+                content:
+                    sent === 0
+                        ? `没有发出：${stopped}。`
+                        : `发出了前 ${sent} 条，后 ${unsent} 条没有发出：${stopped}。`,
+            };
+        }
+        return { content: sentResult(sent), endTurn: end_turn };
     },
 });
+
+/**
+ * `send` 全部发出后交回模型的结果。
+ *
+ * @param count - 发出的条数。
+ * @returns 例如 `已发送 3 条。`。
+ */
+export function sentResult(count: number): string {
+    return `已发送 ${count} 条。`;
+}
 
 /**
  * 创建笔记工具。

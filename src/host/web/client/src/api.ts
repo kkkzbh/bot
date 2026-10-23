@@ -39,7 +39,7 @@ export interface RunDetail {
     readonly run: RunRecord;
     /** 按序号排列的步骤。 */
     readonly steps: RunStepRecord[];
-    /** 运行加载的上下文；保存上下文之前的旧运行为 null。 */
+    /** 运行加载的上下文；运行在加载上下文之前就失败时为 null。 */
     readonly context: RunContext | null;
     /** 触发这次运行的消息正文；事件不存在时为 null。 */
     readonly triggerText: string | null;
@@ -161,7 +161,6 @@ export function subscribe(
 export const RUN_STATUS_LABELS: Record<RunRecord['status'], string> = {
     running: '进行中',
     completed: '完成',
-    superseded: '被新消息取代',
     failed: '失败',
     interrupted: '中断',
 };
@@ -170,16 +169,16 @@ export const RUN_STATUS_LABELS: Record<RunRecord['status'], string> = {
 export const STEP_KIND_LABELS: Record<RunStepRecord['kind'], string> = {
     model: '模型',
     tool: '工具',
-    fallback_send: '补发回复',
     steer: '插话',
+    compact: '压缩',
 };
 
 /** 系统提示词分段的显示名称；不在表里的分段直接显示分段名。 */
 export const PROMPT_SECTION_LABELS: Record<string, string> = {
-    identity: '身份与人设',
+    identity: '身份与说话风格',
+    conduct: '做事方式',
     person: '正在说话的人',
     channel: '渠道',
-    tools: '工具规则',
     notes: '近期笔记',
     clock: '当前时间',
 };

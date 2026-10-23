@@ -18,7 +18,7 @@ function roleLabel(message: ModelMessage): string {
         case 'system':
             return '系统';
         case 'user':
-            return '对方';
+            return message.content.startsWith('<system-reminder>') ? '系统说明' : '对方';
         case 'assistant':
             return '智能体';
         case 'tool':

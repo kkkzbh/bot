@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod/v4';
-import { INTERRUPT_MARKER } from '../../../src/core/agent/context.js';
+import { INTERRUPT_MARKER } from '../../../src/core/agent/transcript.js';
 import { defineTool } from '../../../src/core/tools/registry.js';
 import {
     ScriptedModel,
@@ -75,10 +75,7 @@ describe('turn scheduling', () => {
 
         const [run] = store.listRuns(10);
         expect(store.listRuns(10)).toHaveLength(1);
-        expect(model.requests[1]!.messages.at(-1)).toEqual({
-            role: 'user',
-            content: '顺便看看昨天的',
-        });
+        expect(conversationOf(model.requests[1]!).at(-1)).toBe('user: 顺便看看昨天的');
         expect(store.listRunSteps(run!.id).map((step) => step.kind)).toEqual([
             'model',
             'tool',
@@ -109,10 +106,7 @@ describe('turn scheduling', () => {
             'assistant: 第一条的回答',
             'user: 第二条',
         ]);
-        expect(channel.delivered.map((outbound) => outbound.text)).toEqual([
-            '第一条的回答',
-            '第二条的回答',
-        ]);
+        expect(channel.delivered.map((outbound) => outbound.text)).toEqual(['第二条的回答']);
     });
 
     it('keeps the run going when a message arrives before send ends the turn', async () => {
@@ -127,7 +121,7 @@ describe('turn scheduling', () => {
         await runtime.idle();
 
         expect(store.listRuns(10)).toHaveLength(1);
-        expect(model.requests[1]!.messages.at(-1)).toEqual({ role: 'user', content: '第二条' });
+        expect(conversationOf(model.requests[1]!).at(-1)).toBe('user: 第二条');
         expect(channel.delivered.map((outbound) => outbound.text)).toEqual([
             '先回第一条',
             '再回第二条',
@@ -137,7 +131,7 @@ describe('turn scheduling', () => {
     it('stops the run when the person asks to stop and keeps what was already done', async () => {
         const second = held(say('不会发出'));
         const model = new ScriptedModel().respond(
-            reply(toolCall('send', { text: '先说一句' })),
+            reply(toolCall('send', { messages: ['先说一句'], end_turn: false })),
             second.responder,
             say('好的'),
         );

@@ -68,18 +68,18 @@ describe('agent run loop', () => {
                 toolCalls: [{ name: 'note_write', arguments: { text: '阿明周五要交报告' } }],
                 finishReason: 'tool_calls',
                 cachedInputTokens: null,
-                inputMessages: 2,
+                inputMessages: 3,
             },
             { kind: 'tool', result: '已记下。' },
             {
                 kind: 'model',
                 text: null,
-                toolCalls: [{ name: 'send', arguments: { text: '记下了', end_turn: true } }],
+                toolCalls: [{ name: 'send', arguments: { messages: ['记下了'], end_turn: true } }],
                 finishReason: 'tool_calls',
                 cachedInputTokens: null,
-                inputMessages: 4,
+                inputMessages: 5,
             },
-            { kind: 'tool', result: '已发送。' },
+            { kind: 'tool', result: '已发送 1 条。' },
         ]);
     });
 
@@ -100,11 +100,13 @@ describe('agent run loop', () => {
         const inputs = steps.flatMap((step) =>
             step.detail?.kind === 'model' ? [step.detail.inputMessages!] : [],
         );
-        expect(inputs).toEqual([4, 6]);
+        expect(inputs).toEqual([6, 8]);
         expect(context!.messages.map((entry) => entry.origin)).toEqual([
             'history',
             'history',
             'history',
+            'history',
+            'run',
             'run',
             'run',
             'run',
@@ -122,15 +124,22 @@ describe('agent run loop', () => {
         );
     });
 
-    it('addresses the person speaking by name, with what it knows about them', async () => {
+    it('puts persona, conduct and the person speaking first, in that order', async () => {
         const model = new ScriptedModel().respond(say('在'));
-        const { runtime } = createRuntime(model);
+        const { runtime, store } = createRuntime(model);
 
         await answer(runtime, '在吗');
 
-        const system = String(model.requests[0]!.messages[0]!.content);
-        expect(system).toContain('现在和你说话的是阿明。\n喜欢简短的回答。');
-        expect(system).not.toContain('主人');
+        const { context } = runtime.run(store.listRuns(1)[0]!.id)!;
+        expect(context!.sections.map((section) => section.name)).toEqual([
+            'identity',
+            'conduct',
+            'person',
+            'channel',
+        ]);
+        expect(context!.sections[0]!.text).toBe('你是小祥。说话简洁。');
+        expect(context!.sections[2]!.text).toBe('现在和你说话的是阿明。\n喜欢简短的回答。');
+        expect(String(model.requests[0]!.messages[0]!.content)).not.toContain('主人');
     });
 
     it('dates note search results in the agent timezone', async () => {
@@ -150,32 +159,51 @@ describe('agent run loop', () => {
         });
     });
 
-    it('delivers the final text of a user-lane run that never called send', async () => {
+    it('delivers every message of one send in order, with one model call', async () => {
+        const model = new ScriptedModel().respond(say('在的', '刚下课', '怎么了'));
+        const { runtime, store, channel } = createRuntime(model);
+
+        await answer(runtime, '在吗');
+
+        expect(model.requests).toHaveLength(1);
+        expect(channel.delivered.map((outbound) => outbound.text)).toEqual([
+            '在的',
+            '刚下课',
+            '怎么了',
+        ]);
+        const steps = store.listRunSteps(store.listRuns(1)[0]!.id);
+        expect(steps[1]!.detail).toEqual({ kind: 'tool', result: '已发送 3 条。' });
+    });
+
+    it('never delivers text the model wrote without send', async () => {
         const model = new ScriptedModel().respond(plainText('直接写成了文本'));
         const { runtime, store, channel } = createRuntime(model);
 
         await answer(runtime, '你好');
 
-        expect(channel.delivered.map((outbound) => outbound.text)).toEqual(['直接写成了文本']);
+        expect(channel.delivered).toEqual([]);
         const [run] = store.listRuns(1);
-        expect(store.listRunSteps(run!.id).map((step) => step.kind)).toEqual([
-            'model',
-            'fallback_send',
-        ]);
-        expect(store.listRunSteps(run!.id)[1]!.detail).toEqual({
-            kind: 'fallback_send',
-            text: '直接写成了文本',
-        });
+        expect(run).toMatchObject({ status: 'completed', finalText: '直接写成了文本' });
+        expect(store.listRunSteps(run!.id).map((step) => step.kind)).toEqual(['model']);
     });
 
-    it('keeps unsent final text internal when the fallback is off', async () => {
-        const model = new ScriptedModel().respond(plainText('内部想法'));
-        const { runtime, store, channel } = createRuntime(model, { fallbackSend: false });
+    it('stops sending the rest of a batch once the run is stopped', async () => {
+        const model = new ScriptedModel().respond(say('第一条', '第二条', '第三条'), say('好'));
+        const { runtime, store, channel } = createRuntime(model);
+        channel.deliver = async (outbound) => {
+            channel.delivered.push(outbound);
+            runtime.interrupt();
+        };
 
-        await answer(runtime, '你好');
+        await answer(runtime, '说三句');
 
-        expect(channel.delivered).toEqual([]);
-        expect(store.listRuns(1)[0]).toMatchObject({ status: 'completed', finalText: '内部想法' });
+        expect(channel.delivered.map((outbound) => outbound.text)).toEqual(['第一条']);
+        const [run] = store.listRuns(1);
+        expect(run).toMatchObject({ status: 'interrupted' });
+        expect(store.listRunSteps(run!.id)[1]!.detail).toEqual({
+            kind: 'tool',
+            result: '发出了前 1 条，后 2 条没有发出：本轮被停止了。',
+        });
     });
 
     it('returns invalid tool arguments to the model so it can correct the call', async () => {
@@ -194,6 +222,19 @@ describe('agent run loop', () => {
             name: 'send',
             error: { code: 'invalid_arguments' },
         });
+    });
+
+    it('requires send to say whether it ends the turn', async () => {
+        const model = new ScriptedModel().respond(
+            reply(toolCall('send', { messages: ['在'] })),
+            say('在'),
+        );
+        const { runtime, channel } = createRuntime(model);
+
+        await answer(runtime, '在吗');
+
+        expect(model.requests[1]!.messages.at(-1)?.content).toContain('end_turn');
+        expect(channel.delivered.map((outbound) => outbound.text)).toEqual(['在']);
     });
 
     it('stops before calling the model once the daily budget is spent', async () => {

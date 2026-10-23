@@ -62,6 +62,19 @@ async function open(id: string): Promise<void> {
 }
 
 /**
+ * 运行状态的显示：正常结束但最后的文字没有经过 `send`、对方什么也没收到时，标为未发出。
+ *
+ * @param run - 运行。
+ * @returns `key` 用于样式，`label` 是显示文本。
+ */
+function statusOf(run: RunRecord): { key: string; label: string } {
+    if (run.status === 'completed' && run.finalText) {
+        return { key: 'unsent', label: '未发出' };
+    }
+    return { key: run.status, label: RUN_STATUS_LABELS[run.status] };
+}
+
+/**
  * 运行耗时的显示文本。
  *
  * @param run - 运行。
@@ -113,8 +126,8 @@ onMounted(() => void load());
                 @click="open(run.id)"
             >
                 <span class="run-time">{{ formatTime(run.startedAt) }}</span>
-                <span class="status" :data-status="run.status">{{
-                    RUN_STATUS_LABELS[run.status]
+                <span class="status" :data-status="statusOf(run).key">{{
+                    statusOf(run).label
                 }}</span>
                 <span class="run-trigger">{{ run.triggerText ?? '—' }}</span>
                 <span class="run-tokens">{{ formatTokens(run.tokensIn + run.tokensOut) }}</span>
@@ -136,8 +149,8 @@ onMounted(() => void load());
                     <div>
                         <dt>状态</dt>
                         <dd>
-                            <span class="status" :data-status="detail.run.status">{{
-                                RUN_STATUS_LABELS[detail.run.status]
+                            <span class="status" :data-status="statusOf(detail.run).key">{{
+                                statusOf(detail.run).label
                             }}</span>
                         </dd>
                     </div>
@@ -177,7 +190,7 @@ onMounted(() => void load());
                 />
             </ol>
             <section v-if="detail.run.finalText" class="final-text">
-                <h3>未发送的文本</h3>
+                <h3>没有经过 send 的文字，对方没有收到</h3>
                 <p>{{ detail.run.finalText }}</p>
             </section>
         </article>

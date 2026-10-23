@@ -46,8 +46,7 @@ async function main(): Promise<void> {
         channels: { [WEB_CHANNEL]: new WebChannel(webPerson) },
         profile,
         limits: config.limits,
-        historyTokenBudget: config.historyTokenBudget,
-        fallbackSend: config.fallbackSend,
+        compaction: config.compaction,
         logError: (message, error) => log('error', message, error),
     });
     const server = createHttpServer({

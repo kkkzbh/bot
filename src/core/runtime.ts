@@ -6,16 +6,24 @@
 import {
     buildSystemSections,
     digestSections,
-    historyMessage,
-    historyRef,
     localDate,
-    selectHistory,
     type AgentProfile,
     type Person,
 } from './agent/context.js';
 import type { AgentLimits } from './agent/limits.js';
-import { runAgentLoop, type AgentLoopResult } from './agent/loop.js';
-import type { ModelPort } from './model.js';
+import { modelRunError, runAgentLoop, type AgentLoopResult } from './agent/loop.js';
+import {
+    COMPACTION_PROMPT,
+    interruptMessage,
+    keepFrom,
+    messageTokens,
+    missingToolResults,
+    notesSnapshot,
+    receivedMessage,
+    summaryMessage,
+    truncationMessage,
+} from './agent/transcript.js';
+import type { ModelMessage, ModelPort } from './model.js';
 import { RunHandle, STOP_REQUESTED, TurnScheduler } from './scheduler/scheduler.js';
 import type {
     ConversationItem,
@@ -27,6 +35,9 @@ import type {
     RunError,
     RunRecord,
     RunStepRecord,
+    SegmentReason,
+    TranscriptEntry,
+    TranscriptSegment,
 } from './store/types.js';
 import { noteTools, sendTool } from './tools/builtin.js';
 import { ToolRegistry, type AgentTool } from './tools/registry.js';
@@ -73,12 +84,8 @@ export interface AgentRuntimeOptions {
     readonly profile: AgentProfile;
     /** 步数与 token 上限。 */
     readonly limits: AgentLimits;
-    /** 每次提示词里对话历史的估算 token 上限。 */
-    readonly historyTokenBudget: number;
-    /** 裁剪前从存储读取的对话条数，默认 200。 */
-    readonly historyItemLimit?: number;
-    /** 模型整轮都没调用 `send` 时，是否把它最后的文本代为发出。 */
-    readonly fallbackSend: boolean;
+    /** 对话记录的压缩阈值与保留量。 */
+    readonly compaction: CompactionOptions;
     /** 内置工具之外的额外工具，主要用于测试。 */
     readonly extraTools?: readonly AgentTool<any>[];
     /** 取当前时间（毫秒），默认 `Date.now`。 */
@@ -87,8 +94,16 @@ export interface AgentRuntimeOptions {
     readonly logError?: (message: string, error: unknown) => void;
 }
 
-/** 放进系统提示词的近期笔记条数。 */
-const NOTES_IN_PROMPT = 12;
+/** 对话记录的压缩设置。 */
+export interface CompactionOptions {
+    /** 系统提示词加当前段落的估算 tokens 超过这个值时，运行开始前先压缩。 */
+    readonly thresholdTokens: number;
+    /** 压缩时原样保留的最近几轮的估算 token 上限。 */
+    readonly keepTokens: number;
+}
+
+/** 每个段落开头的笔记快照包含的笔记条数。 */
+const NOTES_IN_SNAPSHOT = 12;
 
 /**
  * 外循环运行时。
@@ -237,7 +252,7 @@ export class AgentRuntime {
     }
 
     /**
-     * 展开一次运行的上下文：把对话历史转成交给模型的消息，后面接运行中追加的消息。
+     * 展开一次运行的上下文：所用段落中，截至这次运行写下的最后一条为止的对话记录。
      *
      * @param id - 运行编号。
      * @returns 展开后的上下文；运行没有保存上下文时为 null。
@@ -247,15 +262,15 @@ export class AgentRuntime {
         if (!prompt) {
             return null;
         }
-        const history = prompt.history.flatMap((item) => {
-            const message = historyMessage(item);
-            return message ? [{ origin: 'history' as const, message }] : [];
-        });
-        const added = prompt.messages.map((message) => ({ origin: 'run' as const, message }));
+        const entries = this.store.listTranscript(prompt.segmentId);
+        const last = entries.map((entry) => entry.runId).lastIndexOf(id);
         return {
             sections: prompt.sections,
             tools: prompt.tools,
-            messages: [...history, ...added],
+            messages: entries.slice(0, last + 1).map((entry) => ({
+                origin: entry.runId === id ? ('run' as const) : ('history' as const),
+                message: entry.message,
+            })),
         };
     }
 
@@ -340,10 +355,12 @@ export class AgentRuntime {
     /**
      * 执行一次运行，由调度器调用。
      *
-     * 读取最早一条未读消息所在渠道的全部未读消息，创建运行并把它们标记为已读，再组装系统
-     * 提示词和对话历史，执行主智能体循环，最后写入运行结果。被取消的运行记为
-     * `interrupted`，`error` 说明是对方停止还是服务停止；对方停止时在对话里留下停止记录。
-     * 失败时在对话里插一条系统提示。循环意外抛出的错误也会转成失败记录下来。
+     * 读取最早一条未读消息所在渠道的全部未读消息，创建运行并把它们标记为已读；准备好对话
+     * 记录的当前段落（必要时修补和压缩），把读到的消息带上时间追加
+     * 进去；然后以“系统提示词 + 当前段落的全部记录”执行主智能体循环，循环追加的每条消息
+     * 也写进对话记录。被取消的运行记为 `interrupted`，`error` 说明是对方停止还是服务停止；
+     * 对方停止时在对话里留下停止记录，也在对话记录里追加停止说明。失败时在对话里插一条
+     * 系统提示。循环意外抛出的错误也会转成失败记录下来。
      *
      * @param handle - 调度器为这次运行创建的句柄。
      */
@@ -355,14 +372,15 @@ export class AgentRuntime {
         const channel = unclaimed[0]!.channel;
         const batch = unclaimed.filter((event) => event.channel === channel);
         const channelAdapter = this.requireChannel(channel);
-        const startedAt = this.now();
         const sections = buildSystemSections({
             profile: this.options.profile,
             person: channelAdapter.person,
             channelLabel: channelAdapter.label,
-            notes: this.store.listRecentNotes(NOTES_IN_PROMPT),
-            now: startedAt,
         });
+        const system: ModelMessage = {
+            role: 'system',
+            content: sections.map((section) => section.text).join('\n\n'),
+        };
         const run = this.store.createRun(
             {
                 lane: 'user',
@@ -371,60 +389,60 @@ export class AgentRuntime {
                 model: this.options.model.model,
                 contextDigest: digestSections(sections),
             },
-            startedAt,
+            this.now(),
         );
         this.emit({ type: 'run', run });
-        this.claim(
+        const claimed = this.claim(
             run,
             batch.map((event) => event.id),
         );
-        const historyItems = selectHistory(
-            this.store.listHistory(channel, this.options.historyItemLimit ?? 200),
-            this.options.historyTokenBudget,
-        );
-        this.store.saveRunPrompt(run.id, {
-            sections,
-            tools: this.tools.specs(),
-            history: historyItems.map(historyRef),
-        });
-        const history = historyItems.map((item) => historyMessage(item)!);
 
+        let segment: TranscriptSegment | null = null;
         let result: AgentLoopResult;
         try {
+            const ready = await this.prepareSegment(run, system, handle.controller.signal);
+            segment = ready;
+            for (const event of claimed) {
+                this.appendTranscript(ready, run, receivedMessage(event, this.timezone));
+            }
+            this.store.saveRunPrompt(run.id, {
+                sections,
+                tools: this.tools.specs(),
+                segmentId: ready.id,
+            });
+            const transcript = this.store.listTranscript(ready.id);
             result = await runAgentLoop(
                 {
                     run,
-                    messages: [
-                        {
-                            role: 'system',
-                            content: sections.map((section) => section.text).join('\n\n'),
-                        },
-                        ...history,
-                    ],
+                    messages: [system, ...transcript.map((entry) => entry.message)],
                     signal: handle.controller.signal,
-                    fallbackSend: this.options.fallbackSend,
                 },
                 {
                     store: this.store,
                     model: this.options.model,
                     tools: this.tools,
                     limits: this.options.limits,
-                    timezone: this.options.profile.timezone,
+                    timezone: this.timezone,
                     now: this.now,
                     say: (target, text) => this.say(handle, target, text),
+                    record: (target, message) => this.appendTranscript(ready, target, message),
                     takeNewMessages: (target) => this.takeNewMessages(target),
                 },
             );
         } catch (error) {
-            result = {
-                status: 'failed',
-                finalText: null,
-                error: {
-                    code: 'internal_error',
-                    message: error instanceof Error ? error.message : String(error),
-                },
-            };
-            this.logError(`run ${run.id} failed unexpectedly`, error);
+            if (handle.controller.signal.aborted) {
+                result = { status: 'interrupted', finalText: null };
+            } else {
+                result = {
+                    status: 'failed',
+                    finalText: null,
+                    error: {
+                        code: 'internal_error',
+                        message: error instanceof Error ? error.message : String(error),
+                    },
+                };
+                this.logError(`run ${run.id} failed unexpectedly`, error);
+            }
         }
 
         const finished = this.store.finishRun(
@@ -442,18 +460,206 @@ export class AgentRuntime {
         }
         if (result.status === 'interrupted' && handle.abortReason === STOP_REQUESTED) {
             this.appendSystemEvent(channel, 'interrupt', '已停止本轮');
+            if (segment) {
+                this.appendTranscript(segment, run, interruptMessage(this.now(), this.timezone));
+            }
         }
+    }
+
+    /**
+     * 准备一段对话当前的对话记录段落。
+     *
+     * - 还没有对话记录时，开始第一个段落；
+     * - 末尾有没有结果的工具调用（服务中途崩溃）时，补上结果；
+     * - 系统提示词加当前段落超过压缩阈值时，先压缩，开始新段落。
+     *
+     * @param run - 当前运行，压缩记在它名下。
+     * @param system - 系统提示词，压缩请求要用相同的前缀。
+     * @param signal - 当前运行的取消信号。
+     * @returns 这次运行要使用的段落。
+     */
+    private async prepareSegment(
+        run: RunRecord,
+        system: ModelMessage,
+        signal: AbortSignal,
+    ): Promise<TranscriptSegment> {
+        const current = this.store.currentSegment(run.channel);
+        if (!current) {
+            return this.openSegment(run.channel, 'start', null, []);
+        }
+        let entries = this.store.listTranscript(current.id);
+        const missing = missingToolResults(entries.map((entry) => entry.message));
+        if (missing.length > 0) {
+            for (const message of missing) {
+                this.appendTranscript(current, null, message);
+            }
+            entries = this.store.listTranscript(current.id);
+        }
+        const tokens = [system, ...entries.map((entry) => entry.message)].reduce(
+            (total, message) => total + messageTokens(message),
+            0,
+        );
+        if (tokens <= this.options.compaction.thresholdTokens) {
+            return current;
+        }
+        return this.compact(run, system, entries, tokens, signal);
+    }
+
+    /**
+     * 压缩当前段落，开始新段落。
+     *
+     * 用和平时完全相同的系统提示词、工具和对话记录，在末尾追加压缩指令，请模型写摘要；这样
+     * 这次请求也能命中提示词缓存。新段落依次是笔记快照、摘要和最近几轮的原文。模型调用
+     * 失败或没有给出摘要时，退化为直接丢弃较早的记录。压缩记为当前运行的一个步骤，用量
+     * 计入本轮和当天。
+     *
+     * @param run - 当前运行。
+     * @param system - 系统提示词。
+     * @param entries - 当前段落的全部记录。
+     * @param tokensBefore - 压缩前的估算 tokens。
+     * @param signal - 当前运行的取消信号；取消时抛出，运行记为中断。
+     * @returns 新段落。
+     * @throws 运行被取消时抛出。
+     */
+    private async compact(
+        run: RunRecord,
+        system: ModelMessage,
+        entries: readonly TranscriptEntry[],
+        tokensBefore: number,
+        signal: AbortSignal,
+    ): Promise<TranscriptSegment> {
+        const messages = entries.map((entry) => entry.message);
+        const startedAt = this.now();
+        let summary: string | null = null;
+        let error: RunError | null = null;
+        let tokensIn = 0;
+        let tokensOut = 0;
+        try {
+            const response = await this.options.model.complete(
+                {
+                    messages: [system, ...messages, { role: 'user', content: COMPACTION_PROMPT }],
+                    tools: this.tools.specs(),
+                    maxOutputTokens: this.options.limits.maxOutputTokens,
+                },
+                signal,
+            );
+            tokensIn = response.usage.inputTokens;
+            tokensOut = response.usage.outputTokens;
+            const text = response.text?.trim();
+            if (response.toolCalls.length === 0 && text) {
+                summary = text;
+            } else {
+                error = { code: 'compact_failed', message: '模型没有给出摘要，较早的记录直接丢弃' };
+            }
+        } catch (cause) {
+            if (signal.aborted) {
+                throw cause;
+            }
+            error = modelRunError(cause);
+        }
+
+        const start = keepFrom(messages, this.options.compaction.keepTokens);
+        const kept = entries.slice(start);
+        const next = this.openSegment(
+            run.channel,
+            summary ? 'compaction' : 'truncation',
+            summary,
+            kept.map((entry) => entry.message),
+            kept.map((entry) => entry.runId),
+        );
+        this.store.transaction(() => {
+            this.store.addRunUsage(run.id, tokensIn, tokensOut);
+            this.store.addDailyUsage(localDate(startedAt, this.timezone), tokensIn, tokensOut);
+            this.store.appendRunStep({
+                runId: run.id,
+                kind: 'compact',
+                name: this.options.model.model,
+                startedAt,
+                durationMs: this.now() - startedAt,
+                tokensIn,
+                tokensOut,
+                summary: summary
+                    ? `压缩对话记录，保留最近 ${kept.length} 条`
+                    : `直接丢弃较早的 ${start} 条记录`,
+                detail: {
+                    kind: 'compact',
+                    summary,
+                    tokensBefore,
+                    kept: kept.length,
+                    dropped: start,
+                },
+                error,
+            });
+        });
+        return next;
+    }
+
+    /**
+     * 开始一个新段落并写入开头的记录：笔记快照、摘要或省略说明（压缩时），以及保留的记录。
+     *
+     * @param conversation - 对话。
+     * @param reason - 开始原因。
+     * @param summary - 压缩摘要；第一次开始或摘要失败时为 null。
+     * @param kept - 原样保留的记录。
+     * @param keptRunIds - 保留记录原来所属的运行，与 `kept` 一一对应；省略时记为 null。
+     * @returns 新段落。
+     */
+    private openSegment(
+        conversation: string,
+        reason: SegmentReason,
+        summary: string | null,
+        kept: readonly ModelMessage[],
+        keptRunIds: readonly (string | null)[] = [],
+    ): TranscriptSegment {
+        return this.store.transaction(() => {
+            const segment = this.store.startSegment({ conversation, reason }, this.now());
+            const at = this.now();
+            const append = (message: ModelMessage, runId: string | null = null): void => {
+                this.store.appendTranscript({ segmentId: segment.id, runId, message }, at);
+            };
+            append(notesSnapshot(this.store.listRecentNotes(NOTES_IN_SNAPSHOT), this.timezone));
+            if (summary) {
+                append(summaryMessage(summary));
+            } else if (reason === 'truncation') {
+                append(truncationMessage());
+            }
+            kept.forEach((message, index) => append(message, keptRunIds[index] ?? null));
+            return segment;
+        });
+    }
+
+    /**
+     * 在段落末尾追加一条对话记录。
+     *
+     * @param segment - 段落。
+     * @param run - 写下它的运行；运行之外写入时为 null。
+     * @param message - 交给模型的消息。
+     */
+    private appendTranscript(
+        segment: TranscriptSegment,
+        run: RunRecord | null,
+        message: ModelMessage,
+    ): void {
+        this.store.appendTranscript(
+            { segmentId: segment.id, runId: run?.id ?? null, message },
+            this.now(),
+        );
+    }
+
+    /** 智能体所在的时区。 */
+    private get timezone(): string {
+        return this.options.profile.timezone;
     }
 
     /**
      * 取出运行所属渠道的未读消息并标记为由这次运行读取，用于插话。
      *
      * @param run - 当前运行。
-     * @returns 新读取的消息正文，按到达顺序排列。
+     * @returns 新读取的消息，带上收到的时间，按到达顺序排列。
      */
-    private takeNewMessages(run: RunRecord): string[] {
+    private takeNewMessages(run: RunRecord): ModelMessage[] {
         const ids = this.store.listUnclaimedMessages(run.channel).map((event) => event.id);
-        return this.claim(run, ids).map((event) => event.text);
+        return this.claim(run, ids).map((event) => receivedMessage(event, this.timezone));
     }
 
     /**

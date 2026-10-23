@@ -572,8 +572,8 @@ button {
     color: var(--danger);
 }
 .status[data-status='running'],
-.status[data-status='superseded'],
-.status[data-status='interrupted'] {
+.status[data-status='interrupted'],
+.status[data-status='unsent'] {
     color: var(--warn);
 }
 .more {

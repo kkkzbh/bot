@@ -75,11 +75,10 @@ export type RunLane = 'user' | 'background';
  *
  * - `running`：进行中。
  * - `completed`：正常结束。
- * - `superseded`：旧版本的记录：还没发言就被新消息取代。现在的调度不再产生这个状态。
  * - `failed`：因模型错误、预算或步数上限而失败。
  * - `interrupted`：被对方停止或因服务停止而中断，`error` 说明是哪一种。
  */
-export type RunStatus = 'running' | 'completed' | 'superseded' | 'failed' | 'interrupted';
+export type RunStatus = 'running' | 'completed' | 'failed' | 'interrupted';
 
 /** 一次失败的详细原因，已经脱敏，足以区分不同的失败。 */
 export interface RunError {
@@ -117,7 +116,9 @@ export interface RunRecord {
     readonly tokensIn: number;
     /** 本次运行累计的输出 tokens。 */
     readonly tokensOut: number;
-    /** 模型产出但没有发出去的文本，只用于排查，不会投递。 */
+    /**
+     * 模型最后写下、没有经过 `send` 的文字。对方看不到，只用于排查。
+     */
     readonly finalText: string | null;
     /** 系统提示词各分段的摘要哈希，用来看出每次运行的提示词是否变化。 */
     readonly contextDigest: string | null;
@@ -154,10 +155,10 @@ export interface RunFinish {
  *
  * - `model`：一次模型调用。
  * - `tool`：一次工具执行。
- * - `fallback_send`：模型没有调用 `send`，由外循环把最终文本代为发出。
  * - `steer`：运行期间对方发来的新消息，在一批工具执行完后插进本轮。
+ * - `compact`：运行开始前，对话记录超过压缩阈值，开始了新的段落。
  */
-export type RunStepKind = 'model' | 'tool' | 'fallback_send' | 'steer';
+export type RunStepKind = 'model' | 'tool' | 'steer' | 'compact';
 
 /** 运行中的一个步骤，用于在活动页回看这次运行做了什么。 */
 export interface RunStepRecord {
@@ -179,7 +180,7 @@ export interface RunStepRecord {
     readonly tokensOut: number;
     /** 一行摘要，在没有详情时显示。 */
     readonly summary: string;
-    /** 本步骤实际看到和产出的内容；记录详情之前的旧步骤为 null。 */
+    /** 本步骤实际看到和产出的内容；模型调用失败时为 null。 */
     readonly detail: RunStepDetail | null;
     /** 失败原因；没有失败时为 null。 */
     readonly error: RunError | null;
@@ -207,10 +208,10 @@ export type RunStepDetail =
           /** 命中提供方提示词缓存的输入 tokens；提供方不报告时为 null。 */
           readonly cachedInputTokens: number | null;
           /**
-           * 这次调用交给模型的消息条数，含系统提示词。输入就是运行上下文（见
-           * {@link RunPrompt}）的前这么多条；保存上下文之前的旧步骤没有这个字段。
+           * 这次调用交给模型的消息条数，含系统提示词。输入就是系统提示词加上所用段落的前
+           * 这么多减一条对话记录，见 {@link RunPrompt}。
            */
-          readonly inputMessages?: number;
+          readonly inputMessages: number;
       }
     | {
           /** 工具步骤。 */
@@ -219,16 +220,22 @@ export type RunStepDetail =
           readonly result: string;
       }
     | {
-          /** 补发步骤。 */
-          readonly kind: 'fallback_send';
-          /** 代为发出的文本。 */
-          readonly text: string;
-      }
-    | {
           /** 插话步骤。 */
           readonly kind: 'steer';
           /** 插入的消息正文，按到达顺序排列。 */
           readonly messages: readonly string[];
+      }
+    | {
+          /** 压缩步骤。 */
+          readonly kind: 'compact';
+          /** 模型写的摘要；摘要失败、直接丢弃较早记录时为 null。 */
+          readonly summary: string | null;
+          /** 压缩前段落的估算 tokens。 */
+          readonly tokensBefore: number;
+          /** 原样保留到新段落的记录条数。 */
+          readonly kept: number;
+          /** 没有保留的记录条数，由摘要概括或直接丢弃。 */
+          readonly dropped: number;
       };
 
 /** 追加运行步骤时需要提供的字段；序号由存储分配。 */
@@ -243,47 +250,67 @@ export interface PromptSection {
 }
 
 /**
- * 运行上下文引用的一条对话历史。
+ * 对话记录段落的开始原因。
  *
- * - `event`：已读的消息或停止记录。
- * - `outbound`：智能体发出的消息。
+ * - `start`：这段对话的第一个段落。
+ * - `compaction`：上一段超过压缩阈值，由模型写了摘要。
+ * - `truncation`：上一段超过压缩阈值，摘要失败，直接丢弃了较早的记录。
  */
-export type HistoryRef =
-    | { readonly type: 'event'; readonly id: string }
-    | { readonly type: 'outbound'; readonly id: string };
+export type SegmentReason = 'start' | 'compaction' | 'truncation';
 
 /**
- * 一次运行开始时加载的上下文。
+ * 对话记录的一个段落。
  *
- * 系统提示词分段和工具说明大多每次相同，存储按内容只保存一份；对话历史只记引用，正文
- * 来自事件和发送记录。
+ * 对话记录是每段对话一份、只追加的模型上下文：系统提示词之后交给模型的每条消息都按顺序
+ * 原样保存，包括工具调用和工具结果。交给模型的历史就是当前段落的全部记录，所以同一段落
+ * 内，下一次请求总是以上一次请求开头，提示词缓存可以一直命中。只有压缩时开始新段落。
+ */
+export interface TranscriptSegment {
+    /** 段落编号。 */
+    readonly id: string;
+    /** 所属对话，目前就是渠道名。 */
+    readonly conversation: string;
+    /** 在这段对话里是第几个段落，从 1 开始。 */
+    readonly seq: number;
+    /** 开始原因。 */
+    readonly reason: SegmentReason;
+    /** 开始时间。 */
+    readonly startedAt: number;
+}
+
+/** 对话记录中的一条：交给模型的一条消息，保存渲染后的最终内容，之后不再修改。 */
+export interface TranscriptEntry {
+    /** 所属段落编号。 */
+    readonly segmentId: string;
+    /** 在段落内的序号，从 1 开始。 */
+    readonly seq: number;
+    /** 写下这条记录的运行；运行之外写入的（例如修补中断的工具调用）为 null。 */
+    readonly runId: string | null;
+    /** 写入时间。 */
+    readonly createdAt: number;
+    /** 交给模型的消息。 */
+    readonly message: ModelMessage;
+}
+
+/**
+ * 一次运行开始时加载的上下文。系统提示词分段和工具说明大多每次相同，存储按内容只保存
+ * 一份；历史就是所在段落的对话记录。
  */
 export interface NewRunPrompt {
     /** 系统提示词分段，按顺序拼接成系统消息。 */
     readonly sections: readonly PromptSection[];
     /** 交给模型的工具说明。 */
     readonly tools: readonly ModelToolSpec[];
-    /** 放进上下文的对话历史，按交给模型的顺序排列。 */
-    readonly history: readonly HistoryRef[];
+    /** 这次运行使用的对话记录段落。 */
+    readonly segmentId: string;
 }
 
-/**
- * 读取出来的运行上下文。交给模型的消息依次是：系统提示词、`history`、`messages`。
- */
-export interface RunPrompt {
-    /** 系统提示词分段。 */
-    readonly sections: readonly PromptSection[];
-    /** 交给模型的工具说明。 */
-    readonly tools: readonly ModelToolSpec[];
-    /** 对话历史，按交给模型的顺序排列；引用的记录不存在时跳过。 */
-    readonly history: readonly ConversationItem[];
-    /** 运行中追加的消息：模型输出、工具结果和插话，按追加顺序排列。 */
-    readonly messages: readonly ModelMessage[];
-}
+/** 读取出来的运行上下文，字段同 {@link NewRunPrompt}。 */
+export type RunPrompt = NewRunPrompt;
 
 /** 展开后的运行上下文中的一条消息。 */
 export interface RunContextMessage {
-    /** `history`：运行开始时加载的对话历史；`run`：运行中追加的消息。 */
+    /** `history`：此前的对话记录；`run`：这次运行写进对话记录的消息。 */
     readonly origin: 'history' | 'run';
     /** 交给模型的消息。 */
     readonly message: ModelMessage;
@@ -418,19 +445,6 @@ export interface CoreStore {
     listConversation(channel: string, limit: number): ConversationItem[];
 
     /**
-     * 读取某个渠道最近的对话，按模型读到的顺序排列，用来组装交给模型的历史。
-     *
-     * 收到的消息按被运行读取的先后排列，其他内容按到达先后排列；未读的消息不包含在内。
-     * 例如运行回复第一条消息时又到了第二条，第二条会排在那条回复之后，因为模型是在回复
-     * 之后才读到它的。
-     *
-     * @param channel - 渠道。
-     * @param limit - 最多返回的条数。
-     * @returns 最新的 `limit` 项，按模型读到的顺序从旧到新排列。
-     */
-    listHistory(channel: string, limit: number): ConversationItem[];
-
-    /**
      * 读取未读的消息。
      *
      * @param channel - 只读这个渠道；省略时读全部渠道。
@@ -521,17 +535,9 @@ export interface CoreStore {
      * 保存一次运行开始时加载的上下文。
      *
      * @param runId - 运行编号。
-     * @param prompt - 系统提示词分段、工具说明和对话历史引用。
+     * @param prompt - 系统提示词分段、工具说明和所用的对话记录段落。
      */
     saveRunPrompt(runId: string, prompt: NewRunPrompt): void;
-
-    /**
-     * 追加一条运行中交给模型的消息，序号自动递增。
-     *
-     * @param runId - 运行编号。
-     * @param message - 模型输出、工具结果或插话。
-     */
-    appendRunMessage(runId: string, message: ModelMessage): void;
 
     /**
      * 读取一次运行的上下文。
@@ -540,6 +546,50 @@ export interface CoreStore {
      * @returns 运行上下文；运行没有保存上下文时为 null。
      */
     getRunPrompt(runId: string): RunPrompt | null;
+
+    /**
+     * 读取一段对话当前的对话记录段落。
+     *
+     * @param conversation - 对话，目前就是渠道名。
+     * @returns 最新的段落；还没有对话记录时为 null。
+     */
+    currentSegment(conversation: string): TranscriptSegment | null;
+
+    /**
+     * 开始一个新的对话记录段落，之后的记录都写进它。
+     *
+     * @param input - `conversation` 是对话，`reason` 是开始原因。
+     * @param at - 开始时间。
+     * @returns 新段落。
+     */
+    startSegment(
+        input: { readonly conversation: string; readonly reason: SegmentReason },
+        at: number,
+    ): TranscriptSegment;
+
+    /**
+     * 在段落末尾追加一条对话记录，序号自动递增。记录写入后不再修改。
+     *
+     * @param input - `segmentId` 是段落，`runId` 是写下它的运行，`message` 是交给模型的消息。
+     * @param at - 写入时间。
+     * @returns 新记录。
+     */
+    appendTranscript(
+        input: {
+            readonly segmentId: string;
+            readonly runId: string | null;
+            readonly message: ModelMessage;
+        },
+        at: number,
+    ): TranscriptEntry;
+
+    /**
+     * 读取一个段落的全部对话记录。
+     *
+     * @param segmentId - 段落编号。
+     * @returns 按序号排列的记录。
+     */
+    listTranscript(segmentId: string): TranscriptEntry[];
 
     /**
      * 记录一条待送达的消息，状态为 `intent`。

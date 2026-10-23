@@ -19,7 +19,7 @@ import { SqliteCoreStore } from '../../src/host/sqlite-store.js';
 /** 测试用的人设，时区固定为上海。 */
 export const PROFILE: AgentProfile = {
     name: '小祥',
-    persona: '说话简洁。',
+    persona: '你是小祥。说话简洁。',
     timezone: 'Asia/Shanghai',
 };
 
@@ -101,17 +101,17 @@ export function reply(...calls: ModelToolCall[]): Responder {
 }
 
 /**
- * 调用 `send` 说一句话并结束本轮的响应。
+ * 调用 `send` 发出一条或几条消息并结束本轮的响应。
  *
- * @param text - 要说的话。
+ * @param messages - 要发的消息，每一项是一条。
  * @returns 剧本中的一步。
  */
-export function say(text: string): Responder {
-    return reply(toolCall('send', { text, end_turn: true }));
+export function say(...messages: string[]): Responder {
+    return reply(toolCall('send', { messages, end_turn: true }));
 }
 
 /**
- * 只输出文本、不调用工具的响应，用于测试兜底发送。
+ * 只输出文本、不调用工具的响应。这段文本不会发给对方。
  *
  * @param text - 输出的文本。
  * @returns 剧本中的一步。
@@ -189,8 +189,7 @@ export function createRuntime(model: ModelPort, overrides: Partial<AgentRuntimeO
             runTokenLimit: 100_000,
             dailyTokenLimit: 1_000_000,
         },
-        historyTokenBudget: 8000,
-        fallbackSend: true,
+        compaction: { thresholdTokens: 100_000, keepTokens: 4_000 },
         ...overrides,
     });
     return { runtime, store, channel };
@@ -215,17 +214,34 @@ export function personSays(runtime: AgentRuntime, text: string) {
     });
 }
 
+/** 收到的消息前的时间前缀，例如 `[2026/10/21周三 12:00] `。 */
+const TIME_STAMP = /^\[[^\]]*\d{2}:\d{2}\] /;
+
 /**
- * 取出一次请求里的对话内容，不含系统提示词和工具消息。
+ * 取出一次请求里双方说的话：收到的消息去掉时间前缀，智能体用 `send` 发出的每条消息和直接
+ * 写出的文字都算智能体说的；系统提示词、系统说明和工具结果不算。
  *
  * @param request - 模型收到的请求。
  * @returns 例如 `['user: 你好', 'assistant: 在']`。
  */
 export function conversationOf(request: ModelRequest): string[] {
-    return request.messages
-        .filter(
-            (message) =>
-                message.role === 'user' || (message.role === 'assistant' && message.content),
-        )
-        .map((message) => `${message.role}: ${message.content}`);
+    const lines: string[] = [];
+    for (const message of request.messages) {
+        if (message.role === 'user' && !message.content.startsWith('<system-reminder>')) {
+            lines.push(`user: ${message.content.replace(TIME_STAMP, '')}`);
+        }
+        if (message.role !== 'assistant') {
+            continue;
+        }
+        if (message.content) {
+            lines.push(`assistant: ${message.content}`);
+        }
+        for (const call of message.toolCalls ?? []) {
+            if (call.name === 'send') {
+                const { messages } = JSON.parse(call.arguments) as { messages: string[] };
+                lines.push(...messages.map((text) => `assistant: ${text}`));
+            }
+        }
+    }
+    return lines;
 }

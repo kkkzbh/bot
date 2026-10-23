@@ -3,7 +3,8 @@ import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = process.cwd();
-const IMPORT_RE = /(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g;
+/** `from '…'` 或 `import '…'`、`import('…')`；前面紧跟引号或字母的（例如字符串 `'import'`）不算。 */
+const IMPORT_RE = /(?<![\w'"])(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g;
 
 function sourceFiles(dir: string): string[] {
     const files: string[] = [];
