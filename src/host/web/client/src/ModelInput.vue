@@ -4,7 +4,7 @@
  *
  * 输入是运行上下文的前 `count` 条消息（第 1 条是系统提示词），和发给模型的内容一致。
  * 系统提示词、工具说明和对话历史默认收起，本轮追加的消息直接显示；收起的部分不渲染，
- * 长对话也不会让页面变重。
+ * 长对话也不会让页面变重。展开一个工具时显示完整的说明和参数，和发给模型的一致。
  */
 import { computed, reactive } from 'vue';
 import { PROMPT_SECTION_LABELS, type RunContext } from './api';
@@ -90,13 +90,18 @@ function toggle(key: string): void {
                     @click="toggle(`tool:${tool.name}`)"
                 >
                     <code>{{ tool.name }}</code>
-                    <span class="input-meta">{{ tool.description }}</span>
+                    <span v-if="!expanded.has(`tool:${tool.name}`)" class="input-meta">{{
+                        tool.description
+                    }}</span>
                 </button>
-                <p
-                    v-if="expanded.has(`tool:${tool.name}`)"
-                    class="input-text"
-                    v-text="JSON.stringify(tool.parameters, null, 2)"
-                />
+                <div v-if="expanded.has(`tool:${tool.name}`)" class="tool-spec">
+                    <p class="input-text" v-text="tool.description" />
+                    <p class="input-heading">参数</p>
+                    <p
+                        class="input-text input-code"
+                        v-text="JSON.stringify(tool.parameters, null, 2)"
+                    />
+                </div>
             </template>
         </div>
 

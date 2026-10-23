@@ -867,6 +867,16 @@ button {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+.tool-spec {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 0 0 6px 14px;
+}
+.input-code {
+    font-family: var(--mono);
+    font-size: 12px;
+}
 .input-messages {
     list-style: none;
     padding: 0;
