@@ -2,6 +2,7 @@
 /**
  * 模型输入里的一组消息：每条显示角色、正文，以及智能体消息带的工具调用和参数。
  */
+import { contentText } from '../../../../core/model.js';
 import type { ModelMessage, RunContextMessage } from './api';
 
 /** `entries`：要显示的消息，按交给模型的顺序排列。 */
@@ -18,7 +19,9 @@ function roleLabel(message: ModelMessage): string {
         case 'system':
             return '系统';
         case 'user':
-            return message.content.startsWith('<system-reminder>') ? '系统说明' : '对方';
+            return contentText(message.content).startsWith('<system-reminder>')
+                ? '系统说明'
+                : '对方';
         case 'assistant':
             return '智能体';
         case 'tool':
@@ -60,7 +63,11 @@ function formatArguments(raw: string): string {
             :data-role="entry.message.role"
         >
             <span class="input-role">{{ roleLabel(entry.message) }}</span>
-            <p v-if="entry.message.content" class="input-text" v-text="entry.message.content" />
+            <p
+                v-if="entry.message.content"
+                class="input-text"
+                v-text="contentText(entry.message.content)"
+            />
             <template v-for="call in toolCalls(entry.message)" :key="call.id">
                 <p class="input-call">
                     调用 <code>{{ call.name }}</code>

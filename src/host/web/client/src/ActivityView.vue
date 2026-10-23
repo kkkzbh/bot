@@ -2,7 +2,7 @@
 /**
  * 活动页：一次运行的状态、用量和每个步骤。要看哪次运行由侧栏的最近活动决定。
  */
-import { nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { api, formatTime, RUN_STATUS_LABELS, type RunDetail, type RunRecord } from './api';
 import RunStep from './RunStep.vue';
 
@@ -18,6 +18,15 @@ const detail = ref<RunDetail | null>(null);
 const error = ref('');
 /** 页面的滚动容器，换一次运行时回到顶部。 */
 const page = ref<HTMLElement | null>(null);
+
+/**
+ * 触发消息拆成标题和其余部分。任务通知有好几行，只拿第一行当标题。
+ */
+const triggerLines = computed(() => {
+    const text = detail.value?.triggerText ?? '运行详情';
+    const [title = '', ...rest] = text.split('\n');
+    return { title, rest: rest.join('\n') };
+});
 
 /**
  * 加载一次运行的详情。
@@ -91,7 +100,10 @@ watch(
         <p v-if="error" class="error">{{ error }}</p>
         <article v-if="detail" :key="detail.run.id" class="run-detail">
             <header>
-                <h1>{{ detail.triggerText ?? '运行详情' }}</h1>
+                <h1>{{ triggerLines.title }}</h1>
+                <p v-if="triggerLines.rest" class="step-text trigger-rest">
+                    {{ triggerLines.rest }}
+                </p>
                 <dl>
                     <div>
                         <dt>状态</dt>

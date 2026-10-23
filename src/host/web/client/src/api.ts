@@ -8,16 +8,22 @@ import type { ModelMessage } from '../../../../core/model.js';
 import type {
     ConversationItem,
     DailyUsage,
+    FileRecord,
     OutboundRecord,
     RecordedToolCall,
     RunContext,
     RunContextMessage,
     RunRecord,
     RunStepRecord,
+    TaskDeliverable,
+    TaskItemRecord,
+    TaskRecord,
+    TaskTurnRecord,
 } from '../../../../core/store/types.js';
 
 export type {
     ConversationItem,
+    FileRecord,
     ModelMessage,
     OutboundRecord,
     RecordedToolCall,
@@ -25,7 +31,21 @@ export type {
     RunContextMessage,
     RunRecord,
     RunStepRecord,
+    TaskDeliverable,
+    TaskItemRecord,
+    TaskRecord,
+    TaskTurnRecord,
 };
+
+/** 一个任务的详情。 */
+export interface TaskDetail {
+    /** 任务。 */
+    readonly task: TaskRecord;
+    /** 每一轮，按序号排列。 */
+    readonly turns: TaskTurnRecord[];
+    /** 最近的进展，从旧到新。 */
+    readonly items: TaskItemRecord[];
+}
 
 /** 运行列表中的一项。 */
 export interface RunSummary extends RunRecord {
@@ -60,10 +80,12 @@ export interface Status {
  *
  * - `event`、`outbound`：新的或更新的对话项，按键插入或替换。
  * - `run`：运行开始或结束。
+ * - `task`：任务状态变化，或者有了新的进展。
  */
 export type LiveUpdate =
     | { readonly type: 'event' | 'outbound'; readonly item: ConversationItem }
-    | { readonly type: 'run'; readonly run: RunRecord };
+    | { readonly type: 'run'; readonly run: RunRecord }
+    | { readonly type: 'task'; readonly task: TaskRecord; readonly item: TaskItemRecord | null };
 
 /** 接口路径前缀。 */
 const API = '/api/agent/v1';
@@ -118,9 +140,25 @@ export const api = {
     /** 读取最近的对话，默认 200 条。 */
     conversation: (limit = 200) =>
         request<{ items: ConversationItem[] }>(`/conversation?limit=${limit}`),
-    /** 发送一条消息；`clientMessageId` 用于去重，重试时应保持不变。 */
-    send: (text: string, clientMessageId: string) =>
-        post<unknown>('/messages', { text, clientMessageId }),
+    /** 发送一条消息，可以带已上传的附件；`clientMessageId` 用于去重，重试时应保持不变。 */
+    send: (text: string, attachments: readonly string[], clientMessageId: string) =>
+        post<unknown>('/messages', { text, attachments, clientMessageId }),
+    /** 上传一个文件，返回文件库里的记录。 */
+    upload: (file: File) =>
+        request<{ file: FileRecord }>('/files', {
+            method: 'POST',
+            headers: {
+                'content-type': file.type || 'application/octet-stream',
+                'x-file-name': encodeURIComponent(file.name || 'file'),
+            },
+            body: file,
+        }),
+    /** 读取最近的任务。 */
+    tasks: () => request<{ tasks: TaskRecord[] }>('/tasks?limit=100'),
+    /** 读取一个任务的详情。 */
+    task: (id: string) => request<TaskDetail>(`/tasks/${encodeURIComponent(id)}`),
+    /** 停止任务当前的一轮。 */
+    stopTask: (id: string) => post<{ stopped: boolean }>(`/tasks/${encodeURIComponent(id)}/stop`),
     /** 确认一条消息已经显示。 */
     ack: (outboundId: string) => post<unknown>(`/outbound/${encodeURIComponent(outboundId)}/ack`),
     /** 停止当前运行；`interrupted` 表示是否有运行被停止。 */
@@ -157,6 +195,63 @@ export function subscribe(
     return () => source.close();
 }
 
+/**
+ * 文件库里一个文件的地址。
+ *
+ * @param id - 文件编号。
+ * @param download - 是否作为附件下载。
+ * @returns 地址。
+ */
+export function fileUrl(id: string, download = false): string {
+    return `${API}/files/${encodeURIComponent(id)}${download ? '?download=1' : ''}`;
+}
+
+/**
+ * 把字节数写成便于阅读的大小。
+ *
+ * @param bytes - 字节数。
+ * @returns 例如 `512 B`、`34.2 KB`、`3.1 MB`。
+ */
+export function formatBytes(bytes: number): string {
+    if (bytes < 1024) {
+        return `${bytes} B`;
+    }
+    if (bytes < 1024 * 1024) {
+        return `${(bytes / 1024).toFixed(1)} KB`;
+    }
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** 任务状态的显示名称。 */
+export const TASK_STATUS_LABELS: Record<TaskRecord['status'], string> = {
+    running: '进行中',
+    idle: '已完成',
+    failed: '失败',
+    stopped: '已停止',
+    interrupted: '中断',
+};
+
+/** 任务一轮的状态的显示名称。 */
+export const TURN_STATUS_LABELS: Record<TaskTurnRecord['status'], string> = {
+    running: '进行中',
+    completed: '完成',
+    failed: '失败',
+    interrupted: '中断',
+};
+
+/** 任务进展种类的显示名称。 */
+export const TASK_ITEM_LABELS: Record<string, string> = {
+    message: '说明',
+    answer: '最终回答',
+    command: '命令',
+    file_change: '改动文件',
+    search: '搜索',
+    tool: '工具',
+    plan: '计划',
+    question: '提问',
+    error: '错误',
+};
+
 /** 运行状态的显示名称。 */
 export const RUN_STATUS_LABELS: Record<RunRecord['status'], string> = {
     running: '进行中',
@@ -179,6 +274,7 @@ export const PROMPT_SECTION_LABELS: Record<string, string> = {
     conduct: '做事方式',
     person: '正在说话的人',
     channel: '渠道',
+    environment: '运行环境',
     notes: '近期笔记',
     clock: '当前时间',
 };

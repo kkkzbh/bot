@@ -4,14 +4,20 @@
  *
  * 还没有对话时，问候语和两行高的输入框一起居中，模型名显示在输入框里；有对话后输入框
  * 收成一行固定在底部，模型名移到输入框下方。自己的消息放在右侧的气泡里，智能体的回复
- * 直接排在正文栏里。
+ * 直接排在正文栏里：文字按 Markdown 显示，图片和文件显示成缩略图和文件卡片，HTML 卡片在
+ * 沙箱里显示。任务通知是给智能体看的，这里只显示一行，可以展开。
+ *
+ * 可以附带图片和文件：点回形针选择、粘贴或拖进输入框，选中后立即上传，发送时带上文件编号。
  *
  * 运行期间可以继续发消息：还没被模型读到的消息显示为未读，模型会在当前这批工具执行完后
  * 读到它们，或者在下一轮读到。
  */
 import { computed, nextTick, ref, watch } from 'vue';
-import { ArrowUp, Square } from '@lucide/vue';
-import { api, formatTime, type ConversationItem } from './api';
+import { ArrowUp, LoaderCircle, Paperclip, Square, X } from '@lucide/vue';
+import { api, formatBytes, formatTime, type ConversationItem, type FileRecord } from './api';
+import FileAttachments from './FileAttachments.vue';
+import HtmlCard from './HtmlCard.vue';
+import MarkdownText from './MarkdownText.vue';
 import SparkMark from './SparkMark.vue';
 
 /**
@@ -23,19 +29,54 @@ const props = defineProps<{ items: ConversationItem[]; running: boolean; model: 
 /** `sent`：消息被服务受理后触发，带上新事件，让父组件立即显示，不必等推送。 */
 const emit = defineEmits<{ sent: [item: ConversationItem] }>();
 
+/** 一次最多附带的文件数，和服务端一致。 */
+const MAX_ATTACHMENTS = 10;
+
+/** 输入框里待发送的一个附件。 */
+interface PendingAttachment {
+    /** 页面内的编号。 */
+    readonly key: string;
+    /** 文件名。 */
+    readonly name: string;
+    /** 字节数。 */
+    readonly size: number;
+    /** 上传完成后的文件记录；上传中或失败时为 null。 */
+    file: FileRecord | null;
+    /** 上传失败的原因；没有失败时为空字符串。 */
+    error: string;
+}
+
 /** 输入框内容。 */
 const draft = ref('');
+/** 待发送的附件。 */
+const pending = ref<PendingAttachment[]>([]);
 /** 发送失败的说明；没有错误时为空字符串。 */
 const sendError = ref('');
+/** 是否有文件拖到输入框上方。 */
+const dragging = ref(false);
 /** 消息列表元素，用于滚动到底部。 */
 const list = ref<HTMLElement | null>(null);
 /** 输入框元素，用于随内容调整高度。 */
 const input = ref<HTMLTextAreaElement | null>(null);
+/** 选择文件的隐藏输入框。 */
+const picker = ref<HTMLInputElement | null>(null);
 /** 已经发出确认请求的发送记录编号，避免重复确认。 */
 const acked = new Set<string>();
+/** 展开了的任务通知。 */
+const expanded = ref(new Set<string>());
 
 /** 是否还没有对话。 */
 const fresh = computed(() => props.items.length === 0);
+
+/** 是否还有附件在上传。 */
+const uploading = computed(() => pending.value.some((item) => !item.file && !item.error));
+
+/** 是否可以发送：有文字或已上传的附件，并且没有附件在上传。 */
+const canSend = computed(
+    () =>
+        !uploading.value &&
+        (draft.value.trim().length > 0 || pending.value.some((item) => item.file)),
+);
 
 /** 空对话时的问候语，按当前时段变化。 */
 const greeting = computed(() => {
@@ -69,6 +110,23 @@ watch(draft, () => void fitInput());
 async function scrollToEnd(): Promise<void> {
     await nextTick();
     list.value?.scrollTo({ top: list.value.scrollHeight });
+}
+
+/** 离底部多近时，图片和卡片加载完会继续贴着底部（像素）。 */
+const STICK_DISTANCE = 600;
+
+/**
+ * 图片或 HTML 卡片加载完后高度变了：如果原本就在底部附近，继续滚到底部；看历史消息时不动。
+ */
+function onMediaLoad(): void {
+    const element = list.value;
+    if (!element) {
+        return;
+    }
+    const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
+    if (distance < STICK_DISTANCE) {
+        element.scrollTo({ top: element.scrollHeight });
+    }
 }
 
 /**
@@ -105,25 +163,107 @@ watch(
 );
 
 /**
- * 发送输入框里的消息。
+ * 加入附件并立即上传。超过上限的部分不加入，并提示。
  *
- * 立即清空输入框，以便接着输入下一条；发送失败时把原文放回输入框开头，并显示原因。
+ * @param files - 选中、粘贴或拖进来的文件。
  */
-async function send(): Promise<void> {
-    const text = draft.value.trim();
-    if (!text) {
+function addFiles(files: readonly File[]): void {
+    const room = MAX_ATTACHMENTS - pending.value.length;
+    if (files.length > room) {
+        sendError.value = `一次最多附带 ${MAX_ATTACHMENTS} 个文件。`;
+    }
+    for (const file of files.slice(0, Math.max(room, 0))) {
+        const entry: PendingAttachment = {
+            key: crypto.randomUUID(),
+            name: file.name || '粘贴的图片.png',
+            size: file.size,
+            file: null,
+            error: '',
+        };
+        pending.value.push(entry);
+        const reactiveEntry = pending.value.at(-1)!;
+        void api
+            .upload(file.name ? file : new File([file], entry.name, { type: file.type }))
+            .then(({ file: record }) => {
+                reactiveEntry.file = record;
+            })
+            .catch((error: Error) => {
+                reactiveEntry.error = error.message;
+            });
+    }
+}
+
+/**
+ * 移除一个待发送的附件。
+ *
+ * @param key - 附件在页面内的编号。
+ */
+function removeAttachment(key: string): void {
+    pending.value = pending.value.filter((item) => item.key !== key);
+}
+
+/** 文件选择框选好文件后加入附件，并清空选择框以便再次选择同一个文件。 */
+function onPick(): void {
+    const element = picker.value;
+    if (!element?.files) {
         return;
     }
+    addFiles([...element.files]);
+    element.value = '';
+}
+
+/**
+ * 粘贴图片或文件时加入附件；只粘贴文字时照常处理。
+ *
+ * @param event - 粘贴事件。
+ */
+function onPaste(event: ClipboardEvent): void {
+    const files = [...(event.clipboardData?.files ?? [])];
+    if (files.length === 0) {
+        return;
+    }
+    event.preventDefault();
+    addFiles(files);
+}
+
+/**
+ * 文件拖进输入框时加入附件。
+ *
+ * @param event - 放下事件。
+ */
+function onDrop(event: DragEvent): void {
+    dragging.value = false;
+    const files = [...(event.dataTransfer?.files ?? [])];
+    if (files.length > 0) {
+        addFiles(files);
+    }
+}
+
+/**
+ * 发送输入框里的消息和已上传的附件。
+ *
+ * 立即清空输入框和附件，以便接着输入下一条；发送失败时把原文和附件放回去，并显示原因。
+ */
+async function send(): Promise<void> {
+    if (!canSend.value) {
+        return;
+    }
+    const text = draft.value.trim();
+    const attachments = pending.value.filter((item) => item.file);
     draft.value = '';
+    pending.value = pending.value.filter((item) => !item.file);
     sendError.value = '';
     try {
-        const result = (await api.send(text, crypto.randomUUID())) as {
-            event: Extract<ConversationItem, { type: 'event' }>['event'];
-        };
+        const result = (await api.send(
+            text,
+            attachments.map((item) => item.file!.id),
+            crypto.randomUUID(),
+        )) as { event: Extract<ConversationItem, { type: 'event' }>['event'] };
         emit('sent', { type: 'event', ts: result.event.ts, event: result.event });
     } catch (error) {
         sendError.value = (error as Error).message;
         draft.value = draft.value ? `${text}\n${draft.value}` : text;
+        pending.value = [...attachments, ...pending.value];
     }
 }
 
@@ -153,6 +293,21 @@ function isUnread(item: ConversationItem): boolean {
 }
 
 /**
+ * 切换任务通知的展开状态。
+ *
+ * @param id - 事件编号。
+ */
+function toggleNotice(id: string): void {
+    const next = new Set(expanded.value);
+    if (next.has(id)) {
+        next.delete(id);
+    } else {
+        next.add(id);
+    }
+    expanded.value = next;
+}
+
+/**
  * Enter 发送，Shift+Enter 换行；输入法正在组字时按 Enter 不发送。运行期间按 Esc 停止
  * 当前运行。
  *
@@ -173,7 +328,7 @@ function onKeydown(event: KeyboardEvent): void {
 
 <template>
     <section class="chat" :class="{ fresh }">
-        <div ref="list" class="messages" aria-live="polite">
+        <div ref="list" class="messages" aria-live="polite" @load.capture="onMediaLoad">
             <div class="thread">
                 <div v-if="fresh" class="welcome">
                     <SparkMark />
@@ -183,23 +338,40 @@ function onKeydown(event: KeyboardEvent): void {
                     v-for="item in items"
                     :key="item.type === 'event' ? `e:${item.event.id}` : `o:${item.outbound.id}`"
                 >
+                    <div
+                        v-if="item.type === 'event' && item.event.source === 'task'"
+                        class="task-notice"
+                    >
+                        <button
+                            type="button"
+                            class="fold"
+                            :aria-expanded="expanded.has(item.event.id)"
+                            @click="toggleNotice(item.event.id)"
+                        >
+                            {{ item.event.text.split('\n')[0] }}
+                        </button>
+                        <p v-if="expanded.has(item.event.id)" class="task-notice-body">
+                            {{ item.event.text }}
+                        </p>
+                    </div>
                     <p
-                        v-if="item.type === 'event' && item.event.kind !== 'message'"
+                        v-else-if="item.type === 'event' && item.event.kind !== 'message'"
                         class="notice"
                         :class="item.event.kind"
                     >
                         {{ item.event.text }}
                     </p>
                     <div
-                        v-else
-                        class="message"
-                        :class="[
-                            item.type === 'event' ? 'mine' : 'theirs',
-                            { unread: isUnread(item) },
-                        ]"
+                        v-else-if="item.type === 'event'"
+                        class="message mine"
+                        :class="{ unread: isUnread(item) }"
                     >
-                        <div class="bubble">
-                            {{ item.type === 'event' ? item.event.text : item.outbound.text }}
+                        <div class="mine-body">
+                            <FileAttachments
+                                v-if="item.event.attachments.length > 0"
+                                :files="item.event.attachments"
+                            />
+                            <div v-if="item.event.text" class="bubble">{{ item.event.text }}</div>
                         </div>
                         <time>
                             {{
@@ -209,6 +381,25 @@ function onKeydown(event: KeyboardEvent): void {
                             }}
                         </time>
                     </div>
+                    <div v-else class="message theirs" :data-kind="item.outbound.kind">
+                        <div class="bubble">
+                            <MarkdownText
+                                v-if="item.outbound.kind === 'text'"
+                                :text="item.outbound.text"
+                            />
+                            <HtmlCard
+                                v-else-if="item.outbound.kind === 'html'"
+                                :title="item.outbound.title ?? 'HTML'"
+                                :html="item.outbound.text"
+                            />
+                            <FileAttachments
+                                v-else-if="item.outbound.file"
+                                :files="[item.outbound.file]"
+                                :caption="item.outbound.text"
+                            />
+                        </div>
+                        <time>{{ formatTime(item.ts) }}</time>
+                    </div>
                 </template>
                 <p v-if="running" class="thinking">
                     <SparkMark />
@@ -217,37 +408,85 @@ function onKeydown(event: KeyboardEvent): void {
             </div>
         </div>
         <div class="composer-dock">
-            <form class="composer" @submit.prevent="send">
-                <textarea
-                    ref="input"
-                    v-model="draft"
-                    rows="1"
-                    placeholder="发消息…"
-                    aria-label="消息"
-                    @keydown="onKeydown"
-                />
-                <div class="composer-bar">
-                    <span v-if="fresh && model" class="composer-model">{{ model }}</span>
+            <form
+                class="composer"
+                :class="{ dragging }"
+                @submit.prevent="send"
+                @dragover.prevent="dragging = true"
+                @dragleave="dragging = false"
+                @drop.prevent="onDrop"
+            >
+                <ul v-if="pending.length > 0" class="pending-files">
+                    <li
+                        v-for="item in pending"
+                        :key="item.key"
+                        class="pending-file"
+                        :class="{ failed: item.error }"
+                        :title="item.error || item.name"
+                    >
+                        <LoaderCircle
+                            v-if="!item.file && !item.error"
+                            class="spin"
+                            :size="14"
+                            :stroke-width="2"
+                        />
+                        <span class="pending-name">{{ item.name }}</span>
+                        <span class="pending-size">{{
+                            item.error ? '上传失败' : formatBytes(item.size)
+                        }}</span>
+                        <button
+                            type="button"
+                            class="pending-remove"
+                            aria-label="移除附件"
+                            @click="removeAttachment(item.key)"
+                        >
+                            <X :size="13" :stroke-width="2" />
+                        </button>
+                    </li>
+                </ul>
+                <div class="composer-row">
                     <button
-                        v-if="running && !draft.trim()"
                         type="button"
-                        class="send stop"
-                        title="停止（Esc）"
-                        aria-label="停止"
-                        @click="stop"
+                        class="icon-button attach"
+                        title="附带图片或文件"
+                        aria-label="附带图片或文件"
+                        @click="picker?.click()"
                     >
-                        <Square :size="12" fill="currentColor" :stroke-width="0" />
+                        <Paperclip :size="18" :stroke-width="1.8" />
                     </button>
-                    <button
-                        v-else
-                        type="submit"
-                        class="send"
-                        title="发送（Enter）"
-                        aria-label="发送"
-                        :disabled="!draft.trim()"
-                    >
-                        <ArrowUp :size="17" :stroke-width="2.2" />
-                    </button>
+                    <input ref="picker" type="file" multiple hidden @change="onPick" />
+                    <textarea
+                        ref="input"
+                        v-model="draft"
+                        rows="1"
+                        placeholder="发消息…"
+                        aria-label="消息"
+                        @keydown="onKeydown"
+                        @paste="onPaste"
+                    />
+                    <div class="composer-bar">
+                        <span v-if="fresh && model" class="composer-model">{{ model }}</span>
+                        <button
+                            v-if="running && !draft.trim() && pending.length === 0"
+                            type="button"
+                            class="send stop"
+                            title="停止（Esc）"
+                            aria-label="停止"
+                            @click="stop"
+                        >
+                            <Square :size="12" fill="currentColor" :stroke-width="0" />
+                        </button>
+                        <button
+                            v-else
+                            type="submit"
+                            class="send"
+                            title="发送（Enter）"
+                            aria-label="发送"
+                            :disabled="!canSend"
+                        >
+                            <ArrowUp :size="17" :stroke-width="2.2" />
+                        </button>
+                    </div>
                 </div>
             </form>
             <p v-if="sendError" class="error">{{ sendError }}</p>

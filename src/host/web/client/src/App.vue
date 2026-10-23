@@ -1,18 +1,19 @@
 <script setup lang="ts">
 /**
- * 根组件：左侧边栏（对话入口、最近活动、今日用量和连接状态）加对话页、活动页。
+ * 根组件：左侧边栏（对话和任务入口、最近活动、今日用量和连接状态）加对话页、活动页和任务页。
  *
  * 在侧栏点一条最近活动就打开这次运行的活动页，地址栏 hash 记下运行编号，刷新和前进后退
- * 都能回到同一次运行。宽屏上侧栏可以完全收起，只在页面左上角留一个展开按钮，收起状态
+ * 都能回到同一次运行；任务页同样用 hash 记下任务编号。宽屏上侧栏可以完全收起，只在页面左上角留一个展开按钮，收起状态
  * 记在本机；窄屏上侧栏默认隐藏，点菜单按钮从左侧滑出。
  *
  * 持有对话、进行中的运行和服务状态，通过实时推送保持更新；每次连上推送都重新拉取一遍，
  * 补上断线期间错过的变化。
  */
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
-import { MessageCircle, PanelLeft } from '@lucide/vue';
+import { ListChecks, MessageCircle, PanelLeft } from '@lucide/vue';
 import ActivityView from './ActivityView.vue';
 import ChatView from './ChatView.vue';
+import TasksView from './TasksView.vue';
 import {
     api,
     formatTokens,
@@ -21,6 +22,8 @@ import {
     type RunRecord,
     type RunSummary,
     type Status,
+    type TaskItemRecord,
+    type TaskRecord,
 } from './api';
 
 /**
@@ -33,12 +36,34 @@ function runFromHash(): string | null {
     return match ? decodeURIComponent(match[1]!) : null;
 }
 
-/** 活动页显示的运行编号；为 null 时显示对话页。 */
+/**
+ * 从地址栏 hash 读出是否在任务页、看哪个任务。
+ *
+ * @returns `#tasks` 时为 `{ open: true, id: null }`；`#tasks/<编号>` 时带上任务编号；其他
+ *   hash 时 `open` 为 false。
+ */
+function taskFromHash(): { open: boolean; id: string | null } {
+    const match = /^#tasks(?:\/(.+))?$/.exec(location.hash);
+    return match
+        ? { open: true, id: match[1] ? decodeURIComponent(match[1]) : null }
+        : { open: false, id: null };
+}
+
+/** 活动页显示的运行编号；为 null 时不在活动页。 */
 const activeRun = ref<string | null>(runFromHash());
+/** 是否在任务页，以及看的是哪个任务。 */
+const taskRoute = ref(taskFromHash());
 /** 地址栏 hash 变化时同步当前页面，支持浏览器前进后退和直接改地址。 */
 const onHashChange = () => {
     activeRun.value = runFromHash();
+    taskRoute.value = taskFromHash();
 };
+/** 收到的任务变化，按到达顺序追加，交给任务页。 */
+const taskUpdates = ref<{ task: TaskRecord; item: TaskItemRecord | null }[]>([]);
+/** 当前页面：对话、活动或任务。 */
+const page = computed(() =>
+    taskRoute.value.open ? 'tasks' : activeRun.value ? 'activity' : 'chat',
+);
 /** 对话项，按到达顺序排列。 */
 const items = ref<ConversationItem[]>([]);
 /** 收到的运行变化，按到达顺序追加，交给活动页刷新详情。 */
@@ -249,8 +274,21 @@ async function loadMoreRuns(): Promise<void> {
  */
 function show(runId: string | null): void {
     activeRun.value = runId;
+    taskRoute.value = { open: false, id: null };
     drawerOpen.value = false;
     location.hash = runId ? `activity/${encodeURIComponent(runId)}` : '';
+}
+
+/**
+ * 打开任务页，记进地址栏 hash，窄屏上同时收回侧栏。
+ *
+ * @param taskId - 任务编号；为 null 时打开任务列表。
+ */
+function showTasks(taskId: string | null): void {
+    activeRun.value = null;
+    taskRoute.value = { open: true, id: taskId };
+    drawerOpen.value = false;
+    location.hash = taskId ? `tasks/${encodeURIComponent(taskId)}` : 'tasks';
 }
 
 /** 取消实时推送订阅；组件卸载时调用。 */
@@ -273,6 +311,11 @@ onMounted(() => {
                         })
                         .catch(() => {});
                 }
+            } else if (update.type === 'task') {
+                taskUpdates.value = [
+                    ...taskUpdates.value,
+                    { task: update.task, item: update.item },
+                ];
             } else {
                 upsertItem(update.item);
             }
@@ -318,11 +361,20 @@ onBeforeUnmount(() => {
                     <button
                         type="button"
                         class="nav-item"
-                        :class="{ active: !activeRun }"
+                        :class="{ active: page === 'chat' }"
                         @click="show(null)"
                     >
                         <MessageCircle :size="18" :stroke-width="1.75" />
                         <span>对话</span>
+                    </button>
+                    <button
+                        type="button"
+                        class="nav-item"
+                        :class="{ active: page === 'tasks' }"
+                        @click="showTasks(null)"
+                    >
+                        <ListChecks :size="18" :stroke-width="1.75" />
+                        <span>任务</span>
                     </button>
                 </nav>
                 <section v-if="recentRuns.length > 0" class="recents" aria-label="最近活动">
@@ -332,7 +384,7 @@ onBeforeUnmount(() => {
                         :key="run.id"
                         type="button"
                         class="recent"
-                        :class="{ active: run.id === activeRun }"
+                        :class="{ active: page === 'activity' && run.id === activeRun }"
                         :title="run.triggerText ?? '没有触发消息'"
                         @click="show(run.id)"
                     >
@@ -397,7 +449,7 @@ onBeforeUnmount(() => {
                 >
                     <PanelLeft :size="18" :stroke-width="1.75" />
                 </button>
-                <span>{{ activeRun ? '活动' : '对话' }}</span>
+                <span>{{ page === 'tasks' ? '任务' : page === 'activity' ? '活动' : '对话' }}</span>
                 <span
                     class="connection"
                     :class="{ offline: !connected }"
@@ -406,13 +458,23 @@ onBeforeUnmount(() => {
             </header>
             <p v-if="loadError" class="banner">{{ loadError }}</p>
             <ChatView
-                v-show="!activeRun"
+                v-show="page === 'chat'"
                 :items="items"
                 :running="runningRuns.size > 0"
                 :model="status?.model ?? ''"
                 @sent="upsertItem"
             />
-            <ActivityView v-if="activeRun" :run-id="activeRun" :updates="runUpdates" />
+            <ActivityView
+                v-if="page === 'activity' && activeRun"
+                :run-id="activeRun"
+                :updates="runUpdates"
+            />
+            <TasksView
+                v-if="page === 'tasks'"
+                :task-id="taskRoute.id"
+                :updates="taskUpdates"
+                @open="showTasks"
+            />
         </main>
     </div>
 </template>

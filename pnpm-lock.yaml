@@ -142,9 +142,15 @@ importers:
       cron-parser:
         specifier: ^4.9.0
         version: 4.9.0
+      dompurify:
+        specifier: 3.2.6
+        version: 3.2.6
       element-plus:
         specifier: ^2.14.3
         version: 2.14.3(vue@3.5.39(typescript@5.9.3))
+      highlight.js:
+        specifier: 11.11.1
+        version: 11.11.1
       jsqr:
         specifier: 1.4.0
         version: 1.4.0
@@ -178,6 +184,9 @@ importers:
       koishi-plugin-puppeteer:
         specifier: 3.9.0
         version: 3.9.0(koishi@4.18.11(@cordisjs/plugin-http@0.6.3(cordis@3.18.1))(cordis@3.18.1))
+      marked:
+        specifier: 15.0.12
+        version: 15.0.12
       pdfjs-dist:
         specifier: 6.1.200
         version: 6.1.200
@@ -1870,6 +1879,9 @@ packages:
   '@types/shell-quote@1.7.5':
     resolution: {integrity: sha512-+UE8GAGRPbJVQDdxi16dgadcBfQ+KG2vgZhV1+3A1XmHbmwcdwhCUwIdy+d3pAGrbvgRoVSjeI9vOWyq376Yzw==}
 
+  '@types/trusted-types@2.0.7':
+    resolution: {integrity: sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==}
+
   '@types/uuid@10.0.0':
     resolution: {integrity: sha512-7gqG38EyHgyP1S+7+xomFtL+ZNHcKv6DwNaCZmJmo1vgMugyF3TCnXVg4t1uk89mLNwnLtnY3TpOpCOyp1/xHQ==}
 
@@ -2598,6 +2610,9 @@ packages:
     resolution: {integrity: sha512-cgwlv/1iFQiFnU96XXgROh8xTeetsnJiDsTc7TYCLFd9+/WNkIqPTxiM/8pSd8VIrhXGTf1Ny1q1hquVqDJB5w==}
     engines: {node: '>= 4'}
 
+  dompurify@3.2.6:
+    resolution: {integrity: sha512-/2GogDQlohXPZe6D6NOgQvXLPSYBqIWMnZ8zzOhn09REE4eyAzb+Hed3jhoM9OkuaJ8P6ZGTTVWQKAi8ieIzfQ==}
+
   domutils@3.2.2:
     resolution: {integrity: sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==}
 
@@ -2925,8 +2940,8 @@ packages:
     resolution: {integrity: sha512-F/1DnUGPopORZi0ni+CvrCgHQ5FyEAHRLSApuYWMmrbSwoN2Mn/7k+Gl38gJnR7yyDZk6WLXwiGod1JOWNDKGw==}
     hasBin: true
 
-  highlight.js@11.12.0:
-    resolution: {integrity: sha512-nbfWpyRMcMrPMmDwJB+dhX/eiaPKtc2RB+0QZskqJ3WjRA/FDS0e9hZrx8EC/lbEv8gXy98FcDbNa/dspAaJMg==}
+  highlight.js@11.11.1:
+    resolution: {integrity: sha512-Xwwo44whKBVCYoliBQwaPvtd/2tYFkRQtXDWj1nackaV2JPXx3L0+Jvd8/qCJ2p+ML0/XVkJ2q+Mr+UVdpJK5w==}
     engines: {node: '>=12.0.0'}
 
   hono@4.13.8:
@@ -6249,6 +6264,9 @@ snapshots:
 
   '@types/shell-quote@1.7.5': {}
 
+  '@types/trusted-types@2.0.7':
+    optional: true
+
   '@types/uuid@10.0.0': {}
 
   '@types/web-bluetooth@0.0.16':
@@ -7156,6 +7174,10 @@ snapshots:
     dependencies:
       domelementtype: 2.3.0
 
+  dompurify@3.2.6:
+    optionalDependencies:
+      '@types/trusted-types': 2.0.7
+
   domutils@3.2.2:
     dependencies:
       dom-serializer: 2.0.0
@@ -7614,7 +7636,7 @@ snapshots:
 
   he@1.2.0: {}
 
-  highlight.js@11.12.0: {}
+  highlight.js@11.11.1: {}
 
   hono@4.13.8: {}
 
@@ -7912,7 +7934,7 @@ snapshots:
       cron-parser: 5.10.1
       e2b: 2.2.1
       fflate: 0.8.3
-      highlight.js: 11.12.0
+      highlight.js: 11.11.1
       js-yaml: 4.1.1
       koishi: 4.18.11(@cordisjs/plugin-http@0.6.3(cordis@3.18.1))(cordis@3.18.1)
       koishi-plugin-chatluna: 1.4.0(koishi-plugin-chatluna-storage-service@1.0.7(koishi@4.18.11(@cordisjs/plugin-http@0.6.3(cordis@3.18.1))(cordis@3.18.1)))(koishi@4.18.11(@cordisjs/plugin-http@0.6.3(cordis@3.18.1))(cordis@3.18.1))(openai@5.23.2(ws@8.21.1)(zod@3.25.76))

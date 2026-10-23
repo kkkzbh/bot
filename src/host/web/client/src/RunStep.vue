@@ -26,6 +26,17 @@ const ARGUMENT_LABELS: Record<string, string> = {
     end_turn: '结束本轮',
     query: '关键词',
     limit: '条数',
+    file: '文件',
+    offset: '起始行',
+    command: '命令',
+    timeout: '超时（秒）',
+    edits: '修改',
+    content: '内容',
+    title: '标题',
+    brief: '任务说明',
+    files: '文件',
+    task_id: '任务',
+    message: '消息',
 };
 
 /** 工具参数的一行。 */
@@ -111,7 +122,8 @@ function argumentRows(call: RecordedToolCall): ArgumentRow[] | null {
  * 参数值的显示文本。
  *
  * @param value - 参数值。
- * @returns 布尔值显示为是或否，字符串原样显示，字符串数组每项一行并编号，其他值显示为 JSON。
+ * @returns 布尔值显示为是或否，字符串原样显示；数组每项一行并编号，`send` 的图片、文件和
+ *   HTML 卡片写成一行说明；其他值显示为 JSON。
  */
 function formatValue(value: unknown): string {
     if (typeof value === 'boolean') {
@@ -120,10 +132,37 @@ function formatValue(value: unknown): string {
     if (typeof value === 'string') {
         return value;
     }
-    if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
-        return value.map((item, index) => `${index + 1}. ${item}`).join('\n');
+    if (Array.isArray(value)) {
+        return value.map((item, index) => `${index + 1}. ${formatItem(item)}`).join('\n');
     }
     return JSON.stringify(value);
+}
+
+/**
+ * 数组参数里一项的显示文本。
+ *
+ * @param item - 一项。
+ * @returns 字符串原样显示；`send` 的图片、文件写成 `[图片] 引用 · 说明`，HTML 卡片写成
+ *   `[HTML 卡片] 标题（字数）`；`edit` 的修改写成原文到新文；其他显示为 JSON。
+ */
+function formatItem(item: unknown): string {
+    if (typeof item === 'string') {
+        return item;
+    }
+    const record = (item ?? {}) as Record<string, unknown>;
+    if (record.type === 'image' || record.type === 'file') {
+        const label = record.type === 'image' ? '[图片]' : '[文件]';
+        return [`${label} ${String(record.file)}`, record.caption ? String(record.caption) : '']
+            .filter(Boolean)
+            .join(' · ');
+    }
+    if (record.type === 'html') {
+        return `[HTML 卡片] ${String(record.title)}（${String(record.html ?? '').length} 字）`;
+    }
+    if (typeof record.oldText === 'string' && typeof record.newText === 'string') {
+        return `${record.oldText}\n   → ${record.newText}`;
+    }
+    return JSON.stringify(item);
 }
 </script>
 
