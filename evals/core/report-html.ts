@@ -172,27 +172,29 @@ ${rows}
 }
 
 /**
- * 检查项说明：所有场景用到的检查项，按名称去重。
+ * 检查项说明：所有场景用到的检查项。同名检查在不同场景里方向可能不同（例如该不该调用
+ * note_search），所以按名称、方向和说明去重，并列出用到它的场景。
  *
  * @param snapshot - 快照。
  * @returns HTML 片段；没有检查项时为空字符串。
  */
 function checkGlossary(snapshot: Snapshot): string {
-    const seen = new Map<string, CheckResult>();
+    const entries = new Map<string, { check: CheckResult; scenarios: string[] }>();
     for (const scenario of snapshot.scenarios) {
         for (const check of scenario.checks) {
-            if (!seen.has(check.name)) {
-                seen.set(check.name, check);
-            }
+            const key = `${check.name}\u0000${check.better}\u0000${check.meaning}`;
+            const entry = entries.get(key) ?? { check, scenarios: [] };
+            entry.scenarios.push(scenario.id);
+            entries.set(key, entry);
         }
     }
-    if (seen.size === 0) {
+    if (entries.size === 0) {
         return '';
     }
-    const items = [...seen.values()]
+    const items = [...entries.values()]
         .map(
-            (check) =>
-                `<div><dt>${esc(check.name)}<span class="dir">${BETTER_LABELS[check.better]}</span></dt><dd>${esc(check.meaning)}</dd></div>`,
+            ({ check, scenarios }) =>
+                `<div><dt>${esc(check.name)}<span class="dir">${BETTER_LABELS[check.better]}</span></dt><dd>${esc(check.meaning)}<span class="sub">用于：${scenarios.map((id) => `<code>${esc(id)}</code>`).join('、')}</span></dd></div>`,
         )
         .join('');
     return `<section>
