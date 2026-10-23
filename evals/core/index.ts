@@ -4,9 +4,10 @@
 import type { EvalDefinition } from '../framework/harness.js';
 import { conduct } from './conduct.js';
 import { firstReply } from './first-reply.js';
+import { multimodal } from './multimodal.js';
 import { session } from './session.js';
 
 /** 全部评测，按名称索引。 */
 export const EVALS: Readonly<Record<string, EvalDefinition>> = Object.fromEntries(
-    [firstReply, conduct, session].map((definition) => [definition.name, definition]),
+    [firstReply, conduct, session, multimodal].map((definition) => [definition.name, definition]),
 );

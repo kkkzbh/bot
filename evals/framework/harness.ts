@@ -6,26 +6,60 @@
  * - 评测调用在线模型，看模型在当前提示词和工具定义下怎么做，结果是比例，每次都有波动。
  *   评测不判定通过与否，只统计并保存原文，用来比较修改前后的效果。
  *
- * 每次采样新建一个内存数据库和运行时，走与线上相同的路径：组装系统提示词与对话记录、主智能体
- * 循环、执行工具。渠道是网页渠道（发言只落库，不投递）；模型、人设和上限读本机配置，即
- * `.env.local` 与 `.runtime/core/profile.yaml`，与 `pnpm core:start` 相同。
+ * 每次采样新建一个内存数据库、运行时，以及临时的文件库和工作区，走与线上相同的路径：组装
+ * 系统提示词与对话记录、主智能体循环、执行工具（包括 `bash`）。渠道是网页渠道（发言只落库，
+ * 不投递）；模型、人设和上限读本机配置，即 `.env.local` 与 `.runtime/core/profile.yaml`，与
+ * `pnpm core:start` 相同。
+ *
+ * 任务执行者换成只记录、不执行的替身：评测看的是模型会不会派任务、怎么写任务说明，不等 Codex
+ * 真的做完。
  */
-import { relative } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { basename, join, relative, resolve } from 'node:path';
 import type { AgentProfile, Person } from '../../src/core/agent/context.js';
 import type { AgentLimits } from '../../src/core/agent/limits.js';
-import type { ModelMessage, ModelPort, ModelToolSpec } from '../../src/core/model.js';
+import { FileLibrary } from '../../src/core/files.js';
+import {
+    contentText,
+    type ModelMessage,
+    type ModelPort,
+    type ModelToolSpec,
+} from '../../src/core/model.js';
 import { AgentRuntime, type CompactionOptions } from '../../src/core/runtime.js';
-import type { PromptSection, RunStatus, RunStepRecord } from '../../src/core/store/types.js';
+import type {
+    OutboundRecord,
+    PromptSection,
+    RunStatus,
+    RunStepRecord,
+    TaskRecord,
+} from '../../src/core/store/types.js';
+import type { TaskEventSink, TaskInput, TaskRunner } from '../../src/core/tasks.js';
 import { WEB_CHANNEL, WebChannel } from '../../src/host/channels/web.js';
-import { loadHostConfig, loadProfile } from '../../src/host/config.js';
+import {
+    environmentNote,
+    loadHostConfig,
+    loadProfile,
+    shellEnvironment,
+} from '../../src/host/config.js';
+import { ModelImages } from '../../src/host/images.js';
 import { OpenAiChatModel } from '../../src/host/model/openai-chat.js';
 import { SqliteCoreStore } from '../../src/host/sqlite-store.js';
 import { safeUrl, sha256, type RunConfig } from './provenance.js';
 
+/** 每次采样的临时文件库和工作区放在这里，采样结束后删除。 */
+const SCRATCH_ROOT = resolve('.runtime/evals/scratch');
+
 /** 评测用到的本机配置：模型、人设、网页上和它说话的人、上限。 */
 export interface EvalEnv {
-    /** 在线模型。 */
-    readonly model: ModelPort;
+    /**
+     * 创建在线模型。每次采样的文件库不同，模型要能读出这次采样里的图片，所以每次新建。
+     *
+     * @param files - 这次采样的文件库。
+     * @returns 模型。
+     */
+    readonly createModel: (files: FileLibrary) => ModelPort;
     /** 智能体的人设。 */
     readonly profile: AgentProfile;
     /** 网页上和它说话的人。 */
@@ -54,6 +88,8 @@ export interface Scenario {
     readonly notes?: readonly string[];
     /** 事先已有的对话记录，包括开头的笔记快照；省略时是全新对话。 */
     readonly history?: readonly ModelMessage[];
+    /** 消息带的附件：仓库里的文件路径，相对仓库根目录。 */
+    readonly attachments?: readonly string[];
     /** 这个场景单独统计的检查项。 */
     readonly checks?: readonly Check[];
 }
@@ -130,7 +166,10 @@ export interface Sample {
     readonly sends: readonly SendCall[];
     /** 同一步里既调用查找工具、又用 `send` 结束本轮：没看到查找结果就说完了。 */
     readonly endedBeforeLookup: boolean;
-    /** 对方实际收到的消息，按发出顺序。 */
+    /**
+     * 对方实际收到的消息，按发出顺序。文字原样记录；图片、文件和 HTML 卡片记成
+     * `[图片 名字]`、`[文件 名字]`、`[HTML 卡片 标题]`，后面跟着说明。
+     */
     readonly delivered: readonly string[];
     /** 模型最后写下、没有经过 `send` 的文字；对方看不到。 */
     readonly unsent: string | null;
@@ -169,7 +208,15 @@ export function loadEvalEnv(): EvalEnv {
     const config = loadHostConfig(process.env, process.cwd());
     const { profile, webPerson } = loadProfile(config.profilePath);
     return {
-        model: new OpenAiChatModel(config.model),
+        createModel: (files) => {
+            const images = new ModelImages(files, (message, error) =>
+                console.error(message, error),
+            );
+            return new OpenAiChatModel({
+                ...config.model,
+                imageUrl: (part) => images.dataUrl(part),
+            });
+        },
         profile,
         person: webPerson,
         limits: config.limits,
@@ -210,7 +257,11 @@ export async function runScenario(env: EvalEnv, scenario: Scenario): Promise<Sam
     const at = scenario.at;
     const store = new SqliteCoreStore(':memory:');
     const started = Date.now();
-    const runtime = createRuntime(env, store, () => at + (Date.now() - started));
+    const { runtime, files, scratch } = createRuntime(
+        env,
+        store,
+        () => at + (Date.now() - started),
+    );
     try {
         for (const text of scenario.notes ?? []) {
             store.writeNote({ scope: 'shared', text, sourceRunId: null }, at - 3_600_000);
@@ -231,10 +282,20 @@ export async function runScenario(env: EvalEnv, scenario: Scenario): Promise<Sam
                 }
             }
         }
-        return await say(runtime, store, scenario.message, 'eval-0');
+        const attachments: string[] = [];
+        for (const path of scenario.attachments ?? []) {
+            const file = await files.put({
+                name: basename(path),
+                bytes: readFileSync(resolve(path)),
+                source: 'upload',
+            });
+            attachments.push(file.id);
+        }
+        return await say(runtime, store, scenario.message, 'eval-0', attachments);
     } finally {
         await runtime.stop();
         store.close();
+        await rm(scratch, { recursive: true, force: true });
     }
 }
 
@@ -253,19 +314,20 @@ export async function runSession(
     gapMs: number,
 ): Promise<SampleRun[]> {
     const store = new SqliteCoreStore(':memory:');
-    const runtime = createRuntime(env, store, Date.now);
+    const { runtime, scratch } = createRuntime(env, store, Date.now);
     const runs: SampleRun[] = [];
     try {
         for (const [index, message] of messages.entries()) {
             if (index > 0) {
                 await new Promise((resolve) => setTimeout(resolve, gapMs));
             }
-            runs.push(await say(runtime, store, message, `eval-${index}`));
+            runs.push(await say(runtime, store, message, `eval-${index}`, []));
         }
         return runs;
     } finally {
         await runtime.stop();
         store.close();
+        await rm(scratch, { recursive: true, force: true });
     }
 }
 
@@ -377,12 +439,15 @@ export function before(
     text: string,
 ): { readonly history: readonly ModelMessage[]; readonly at: number } {
     const index = messages.findIndex(
-        (message) => message.role === 'user' && message.content.endsWith(`] ${text}`),
+        (message) => message.role === 'user' && contentText(message.content).endsWith(`] ${text}`),
     );
     if (index < 0) {
         throw new Error(`对话记录里没有这条消息：${text}`);
     }
-    return { history: messages.slice(0, index), at: stampTime(String(messages[index]!.content)) };
+    return {
+        history: messages.slice(0, index),
+        at: stampTime(contentText(messages[index]!.content)),
+    };
 }
 
 /**
@@ -405,24 +470,93 @@ function writtenNotes(message: ModelMessage): string[] {
 }
 
 /**
- * 创建一个连到网页渠道的运行时。
+ * 只记录、不执行的任务执行者。评测看模型会不会派任务、怎么写说明，任务本身不运行。
+ */
+class RecordingTaskRunner implements TaskRunner {
+    /** 执行者名称。 */
+    readonly name = 'eval';
+
+    /** 不需要报告进展。 */
+    attach(_sink: TaskEventSink): void {}
+
+    /**
+     * 记下开始，返回一个假的线程编号。
+     *
+     * @param task - 任务。
+     * @param _input - 输入。
+     * @returns 线程编号。
+     */
+    async start(task: TaskRecord, _input: TaskInput) {
+        return { threadId: `eval-${task.id}` };
+    }
+
+    /**
+     * 任务都还在运行，消息插进当前一轮。
+     *
+     * @returns `steered`。
+     */
+    async continue() {
+        return 'steered' as const;
+    }
+
+    /**
+     * 停止总是成功。
+     *
+     * @returns true。
+     */
+    async stop() {
+        return true;
+    }
+}
+
+/**
+ * 创建一个连到网页渠道的运行时，文件库和工作区放在新的临时目录里。
  *
  * @param env - 评测环境。
  * @param store - 存储。
  * @param now - 取当前时间。
- * @returns 运行时。
+ * @returns 运行时、文件库和临时目录（采样结束后删除）。
  */
-function createRuntime(env: EvalEnv, store: SqliteCoreStore, now: () => number): AgentRuntime {
-    return new AgentRuntime({
+function createRuntime(env: EvalEnv, store: SqliteCoreStore, now: () => number) {
+    const scratch = join(SCRATCH_ROOT, randomUUID());
+    mkdirSync(scratch, { recursive: true });
+    const files = new FileLibrary(store, join(scratch, 'files'));
+    const runtime = new AgentRuntime({
         store,
-        model: env.model,
+        model: env.createModel(files),
         channels: { [WEB_CHANNEL]: new WebChannel(env.person) },
         profile: env.profile,
         limits: env.limits,
         compaction: env.compaction,
+        files,
+        workspaceRoot: join(scratch, 'workspace'),
+        environment: environmentNote(process.env),
+        shellEnv: shellEnvironment(process.env),
+        taskRunner: new RecordingTaskRunner(),
         now,
         logError: (message, error) => console.error(message, error),
     });
+    return { runtime, files, scratch };
+}
+
+/**
+ * 对方收到的一条消息写成一行文字。
+ *
+ * @param outbound - 发送记录。
+ * @returns 文字原样返回；图片、文件和 HTML 卡片写成带种类的一行。
+ */
+function describeOutbound(outbound: OutboundRecord): string {
+    switch (outbound.kind) {
+        case 'text':
+            return outbound.text;
+        case 'html':
+            return `[HTML 卡片 ${outbound.title ?? ''}]`;
+        default: {
+            const label = outbound.kind === 'image' ? '图片' : '文件';
+            const caption = outbound.text ? ` ${outbound.text}` : '';
+            return `[${label} ${outbound.file?.name ?? ''}]${caption}`;
+        }
+    }
 }
 
 /**
@@ -432,6 +566,7 @@ function createRuntime(env: EvalEnv, store: SqliteCoreStore, now: () => number):
  * @param store - 运行时使用的存储。
  * @param text - 消息正文。
  * @param clientMessageId - 去重编号，同一个运行时内不能重复。
+ * @param attachments - 附件的文件编号。
  * @returns 采样和实际使用的提示词。
  * @throws 消息没有触发运行时抛出。
  */
@@ -440,8 +575,14 @@ async function say(
     store: SqliteCoreStore,
     text: string,
     clientMessageId: string,
+    attachments: readonly string[],
 ): Promise<SampleRun> {
-    const event = runtime.receiveMessage({ channel: WEB_CHANNEL, text, clientMessageId });
+    const event = runtime.receiveMessage({
+        channel: WEB_CHANNEL,
+        text,
+        attachments,
+        clientMessageId,
+    });
     await runtime.idle();
     const run = store.listRuns(1)[0];
     if (!run || run.triggerEventId !== event.id) {
@@ -451,7 +592,9 @@ async function say(
     const delivered = store
         .listConversation(WEB_CHANNEL, 1000)
         .flatMap((item) =>
-            item.type === 'outbound' && item.outbound.runId === run.id ? [item.outbound.text] : [],
+            item.type === 'outbound' && item.outbound.runId === run.id
+                ? [describeOutbound(item.outbound)]
+                : [],
         );
     return {
         sample: toSample(run.status, detail.steps, delivered, run.finalText, run.error?.message),
