@@ -169,4 +169,55 @@ describe('qqbot-core HTTP API', () => {
             '/agent/',
         );
     });
+
+    it('stores an uploaded file, attaches it to a message and serves it back sandboxed', async () => {
+        const model = new ScriptedModel().respond(say('收到'));
+        const { base, runtime } = await startHost(model);
+        const html = '<script>alert(1)</script>';
+
+        const upload = await fetch(`${base}/api/agent/v1/files`, {
+            method: 'POST',
+            headers: {
+                'content-type': 'text/html',
+                'x-file-name': encodeURIComponent('页面.html'),
+            },
+            body: html,
+        });
+        const { file } = await upload.json();
+        const sent = await fetch(`${base}/api/agent/v1/messages`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ text: '', attachments: [file.id], clientMessageId: 'up-1' }),
+        });
+        await runtime.idle();
+        const served = await fetch(`${base}/api/agent/v1/files/${file.id}`);
+
+        expect(upload.status).toBe(201);
+        expect(file).toMatchObject({ name: '页面.html', mime: 'text/html', size: html.length });
+        expect(sent.status).toBe(202);
+        expect((await sent.json()).event.attachments).toEqual([file]);
+        expect(served.headers.get('content-security-policy')).toBe('sandbox');
+        expect(served.headers.get('x-content-type-options')).toBe('nosniff');
+        expect(served.headers.get('content-disposition')).toBe(
+            `attachment; filename*=UTF-8''${encodeURIComponent('页面.html')}`,
+        );
+        expect(await served.text()).toBe(html);
+    });
+
+    it('rejects a message that refers to a file that was never uploaded', async () => {
+        const { base } = await startHost(new ScriptedModel());
+
+        const response = await fetch(`${base}/api/agent/v1/messages`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+                text: '看这个',
+                attachments: ['f_00000000'],
+                clientMessageId: 'x',
+            }),
+        });
+
+        expect(response.status).toBe(400);
+        expect((await response.json()).error.code).toBe('unknown_file');
+    });
 });

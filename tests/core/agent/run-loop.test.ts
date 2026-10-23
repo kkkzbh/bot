@@ -124,7 +124,7 @@ describe('agent run loop', () => {
         );
     });
 
-    it('puts persona, conduct and the person speaking first, in that order', async () => {
+    it('puts persona, conduct, the person, channel and environment in that order', async () => {
         const model = new ScriptedModel().respond(say('在'));
         const { runtime, store } = createRuntime(model);
 
@@ -136,8 +136,10 @@ describe('agent run loop', () => {
             'conduct',
             'person',
             'channel',
+            'environment',
         ]);
         expect(context!.sections[0]!.text).toBe('你是小祥。说话简洁。');
+        expect(context!.sections[4]!.text).toMatch(/^工作区：.*tester，相对路径以这里为起点。$/);
         expect(context!.sections[2]!.text).toBe('现在和你说话的是阿明。\n喜欢简短的回答。');
         expect(String(model.requests[0]!.messages[0]!.content)).not.toContain('主人');
     });

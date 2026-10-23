@@ -10,9 +10,12 @@ import {
     type AgentProfile,
     type Person,
 } from './agent/context.js';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AgentLimits } from './agent/limits.js';
 import { modelRunError, runAgentLoop, type AgentLoopResult } from './agent/loop.js';
 import {
+    activeTasksMessage,
     COMPACTION_PROMPT,
     interruptMessage,
     keepFrom,
@@ -23,6 +26,7 @@ import {
     summaryMessage,
     truncationMessage,
 } from './agent/transcript.js';
+import type { FileLibrary } from './files.js';
 import type { ModelMessage, ModelPort } from './model.js';
 import { RunHandle, STOP_REQUESTED, TurnScheduler } from './scheduler/scheduler.js';
 import type {
@@ -30,17 +34,24 @@ import type {
     CoreEventRecord,
     CoreStore,
     DailyUsage,
+    OutboundDraft,
     OutboundRecord,
     RunContext,
     RunError,
     RunRecord,
     RunStepRecord,
     SegmentReason,
+    TaskItemRecord,
+    TaskRecord,
+    TaskTurnRecord,
     TranscriptEntry,
     TranscriptSegment,
 } from './store/types.js';
+import { TaskManager, type TaskRunner } from './tasks.js';
 import { noteTools, sendTool } from './tools/builtin.js';
 import { ToolRegistry, type AgentTool } from './tools/registry.js';
+import { taskTools } from './tools/tasks.js';
+import { workspaceTools } from './tools/workspace.js';
 
 /** 一个对外渠道：负责把智能体的发言送到对方面前。 */
 export interface OutboundChannel {
@@ -66,11 +77,13 @@ export interface OutboundChannel {
  * - `event`：新的入站事件（收到的消息或系统提示）。
  * - `outbound`：新的发送记录，或已有记录的送达状态变化。
  * - `run`：运行开始或结束。
+ * - `task`：任务状态变化，或者有了新的进展（`item`）。
  */
 export type RuntimeUpdate =
     | { readonly type: 'event'; readonly event: CoreEventRecord }
     | { readonly type: 'outbound'; readonly outbound: OutboundRecord }
-    | { readonly type: 'run'; readonly run: RunRecord };
+    | { readonly type: 'run'; readonly run: RunRecord }
+    | { readonly type: 'task'; readonly task: TaskRecord; readonly item: TaskItemRecord | null };
 
 /** 创建运行时需要的部件和配置。 */
 export interface AgentRuntimeOptions {
@@ -86,6 +99,16 @@ export interface AgentRuntimeOptions {
     readonly limits: AgentLimits;
     /** 对话记录的压缩阈值与保留量。 */
     readonly compaction: CompactionOptions;
+    /** 文件库。 */
+    readonly files: FileLibrary;
+    /** 工作区根目录，每个人一个子目录，以人的编号命名。 */
+    readonly workspaceRoot: string;
+    /** 写进系统提示词的运行环境说明，例如系统和可用的命令行工具；工作区路径由运行时补上。 */
+    readonly environment?: string;
+    /** `bash` 使用的环境变量，宿主负责去掉密钥；省略时只给 `PATH`、`HOME`、`LANG`。 */
+    readonly shellEnv?: NodeJS.ProcessEnv;
+    /** 任务执行者；省略时任务工具会报错“没有配置任务执行者”。 */
+    readonly taskRunner?: TaskRunner | null;
     /** 内置工具之外的额外工具，主要用于测试。 */
     readonly extraTools?: readonly AgentTool<any>[];
     /** 取当前时间（毫秒），默认 `Date.now`。 */
@@ -124,6 +147,8 @@ export class AgentRuntime {
     private readonly tools: ToolRegistry;
     /** 运行调度器。 */
     private readonly scheduler: TurnScheduler;
+    /** 任务管理。 */
+    private readonly tasks: TaskManager;
     /** 变化的订阅者。 */
     private readonly listeners = new Set<(update: RuntimeUpdate) => void>();
 
@@ -134,9 +159,20 @@ export class AgentRuntime {
     constructor(private readonly options: AgentRuntimeOptions) {
         this.store = options.store;
         this.now = options.now ?? Date.now;
+        this.tasks = new TaskManager({
+            store: options.store,
+            files: options.files,
+            runner: options.taskRunner ?? null,
+            now: this.now,
+            notify: (channel, text) => this.receiveTaskNotice(channel, text),
+            emit: (task, item) => this.emit({ type: 'task', task, item: item ?? null }),
+            logError: (message, error) => this.logError(message, error),
+        });
         this.tools = new ToolRegistry([
             sendTool,
             ...noteTools(options.store, options.profile.timezone),
+            ...workspaceTools({ shellEnv: options.shellEnv ?? minimalShellEnv() }),
+            ...taskTools(this.tasks),
             ...(options.extraTools ?? []),
         ]);
         this.scheduler = new TurnScheduler({
@@ -154,13 +190,15 @@ export class AgentRuntime {
      * 界面立即收到推送；返回之前把消息提交到磁盘，所以调用方拿到返回值时，消息已经不会因
      * 进程崩溃而丢失。
      *
-     * @param input - `channel` 是渠道，`text` 是正文，`clientMessageId` 是客户端生成的去重编号。
+     * @param input - `channel` 是渠道，`text` 是正文，`attachments` 是已经存进文件库的附件编号，
+     *   `clientMessageId` 是客户端生成的去重编号。
      * @returns 落库的事件。
-     * @throws 渠道没有配置时抛出。
+     * @throws 渠道没有配置，或附件不在文件库里时抛出。
      */
     receiveMessage(input: {
         readonly channel: string;
         readonly text: string;
+        readonly attachments?: readonly string[];
         readonly clientMessageId: string;
     }): CoreEventRecord {
         this.requireChannel(input.channel);
@@ -170,6 +208,7 @@ export class AgentRuntime {
                 channel: input.channel,
                 kind: 'message',
                 text: input.text,
+                attachments: input.attachments ?? [],
                 dedupeKey: `${input.channel}:${input.clientMessageId}`,
             },
             this.now(),
@@ -180,6 +219,54 @@ export class AgentRuntime {
         }
         this.store.flush();
         return event;
+    }
+
+    /**
+     * 读取最近的任务。
+     *
+     * @param limit - 最多返回的条数。
+     * @returns 任务，最近变化的在前。
+     */
+    taskList(limit: number): TaskRecord[] {
+        return this.store.listTasks(limit);
+    }
+
+    /**
+     * 读取一个任务、它的每一轮和最近的进展。
+     *
+     * @param id - 任务编号。
+     * @returns 任务详情；不存在时为 null。
+     */
+    task(id: string): {
+        readonly task: TaskRecord;
+        readonly turns: TaskTurnRecord[];
+        readonly items: TaskItemRecord[];
+    } | null {
+        const task = this.store.getTask(id);
+        if (!task) {
+            return null;
+        }
+        return {
+            task,
+            turns: this.store.listTaskTurns(id),
+            items: this.store.listTaskItems(id, 500),
+        };
+    }
+
+    /**
+     * 停止任务当前的一轮（网页上点了停止）。
+     *
+     * @param id - 任务编号。
+     * @returns 有一轮被停止时为 true。
+     * @throws 任务不存在或没有执行者时抛出。
+     */
+    stopTask(id: string): Promise<boolean> {
+        return this.tasks.stop(id);
+    }
+
+    /** 文件库。 */
+    get files(): FileLibrary {
+        return this.options.files;
     }
 
     /**
@@ -342,6 +429,7 @@ export class AgentRuntime {
             this.emit({ type: 'run', run: finished });
             this.appendSystemEvent(run.channel, 'notice', '服务重启，上一轮没有完成');
         }
+        this.tasks.recover();
         this.store.flush();
         this.scheduler.notify();
     }
@@ -372,10 +460,17 @@ export class AgentRuntime {
         const channel = unclaimed[0]!.channel;
         const batch = unclaimed.filter((event) => event.channel === channel);
         const channelAdapter = this.requireChannel(channel);
+        const workspace = this.workspaceFor(channelAdapter);
         const sections = buildSystemSections({
             profile: this.options.profile,
             person: channelAdapter.person,
             channelLabel: channelAdapter.label,
+            environment: [
+                `工作区：${workspace}，相对路径以这里为起点。`,
+                this.options.environment ?? '',
+            ]
+                .filter(Boolean)
+                .join('\n'),
         });
         const system: ModelMessage = {
             role: 'system',
@@ -402,6 +497,10 @@ export class AgentRuntime {
         try {
             const ready = await this.prepareSegment(run, system, handle.controller.signal);
             segment = ready;
+            const active = this.tasks.activeLines();
+            if (active.length > 0) {
+                this.appendTranscript(ready, run, activeTasksMessage(active));
+            }
             for (const event of claimed) {
                 this.appendTranscript(ready, run, receivedMessage(event, this.timezone));
             }
@@ -424,7 +523,9 @@ export class AgentRuntime {
                     limits: this.options.limits,
                     timezone: this.timezone,
                     now: this.now,
-                    say: (target, text) => this.say(handle, target, text),
+                    workspace,
+                    files: this.options.files,
+                    say: (target, draft) => this.say(handle, target, draft),
                     record: (target, message) => this.appendTranscript(ready, target, message),
                     takeNewMessages: (target) => this.takeNewMessages(target),
                 },
@@ -686,20 +787,52 @@ export class AgentRuntime {
      *
      * @param handle - 当前运行的句柄；运行已失效时登记会失败。
      * @param run - 当前运行。
-     * @param text - 消息正文。
+     * @param draft - 消息内容。
      * @returns 发送记录。
      * @throws 运行已被停止或服务正在停止时抛出，此时不会写入任何记录。
      */
-    private async say(handle: RunHandle, run: RunRecord, text: string): Promise<OutboundRecord> {
+    private async say(
+        handle: RunHandle,
+        run: RunRecord,
+        draft: OutboundDraft,
+    ): Promise<OutboundRecord> {
         handle.assertActive();
         const outbound = this.store.createOutbound(
-            { runId: run.id, channel: run.channel, text },
+            { runId: run.id, channel: run.channel, ...draft },
             this.now(),
         );
         this.emit({ type: 'outbound', outbound });
         this.store.flush();
         await this.requireChannel(run.channel).deliver(outbound);
         return outbound;
+    }
+
+    /**
+     * 任务通知：作为一条来源为 `task` 的未读消息写进对话，唤醒一次运行，并立即提交。
+     *
+     * @param channel - 派出任务的对话。
+     * @param text - 通知正文。
+     */
+    private receiveTaskNotice(channel: string, text: string): void {
+        const { event } = this.store.appendEvent(
+            { source: 'task', channel, kind: 'message', text },
+            this.now(),
+        );
+        this.emit({ type: 'event', event });
+        this.store.flush();
+        this.scheduler.notify();
+    }
+
+    /**
+     * 和一个渠道上的人对话时的工作区，不存在时创建。
+     *
+     * @param channel - 渠道。
+     * @returns 工作区的绝对路径。
+     */
+    private workspaceFor(channel: OutboundChannel): string {
+        const dir = join(this.options.workspaceRoot, channel.person.id);
+        mkdirSync(dir, { recursive: true });
+        return dir;
     }
 
     /**
@@ -793,4 +926,14 @@ function runEndError(result: AgentLoopResult, handle: RunHandle): RunError | nul
     return handle.abortReason === STOP_REQUESTED
         ? { code: 'stop_requested', message: '对方停止了本轮' }
         : { code: 'shutdown', message: '服务停止，本轮中断' };
+}
+
+/**
+ * 没有提供 `bash` 环境变量时使用的最小环境。
+ *
+ * @returns 只含 `PATH`、`HOME`、`LANG` 的环境变量。
+ */
+function minimalShellEnv(): NodeJS.ProcessEnv {
+    const { PATH, HOME, LANG } = process.env;
+    return { PATH, HOME, LANG };
 }

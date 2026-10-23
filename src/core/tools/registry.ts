@@ -4,8 +4,9 @@
  * 工具用 zod 描述参数：同一份描述既转成 JSON Schema 交给模型，也用来校验模型给出的参数。
  */
 import { z } from 'zod/v4';
-import type { ModelToolCall, ModelToolSpec } from '../model.js';
-import type { OutboundRecord, RunRecord } from '../store/types.js';
+import type { FileLibrary } from '../files.js';
+import type { ContentPart, ModelToolCall, ModelToolSpec } from '../model.js';
+import type { OutboundDraft, OutboundRecord, RunRecord } from '../store/types.js';
 
 /** 工具执行时能用到的运行环境。 */
 export interface ToolContext {
@@ -15,21 +16,30 @@ export interface ToolContext {
     readonly signal: AbortSignal;
     /** 取当前时间（毫秒），测试中可以替换。 */
     readonly now: () => number;
+    /** 和当前这个人对话时的工作区目录，相对路径以它为起点。 */
+    readonly workspace: string;
+    /** 文件库。 */
+    readonly files: FileLibrary;
 
     /**
      * 向当前运行的渠道发出一条消息。对外说话只能经过这里。
      *
-     * @param text - 消息正文。
+     * @param draft - 消息内容。
      * @returns 新建的发送记录。
      * @throws 运行已经被取代或服务正在停止时抛出，过时的运行不能再说话。
      */
-    say(text: string): Promise<OutboundRecord>;
+    say(draft: OutboundDraft): Promise<OutboundRecord>;
 }
+
+/** 工具结果里附带的一张图片。 */
+export type ToolImage = Extract<ContentPart, { type: 'image' }>;
 
 /** 工具执行的结果。 */
 export interface ToolOutcome {
     /** 交回给模型的工具结果文本。 */
     readonly content: string;
+    /** 附带交给模型看的图片，例如 `read` 读出的图片。 */
+    readonly images?: readonly ToolImage[];
     /** 为 true 时，本次调用后直接结束运行，不再调用模型。 */
     readonly endTurn?: boolean;
 }
@@ -72,6 +82,8 @@ export function defineTool<T>(tool: AgentTool<T>): AgentTool<T> {
 export interface ToolInvocation {
     /** 交回给模型的内容；失败时是错误说明。 */
     readonly content: string;
+    /** 附带交给模型看的图片；失败时为空数组。 */
+    readonly images: readonly ToolImage[];
     /** 是否在本次调用后结束运行。 */
     readonly endTurn: boolean;
     /**
@@ -131,7 +143,12 @@ export class ToolRegistry {
         const tool = this.tools.get(call.name);
         if (!tool) {
             const message = `工具 ${call.name} 不存在。`;
-            return { content: message, endTurn: false, error: { code: 'unknown_tool', message } };
+            return {
+                content: message,
+                images: [],
+                endTurn: false,
+                error: { code: 'unknown_tool', message },
+            };
         }
         let raw: unknown;
         try {
@@ -140,6 +157,7 @@ export class ToolRegistry {
             const message = `工具 ${call.name} 的参数不是合法 JSON。`;
             return {
                 content: message,
+                images: [],
                 endTurn: false,
                 error: { code: 'invalid_arguments', message },
             };
@@ -149,17 +167,28 @@ export class ToolRegistry {
             const message = `工具 ${call.name} 的参数不符合要求：${z.prettifyError(parsed.error)}`;
             return {
                 content: message,
+                images: [],
                 endTurn: false,
                 error: { code: 'invalid_arguments', message },
             };
         }
         try {
             const outcome = await tool.execute(parsed.data, context);
-            return { content: outcome.content, endTurn: outcome.endTurn === true, error: null };
+            return {
+                content: outcome.content,
+                images: outcome.images ?? [],
+                endTurn: outcome.endTurn === true,
+                error: null,
+            };
         } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
             const message = `工具 ${call.name} 执行失败：${reason}`;
-            return { content: message, endTurn: false, error: { code: 'tool_failed', message } };
+            return {
+                content: message,
+                images: [],
+                endTurn: false,
+                error: { code: 'tool_failed', message },
+            };
         }
     }
 }

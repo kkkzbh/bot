@@ -2,12 +2,15 @@
  * qqbot-core 进程入口：读取配置，组装存储、模型、渠道和运行时，启动 HTTP 服务，
  * 收到 SIGINT 或 SIGTERM 时优雅退出。
  */
+import { FileLibrary } from '../core/files.js';
 import { AgentRuntime } from '../core/runtime.js';
 import { WEB_CHANNEL, WebChannel } from './channels/web.js';
-import { loadHostConfig, loadProfile } from './config.js';
+import { environmentNote, loadHostConfig, loadProfile, shellEnvironment } from './config.js';
 import { createHttpServer } from './http.js';
+import { ModelImages } from './images.js';
 import { OpenAiChatModel } from './model/openai-chat.js';
 import { SqliteCoreStore } from './sqlite-store.js';
+import { CodexTaskRunner } from './tasks/codex.js';
 
 /**
  * 输出一行带 `[qqbot-core]` 前缀的日志。
@@ -40,13 +43,24 @@ async function main(): Promise<void> {
     const store = new SqliteCoreStore(config.databasePath, {
         onCommitError: (error) => log('error', 'database commit failed', error),
     });
+    const files = new FileLibrary(store, config.filesDir);
+    const images = new ModelImages(files, (message, error) => log('error', message, error));
+    const shellEnv = shellEnvironment(process.env);
+    const codex = config.codex
+        ? new CodexTaskRunner({ ...config.codex, env: shellEnv, log })
+        : null;
     const runtime = new AgentRuntime({
         store,
-        model: new OpenAiChatModel(config.model),
+        model: new OpenAiChatModel({ ...config.model, imageUrl: (part) => images.dataUrl(part) }),
         channels: { [WEB_CHANNEL]: new WebChannel(webPerson) },
         profile,
         limits: config.limits,
         compaction: config.compaction,
+        files,
+        workspaceRoot: config.workspaceDir,
+        environment: environmentNote(process.env),
+        shellEnv,
+        taskRunner: codex,
         logError: (message, error) => log('error', message, error),
     });
     const server = createHttpServer({
@@ -59,7 +73,11 @@ async function main(): Promise<void> {
         server.listen(config.port, config.host, () => resolve());
     });
     const url = `http://${config.host}:${config.port}/agent/`;
-    log('info', `listening on ${url} model=${config.model.model} data=${config.dataDir}`);
+    const tasks = config.codex ? `codex:${config.codex.model}/${config.codex.effort}` : 'off';
+    log(
+        'info',
+        `listening on ${url} model=${config.model.model} tasks=${tasks} data=${config.dataDir}`,
+    );
     runtime.recover();
 
     let stopping = false;
@@ -73,6 +91,7 @@ async function main(): Promise<void> {
         server.close();
         server.closeAllConnections();
         await runtime.stop();
+        codex?.close();
         store.close();
         process.exit(0);
     };

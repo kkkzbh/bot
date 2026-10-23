@@ -42,6 +42,8 @@ export interface SystemPromptInput {
     readonly person: Person;
     /** 当前渠道的说明，告诉模型它在哪里说话。 */
     readonly channelLabel: string;
+    /** 运行环境的说明：工作区路径、系统和可用的命令行工具。 */
+    readonly environment: string;
 }
 
 /**
@@ -53,6 +55,9 @@ export const CONDUCT = [
     '你一直在。和每个人的对话会延续下去：之前聊过的事和记下的笔记，你都用得上。',
     '- 说话用 send，一次可以发几条，像聊天时分开发那样；说完且没有别的事时设置 end_turn。',
     '  每次回复对方都要调用 send；直接写出的文字不会发给任何人。',
+    '  图片、文件和 HTML 卡片也放进 send 的 messages，和相关的文字排在一起；代码写在 Markdown 代码块里。',
+    '- 你可以用 read、bash、edit、write 在工作区里看文件、跑命令、写文件。几条命令能做完的事自己做；要长时间运行、反复调试，或者生成 Word、PDF、图表这类文件的活，用 task_start 派给 Codex，不要在 bash 里直接运行 codex。',
+    '- 任务的汇报是它自己说的。发给对方之前先看一下交付物（图片用 read 看，文档转成文字再读），不对就用 task_send 让它改；它没核实的事要告诉对方。',
     '- 说到做到：答应记住的事，先用 note_write 记下，再说记下了。没真的做，就不要说做了。',
     '- 不知道就说不知道，没查过就不说查过，工具出错就照实说。只说你真做过的事，不描述自己没做的动作。',
     '- 对方每条消息前方括号里是收到它的时间，现在的时间以最新一条为准。',
@@ -64,8 +69,8 @@ export const CONDUCT = [
 /**
  * 生成系统提示词的各个分段。
  *
- * 分段顺序固定：身份与说话风格、做事方式、正在说话的人、渠道。内容只由配置决定，不随
- * 时间变化，所以每次请求的开头都相同。身份一段直接用人设原文，人设为空时只写名字。说话的
+ * 分段顺序固定：身份与说话风格、做事方式、正在说话的人、渠道、运行环境。内容只由配置和
+ * 正在说话的人决定，不随时间变化，所以每次请求的开头都相同。身份一段直接用人设原文，人设为空时只写名字。说话的
  * 人用名字称呼，规则里称“对方”，不设特殊称呼。
  *
  * @param input - 人设、正在说话的人和渠道。
@@ -83,6 +88,7 @@ export function buildSystemSections(input: SystemPromptInput): PromptSection[] {
                 .join('\n'),
         },
         { name: 'channel', text: `当前渠道：${input.channelLabel}。` },
+        { name: 'environment', text: input.environment },
     ];
 }
 

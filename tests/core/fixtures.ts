@@ -1,12 +1,16 @@
 /**
  * 外循环测试共用的替身与辅助函数：按剧本回答的模型、记录投递的渠道、内存数据库上的运行时。
  */
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import type { AgentProfile, Person } from '../../src/core/agent/context.js';
-import type {
-    ModelPort,
-    ModelRequest,
-    ModelResponse,
-    ModelToolCall,
+import { FileLibrary } from '../../src/core/files.js';
+import {
+    contentText,
+    type ModelPort,
+    type ModelRequest,
+    type ModelResponse,
+    type ModelToolCall,
 } from '../../src/core/model.js';
 import {
     AgentRuntime,
@@ -15,6 +19,7 @@ import {
 } from '../../src/core/runtime.js';
 import type { OutboundRecord } from '../../src/core/store/types.js';
 import { SqliteCoreStore } from '../../src/host/sqlite-store.js';
+import { createTemporaryDirectory } from '../support/temporary-directory.js';
 
 /** 测试用的人设，时区固定为上海。 */
 export const PROFILE: AgentProfile = {
@@ -169,20 +174,25 @@ export class RecordingChannel implements OutboundChannel {
 }
 
 /**
- * 在内存数据库上创建运行时，渠道名为 `web`。
+ * 在内存数据库上创建运行时，渠道名为 `web`。文件库和工作区放在 `.runtime/tmp/` 下一个新的
+ * 临时目录里，用例结束后删除。
  *
  * @param model - 要使用的模型，通常是 {@link ScriptedModel}。
  * @param overrides - 覆盖默认配置。
- * @returns 运行时、存储和记录投递的渠道。
+ * @returns 运行时、存储、记录投递的渠道、文件库和临时目录。
  */
 export function createRuntime(model: ModelPort, overrides: Partial<AgentRuntimeOptions> = {}) {
     const store = new SqliteCoreStore(':memory:');
     const channel = new RecordingChannel();
+    const root = createTemporaryDirectory('core-runtime-');
+    const files = new FileLibrary(store, join(root, 'files'));
     const runtime = new AgentRuntime({
         store,
         model,
         channels: { web: channel },
         profile: PROFILE,
+        files,
+        workspaceRoot: join(root, 'workspace'),
         limits: {
             maxSteps: 8,
             maxOutputTokens: 1024,
@@ -192,7 +202,9 @@ export function createRuntime(model: ModelPort, overrides: Partial<AgentRuntimeO
         compaction: { thresholdTokens: 100_000, keepTokens: 4_000 },
         ...overrides,
     });
-    return { runtime, store, channel };
+    const workspace = join(root, 'workspace', PERSON.id);
+    mkdirSync(workspace, { recursive: true });
+    return { runtime, store, channel, files, root, workspace };
 }
 
 /** 客户端消息编号的计数器。 */
@@ -227,8 +239,9 @@ const TIME_STAMP = /^\[[^\]]*\d{2}:\d{2}\] /;
 export function conversationOf(request: ModelRequest): string[] {
     const lines: string[] = [];
     for (const message of request.messages) {
-        if (message.role === 'user' && !message.content.startsWith('<system-reminder>')) {
-            lines.push(`user: ${message.content.replace(TIME_STAMP, '')}`);
+        const text = contentText(message.content);
+        if (message.role === 'user' && !text.startsWith('<system-reminder>')) {
+            lines.push(`user: ${text.replace(TIME_STAMP, '')}`);
         }
         if (message.role !== 'assistant') {
             continue;

@@ -1,8 +1,8 @@
 /**
  * 读取宿主配置：环境变量决定端口、数据目录、模型和各项上限，人设文件决定智能体是谁。
  */
-import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { delimiter, join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod/v4';
 import type { AgentProfile, Person } from '../core/agent/context.js';
@@ -29,6 +29,11 @@ const integer = (fallback: number, min = 1) => z.coerce.number().int().min(min).
  *   `QQBOT_CORE_DAILY_TOKEN_LIMIT`：主智能体循环的上限。
  * - `QQBOT_CORE_COMPACT_TOKENS`、`QQBOT_CORE_COMPACT_KEEP_TOKENS`：对话记录的压缩阈值，以及压缩时
  *   原样保留的最近几轮的上限（估算 tokens）。
+ * - `QQBOT_CORE_TASKS`：任务执行者，`codex` 或 `off`。
+ * - `QQBOT_CORE_CODEX_BIN`、`QQBOT_CORE_CODEX_MODEL`、`QQBOT_CORE_CODEX_EFFORT`：Codex 可执行文件、
+ *   模型和推理强度。目标是 `gpt-6.1-luna`，但本机登录的 ChatGPT 账号不支持，先用 `gpt-6-luna`。
+ * - `QQBOT_CORE_CODEX_SANDBOX`：Codex 执行命令的沙箱，`danger-full-access`（缺省，本机 Codex 的
+ *   沙箱建不起来）或 `workspace-write`。
  */
 const envSchema = z.object({
     QQBOT_CORE_HOST: z.string().default('127.0.0.1'),
@@ -45,7 +50,30 @@ const envSchema = z.object({
     QQBOT_CORE_DAILY_TOKEN_LIMIT: integer(2_000_000),
     QQBOT_CORE_COMPACT_TOKENS: integer(24_000),
     QQBOT_CORE_COMPACT_KEEP_TOKENS: integer(6_000),
+    QQBOT_CORE_TASKS: z.enum(['codex', 'off']).default('codex'),
+    QQBOT_CORE_CODEX_BIN: z.string().min(1).default('codex'),
+    QQBOT_CORE_CODEX_MODEL: z.string().min(1).default('gpt-6-luna'),
+    QQBOT_CORE_CODEX_EFFORT: z.string().min(1).default('high'),
+    QQBOT_CORE_CODEX_SANDBOX: z
+        .enum(['danger-full-access', 'workspace-write'])
+        .default('danger-full-access'),
 });
+
+/** 名字里带这些词的环境变量当作密钥，不传给 `bash` 和 Codex。 */
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|PASSWD|COOKIE|CREDENTIAL|SESSION/i;
+
+/** 系统提示词里列出的命令行工具，只列本机找得到的。 */
+const LISTED_TOOLS = [
+    'pdftotext',
+    'pdftoppm',
+    'pandoc',
+    'libreoffice',
+    'python3',
+    'magick',
+    'git',
+    'curl',
+    'jq',
+] as const;
 
 /** 人设文件里的一个人。 */
 const personSchema = z.object({
@@ -105,6 +133,21 @@ export interface HostConfig {
     readonly profilePath: string;
     /** 网页构建产物目录。 */
     readonly webDir: string;
+    /** 文件库目录，位于数据目录下的 `files`。 */
+    readonly filesDir: string;
+    /** 工作区根目录，位于数据目录下的 `workspace`，每个人一个子目录。 */
+    readonly workspaceDir: string;
+    /** Codex 任务执行者的配置；关闭时为 null。 */
+    readonly codex: {
+        /** 可执行文件。 */
+        readonly bin: string;
+        /** 模型名。 */
+        readonly model: string;
+        /** 推理强度。 */
+        readonly effort: string;
+        /** 执行命令的沙箱。 */
+        readonly sandbox: 'danger-full-access' | 'workspace-write';
+    } | null;
     /** 模型服务配置，见 `OpenAiChatModel`。 */
     readonly model: {
         /** 以 `/v1` 结尾的服务地址。 */
@@ -144,6 +187,17 @@ export function loadHostConfig(env: NodeJS.ProcessEnv, moduleDir: string): HostC
         databasePath: join(dataDir, 'core.db'),
         profilePath: join(dataDir, 'profile.yaml'),
         webDir: resolve(values.QQBOT_CORE_WEB_DIR ?? join(moduleDir, 'web')),
+        filesDir: join(dataDir, 'files'),
+        workspaceDir: join(dataDir, 'workspace'),
+        codex:
+            values.QQBOT_CORE_TASKS === 'codex'
+                ? {
+                      bin: values.QQBOT_CORE_CODEX_BIN,
+                      model: values.QQBOT_CORE_CODEX_MODEL,
+                      effort: values.QQBOT_CORE_CODEX_EFFORT,
+                      sandbox: values.QQBOT_CORE_CODEX_SANDBOX,
+                  }
+                : null,
         model: {
             baseUrl: values.QQBOT_CORE_MODEL_BASE_URL,
             model: values.QQBOT_CORE_MODEL,
@@ -161,6 +215,41 @@ export function loadHostConfig(env: NodeJS.ProcessEnv, moduleDir: string): HostC
             keepTokens: values.QQBOT_CORE_COMPACT_KEEP_TOKENS,
         },
     };
+}
+
+/**
+ * `bash` 和 Codex 使用的环境变量：继承宿主的环境，但去掉 qqbot 自己的配置（`QQBOT_` 开头，
+ * 包括从 `.env.local` 读入的模型密钥）和名字像密钥的变量。命令的输出会写进对话记录和活动页，
+ * 不能把密钥带出来。
+ *
+ * @param env - 宿主的环境变量。
+ * @returns 去掉密钥后的环境变量。
+ */
+export function shellEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+    const result: NodeJS.ProcessEnv = {};
+    for (const [name, value] of Object.entries(env)) {
+        if (name.startsWith('QQBOT_') || SECRET_NAME.test(name)) {
+            continue;
+        }
+        result[name] = value;
+    }
+    return result;
+}
+
+/**
+ * 写进系统提示词的运行环境说明：系统和本机找得到的命令行工具。
+ *
+ * @param env - 环境变量，用 `PATH` 查找工具。
+ * @returns 例如 `系统：Linux。可用的命令行工具：pdftotext、pandoc、python3。`。
+ */
+export function environmentNote(env: NodeJS.ProcessEnv): string {
+    const dirs = (env.PATH ?? '').split(delimiter).filter(Boolean);
+    const found = LISTED_TOOLS.filter((tool) => dirs.some((dir) => existsSync(join(dir, tool))));
+    const system = process.platform === 'linux' ? 'Linux' : process.platform;
+    return [
+        `系统：${system}。`,
+        found.length > 0 ? `可用的命令行工具：${found.join('、')}。` : '',
+    ].join('');
 }
 
 /**

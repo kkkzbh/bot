@@ -16,22 +16,70 @@ export interface ModelToolCall {
 }
 
 /**
+ * 消息里的一部分内容。
+ *
+ * - `text`：文字。
+ * - `image`：文件库里的一张图片，只记文件编号。交给模型之前由宿主读出图片，必要时缩小；
+ *   同一个文件每次读出的结果相同，对话记录因此不变，提示词缓存照常命中。
+ */
+export type ContentPart =
+    | { readonly type: 'text'; readonly text: string }
+    | { readonly type: 'image'; readonly fileId: string; readonly mime: string };
+
+/** 用户消息和工具结果的内容：纯文字，或者文字和图片混排。 */
+export type MessageContent = string | readonly ContentPart[];
+
+/**
  * 发给模型的一条消息。
  *
  * - `system`：系统提示词。
- * - `user`：对方说的话。
+ * - `user`：对方说的话，可以带图片。
  * - `assistant`：智能体之前的输出，可以带工具调用。
- * - `tool`：工具执行结果，`toolCallId` 对应 {@link ModelToolCall.id}。
+ * - `tool`：工具执行结果，`toolCallId` 对应 {@link ModelToolCall.id}；可以带图片，例如 `read`
+ *   读出的图片。
  */
 export type ModelMessage =
     | { readonly role: 'system'; readonly content: string }
-    | { readonly role: 'user'; readonly content: string }
+    | { readonly role: 'user'; readonly content: MessageContent }
     | {
           readonly role: 'assistant';
           readonly content: string | null;
           readonly toolCalls?: readonly ModelToolCall[];
       }
-    | { readonly role: 'tool'; readonly toolCallId: string; readonly content: string };
+    | { readonly role: 'tool'; readonly toolCallId: string; readonly content: MessageContent };
+
+/**
+ * 取出消息内容里的文字，图片记作 `[图片]`。用于估算长度、判断系统说明和显示摘要。
+ *
+ * @param content - 消息内容；助手消息没有文字时为 null。
+ * @returns 文字；没有内容时为空字符串。
+ */
+export function contentText(content: MessageContent | null): string {
+    if (content === null) {
+        return '';
+    }
+    if (typeof content === 'string') {
+        return content;
+    }
+    return content.map((part) => (part.type === 'text' ? part.text : '[图片]')).join('\n');
+}
+
+/**
+ * 取出消息内容里的图片。
+ *
+ * @param content - 消息内容。
+ * @returns 图片部分；纯文字或没有内容时为空数组。
+ */
+export function contentImages(
+    content: MessageContent | null,
+): Extract<ContentPart, { type: 'image' }>[] {
+    if (content === null || typeof content === 'string') {
+        return [];
+    }
+    return content.filter(
+        (part): part is Extract<ContentPart, { type: 'image' }> => part.type === 'image',
+    );
+}
 
 /** 提供给模型的工具说明。 */
 export interface ModelToolSpec {

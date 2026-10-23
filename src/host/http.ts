@@ -4,18 +4,28 @@
  * 接口：
  * - `GET /status`：模型名、今日用量和上限。
  * - `GET /conversation?limit=`：网页渠道最近的对话。
- * - `POST /messages`：网页上的人发消息，请求体 `{ text, clientMessageId }`，返回 202。
+ * - `POST /messages`：网页上的人发消息，请求体 `{ text, attachments?, clientMessageId }`，返回 202；
+ *   `attachments` 是先上传得到的文件编号。
+ * - `POST /files`：上传一个文件，请求体是文件内容，`content-type` 是文件类型，`x-file-name` 是
+ *   URL 编码的文件名，返回 `{ file }`。
+ * - `GET /files/:id`：读取文件库里的文件；`?download=1` 时作为附件下载。
  * - `POST /outbound/:id/ack`：页面确认一条消息已经显示。
  * - `POST /interrupt`：停止当前运行，返回 `{ interrupted }` 表示是否有运行被停止。
  * - `GET /runs?limit=&before=`：运行列表，带触发消息的正文。
  * - `GET /runs/:id`：一次运行及其步骤。
+ * - `GET /tasks`：最近的任务。
+ * - `GET /tasks/:id`：一个任务、它的每一轮和最近的进展。
+ * - `POST /tasks/:id/stop`：停止任务当前的一轮。
  * - `GET /stream`：SSE 实时推送运行时的变化。
  *
  * 出错时返回 `{ error: { code, message } }`。
  */
-import { createReadStream, statSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { createReadStream, createWriteStream, statSync } from 'node:fs';
+import { mkdir, unlink } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { z } from 'zod/v4';
 import type { AgentRuntime, RuntimeUpdate } from '../core/runtime.js';
 import { WEB_CHANNEL } from './channels/web.js';
@@ -24,16 +34,37 @@ import { WEB_CHANNEL } from './channels/web.js';
 const API = '/api/agent/v1';
 /** 网页路径前缀。 */
 const UI = '/agent';
-/** 请求体的最大字节数。 */
+/** JSON 请求体的最大字节数。 */
 const MAX_BODY_BYTES = 64 * 1024;
+/** 上传文件的最大字节数，和一次 `send` 的附件总量上限一致。 */
+const MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
+/** 浏览器里可以直接打开的文件类型；其他类型一律作为附件下载。 */
+const INLINE_TYPES = new Set([
+    'image/png',
+    'image/jpeg',
+    'image/gif',
+    'image/webp',
+    'image/bmp',
+    'application/pdf',
+    'text/plain',
+    'audio/mpeg',
+    'audio/ogg',
+    'audio/wav',
+    'video/mp4',
+]);
 /** SSE 心跳间隔（毫秒），防止连接被中间代理判定空闲而断开。 */
 const HEARTBEAT_MS = 25_000;
 
-/** `POST /messages` 的请求体：消息正文和客户端生成的去重编号。 */
-const messageBody = z.object({
-    text: z.string().trim().min(1).max(8000),
-    clientMessageId: z.string().trim().min(1).max(100),
-});
+/** `POST /messages` 的请求体：消息正文、附件和客户端生成的去重编号。正文和附件至少有一样。 */
+const messageBody = z
+    .object({
+        text: z.string().trim().max(8000),
+        attachments: z.array(z.string().trim().min(1).max(40)).max(10).default([]),
+        clientMessageId: z.string().trim().min(1).max(100),
+    })
+    .refine((body) => body.text.length > 0 || body.attachments.length > 0, {
+        message: '消息正文和附件不能都为空',
+    });
 
 /** 静态文件扩展名对应的 Content-Type。 */
 const CONTENT_TYPES: Record<string, string> = {
@@ -148,12 +179,51 @@ export function createHttpServer(options: HttpServerOptions): Server {
             if (!body.success) {
                 throw new HttpError(400, 'invalid_body', z.prettifyError(body.error));
             }
+            for (const fileId of body.data.attachments) {
+                if (!runtime.files.get(fileId)) {
+                    throw new HttpError(400, 'unknown_file', `文件 ${fileId} 不存在，请重新上传`);
+                }
+            }
             const event = runtime.receiveMessage({
                 channel: WEB_CHANNEL,
                 text: body.data.text,
+                attachments: body.data.attachments,
                 clientMessageId: body.data.clientMessageId,
             });
             sendJson(res, 202, { event });
+            return;
+        }
+        if (method === 'POST' && route === '/files') {
+            sendJson(res, 201, { file: await receiveUpload(req) });
+            return;
+        }
+        const fileRoute = /^\/files\/([^/]+)$/.exec(route);
+        if (method === 'GET' && fileRoute) {
+            serveFile(res, decodeURIComponent(fileRoute[1]!), url.searchParams.has('download'));
+            return;
+        }
+        if (method === 'GET' && route === '/tasks') {
+            const limit = boundedInt(url.searchParams.get('limit'), 50, 200);
+            sendJson(res, 200, { tasks: runtime.taskList(limit) });
+            return;
+        }
+        const taskRoute = /^\/tasks\/([^/]+)$/.exec(route);
+        if (method === 'GET' && taskRoute) {
+            const detail = runtime.task(decodeURIComponent(taskRoute[1]!));
+            if (!detail) {
+                throw new HttpError(404, 'not_found', '任务不存在');
+            }
+            sendJson(res, 200, detail);
+            return;
+        }
+        const stopRoute = /^\/tasks\/([^/]+)\/stop$/.exec(route);
+        if (method === 'POST' && stopRoute) {
+            await readJson(req);
+            const id = decodeURIComponent(stopRoute[1]!);
+            if (!runtime.task(id)) {
+                throw new HttpError(404, 'not_found', '任务不存在');
+            }
+            sendJson(res, 200, { stopped: await runtime.stopTask(id) });
             return;
         }
         if (method === 'POST' && route === '/interrupt') {
@@ -199,6 +269,79 @@ export function createHttpServer(options: HttpServerOptions): Server {
             return;
         }
         throw new HttpError(404, 'not_found', '接口不存在');
+    }
+
+    /**
+     * 接收上传的文件：先写到文件库目录下的临时文件，再登记进文件库。
+     *
+     * @param req - 请求，正文是文件内容。
+     * @returns 新的文件记录。
+     * @throws `HttpError` 跨站请求（403）、没有文件名（400）或超过 512 MB（413）时抛出。
+     */
+    async function receiveUpload(req: IncomingMessage) {
+        assertSameOrigin(req);
+        const rawName = String(req.headers['x-file-name'] ?? '');
+        let name: string;
+        try {
+            name = decodeURIComponent(rawName).trim();
+        } catch {
+            throw new HttpError(400, 'invalid_name', '文件名无效');
+        }
+        if (!name) {
+            throw new HttpError(400, 'missing_name', '缺少文件名');
+        }
+        const declared = Number(req.headers['content-length'] ?? 0);
+        if (declared > MAX_UPLOAD_BYTES) {
+            throw new HttpError(413, 'file_too_large', '文件超过 512 MB');
+        }
+        const incoming = join(runtime.files.root, 'incoming');
+        await mkdir(incoming, { recursive: true });
+        const temporary = join(incoming, randomUUID());
+        let size = 0;
+        try {
+            await pipeline(
+                req,
+                async function* (source) {
+                    for await (const chunk of source) {
+                        size += (chunk as Buffer).length;
+                        if (size > MAX_UPLOAD_BYTES) {
+                            throw new HttpError(413, 'file_too_large', '文件超过 512 MB');
+                        }
+                        yield chunk;
+                    }
+                },
+                createWriteStream(temporary),
+            );
+            return await runtime.files.put({ path: temporary, name, source: 'upload' });
+        } finally {
+            await unlink(temporary).catch(() => {});
+        }
+    }
+
+    /**
+     * 提供文件库里的文件。所有文件都带 `CSP: sandbox` 和 `nosniff`，即使是 HTML 也不会在本站
+     * 运行脚本；不在白名单里的类型一律作为附件下载。
+     *
+     * @param res - 响应。
+     * @param id - 文件编号。
+     * @param download - 是否作为附件下载。
+     * @throws `HttpError` 文件不存在时抛出 404。
+     */
+    function serveFile(res: ServerResponse, id: string, download: boolean): void {
+        const file = runtime.files.get(id);
+        if (!file) {
+            throw new HttpError(404, 'not_found', '文件不存在');
+        }
+        const inline = !download && INLINE_TYPES.has(file.mime);
+        res.writeHead(200, {
+            'content-type': file.mime === 'text/plain' ? 'text/plain; charset=utf-8' : file.mime,
+            'content-length': file.size,
+            'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+            'content-security-policy': 'sandbox',
+            'x-content-type-options': 'nosniff',
+            'cache-control': 'private, max-age=31536000, immutable',
+        });
+        createReadStream(runtime.files.path(file)).pipe(res);
     }
 
     /**
@@ -255,6 +398,8 @@ function serializeUpdate(update: RuntimeUpdate): unknown {
             };
         case 'run':
             return { type: 'run', run: update.run };
+        case 'task':
+            return { type: 'task', task: update.task, item: update.item };
     }
 }
 

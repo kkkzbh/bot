@@ -17,12 +17,22 @@ import type {
     CoreEventRecord,
     CoreStore,
     DailyUsage,
+    FileRecord,
     NewEvent,
+    NewFile,
     NewRun,
     NewRunPrompt,
     NewRunStep,
+    NewTaskItem,
     NoteRecord,
+    OutboundDraft,
     OutboundRecord,
+    TaskDeliverable,
+    TaskItemRecord,
+    TaskRecord,
+    TaskReport,
+    TaskTurnFinish,
+    TaskTurnRecord,
     PromptSection,
     RunError,
     RunFinish,
@@ -55,6 +65,11 @@ type Row = Record<string, SQLInputValue>;
  *   - `core_transcript_segment`、`core_transcript`：每段对话只追加的对话记录，按段落保存
  *     交给模型的每条消息，压缩时开始新段落。
  *   - `core_run_prompt`：每次运行引用的分段、工具说明和段落。
+ * - 第 2 条（2026-10-23）：多类消息和任务委派。
+ *   - `core_file`：文件库的元数据，内容由 `FileLibrary` 按哈希存在磁盘上。
+ *   - `core_event.attachments`：消息附件的文件编号（JSON 数组）。
+ *   - `core_outbound.kind`、`title`、`file_id`：发出的消息的种类、HTML 卡片标题和文件。
+ *   - `core_task`、`core_task_turn`、`core_task_item`：派出去的任务、每一轮和过程中的进展。
  */
 const MIGRATIONS: readonly string[] = [
     `
@@ -171,6 +186,65 @@ const MIGRATIONS: readonly string[] = [
         segment_id TEXT NOT NULL REFERENCES core_transcript_segment (id)
     );
     `,
+    `
+    CREATE TABLE core_file (
+        id TEXT PRIMARY KEY,
+        sha256 TEXT NOT NULL,
+        name TEXT NOT NULL,
+        mime TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        source TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+    );
+    CREATE INDEX core_file_sha256 ON core_file (sha256);
+
+    ALTER TABLE core_event ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]';
+
+    ALTER TABLE core_outbound ADD COLUMN kind TEXT NOT NULL DEFAULT 'text';
+    ALTER TABLE core_outbound ADD COLUMN title TEXT;
+    ALTER TABLE core_outbound ADD COLUMN file_id TEXT REFERENCES core_file (id);
+
+    CREATE TABLE core_task (
+        id TEXT PRIMARY KEY,
+        channel TEXT NOT NULL,
+        title TEXT NOT NULL,
+        brief TEXT NOT NULL,
+        runner TEXT NOT NULL,
+        thread_id TEXT,
+        status TEXT NOT NULL,
+        dir TEXT NOT NULL,
+        created_by_run_id TEXT NOT NULL REFERENCES core_run (id),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    CREATE INDEX core_task_updated ON core_task (updated_at);
+
+    CREATE TABLE core_task_turn (
+        task_id TEXT NOT NULL REFERENCES core_task (id),
+        seq INTEGER NOT NULL,
+        input TEXT NOT NULL,
+        status TEXT NOT NULL,
+        started_at INTEGER NOT NULL,
+        ended_at INTEGER,
+        final_text TEXT,
+        report TEXT,
+        deliverables TEXT NOT NULL DEFAULT '[]',
+        error TEXT,
+        tokens_in INTEGER NOT NULL DEFAULT 0,
+        tokens_out INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (task_id, seq)
+    );
+
+    CREATE TABLE core_task_item (
+        task_id TEXT NOT NULL REFERENCES core_task (id),
+        seq INTEGER NOT NULL,
+        turn_seq INTEGER NOT NULL,
+        at INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        text TEXT NOT NULL,
+        PRIMARY KEY (task_id, seq)
+    );
+    `,
 ];
 
 /** 批量提交的默认最长等待时间（毫秒）。 */
@@ -274,8 +348,10 @@ export class SqliteCoreStore implements CoreStore {
     /**
      * {@inheritDoc CoreStore.appendEvent}
      *
-     * 实现：在同一事务里先按去重键查找，再分配到达序号并写入。收到的消息写入时为未读；其他
-     * 事件不需要被运行读取，写入时就记为已读。
+     * 实现：在同一事务里先按去重键查找，再分配到达序号并写入。收到的消息和任务通知写入时
+     * 为未读；其他事件不需要被运行读取，写入时就记为已读。
+     *
+     * @throws 附件的文件编号不在文件库里时抛出。
      */
     appendEvent(input: NewEvent, at: number): { event: CoreEventRecord; created: boolean } {
         return this.transaction(() => {
@@ -286,18 +362,24 @@ export class SqliteCoreStore implements CoreStore {
                     dedupeKey,
                 );
                 if (existing) {
-                    return { event: toEvent(existing), created: false };
+                    return { event: this.eventFrom(existing), created: false };
+                }
+            }
+            const attachments = input.attachments ?? [];
+            for (const fileId of attachments) {
+                if (!this.getFile(fileId)) {
+                    throw new Error(`File ${fileId} is not in the library.`);
                 }
             }
             const id = randomUUID();
             const feedSeq = this.nextFeedSeq();
-            const personMessage = isPersonMessage(input);
             this.run(
                 `
                     INSERT INTO core_event (
-                        id, feed_seq, ts, source, channel, kind, text, dedupe_key, claimed_at
+                        id, feed_seq, ts, source, channel, kind, text, attachments, dedupe_key,
+                        claimed_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 `,
                 id,
                 feedSeq,
@@ -306,8 +388,9 @@ export class SqliteCoreStore implements CoreStore {
                 input.channel,
                 input.kind,
                 input.text,
+                JSON.stringify(attachments),
                 dedupeKey,
-                personMessage ? null : at,
+                needsClaim(input) ? null : at,
             );
             return { event: this.getEvent(id)!, created: true };
         });
@@ -318,7 +401,7 @@ export class SqliteCoreStore implements CoreStore {
      */
     getEvent(id: string): CoreEventRecord | null {
         const row = this.get('SELECT * FROM core_event WHERE id = ?', id);
-        return row ? toEvent(row) : null;
+        return row ? this.eventFrom(row) : null;
     }
 
     /**
@@ -362,7 +445,7 @@ export class SqliteCoreStore implements CoreStore {
                   channel,
               )
             : this.all('SELECT * FROM core_event WHERE claimed_at IS NULL ORDER BY feed_seq');
-        return rows.map(toEvent);
+        return rows.map((row) => this.eventFrom(row));
     }
 
     /**
@@ -395,7 +478,7 @@ export class SqliteCoreStore implements CoreStore {
             return this.all(
                 `SELECT * FROM core_event WHERE id IN (${placeholders}) ORDER BY feed_seq`,
                 ...claimed,
-            ).map(toEvent);
+            ).map((row) => this.eventFrom(row));
         });
     }
 
@@ -703,7 +786,9 @@ export class SqliteCoreStore implements CoreStore {
      * 实现：在同一事务里分配到达序号并写入。
      */
     createOutbound(
-        input: { runId: string; channel: string; text: string },
+        input: { runId: string; channel: string; text: string } & Partial<
+            Omit<OutboundDraft, 'text'>
+        >,
         at: number,
     ): OutboundRecord {
         return this.transaction(() => {
@@ -711,19 +796,312 @@ export class SqliteCoreStore implements CoreStore {
             this.run(
                 `
                     INSERT INTO core_outbound (
-                        id, feed_seq, run_id, channel, text, status, created_at
+                        id, feed_seq, run_id, channel, kind, text, title, file_id, status,
+                        created_at
                     )
-                    VALUES (?, ?, ?, ?, ?, 'intent', ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'intent', ?)
                 `,
                 id,
                 this.nextFeedSeq(),
                 input.runId,
                 input.channel,
+                input.kind ?? 'text',
                 input.text,
+                input.title ?? null,
+                input.fileId ?? null,
                 at,
             );
             return this.getOutbound(id)!;
         });
+    }
+
+    /**
+     * {@inheritDoc CoreStore.saveFile}
+     *
+     * 实现：编号随机生成，撞上已有编号时重新生成。
+     */
+    saveFile(input: NewFile, at: number): FileRecord {
+        return this.transaction(() => {
+            let id = shortId('f_', 8);
+            while (this.get('SELECT 1 FROM core_file WHERE id = ?', id)) {
+                id = shortId('f_', 8);
+            }
+            this.run(
+                `
+                    INSERT INTO core_file (id, sha256, name, mime, size, source, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                `,
+                id,
+                input.sha256,
+                input.name,
+                input.mime,
+                input.size,
+                input.source,
+                at,
+            );
+            return this.getFile(id)!;
+        });
+    }
+
+    /**
+     * {@inheritDoc CoreStore.getFile}
+     */
+    getFile(id: string): FileRecord | null {
+        const row = this.get('SELECT * FROM core_file WHERE id = ?', id);
+        return row ? toFile(row) : null;
+    }
+
+    /**
+     * {@inheritDoc CoreStore.findFile}
+     */
+    findFile(sha256: string, name: string): FileRecord | null {
+        const row = this.get(
+            `
+                SELECT * FROM core_file
+                WHERE sha256 = ? AND name = ?
+                ORDER BY created_at, rowid
+                LIMIT 1
+            `,
+            sha256,
+            name,
+        );
+        return row ? toFile(row) : null;
+    }
+
+    /**
+     * {@inheritDoc CoreStore.createTask}
+     *
+     * 实现：编号随机生成，撞上已有编号时重新生成。
+     */
+    createTask(
+        input: Pick<
+            TaskRecord,
+            'channel' | 'title' | 'brief' | 'runner' | 'dir' | 'createdByRunId'
+        >,
+        at: number,
+    ): TaskRecord {
+        return this.transaction(() => {
+            let id = shortId('t_', 6);
+            while (this.get('SELECT 1 FROM core_task WHERE id = ?', id)) {
+                id = shortId('t_', 6);
+            }
+            this.run(
+                `
+                    INSERT INTO core_task (
+                        id, channel, title, brief, runner, status, dir, created_by_run_id,
+                        created_at, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?)
+                `,
+                id,
+                input.channel,
+                input.title,
+                input.brief,
+                input.runner,
+                input.dir,
+                input.createdByRunId,
+                at,
+                at,
+            );
+            return this.getTask(id)!;
+        });
+    }
+
+    /**
+     * {@inheritDoc CoreStore.updateTask}
+     */
+    updateTask(
+        id: string,
+        patch: Partial<Pick<TaskRecord, 'status' | 'threadId' | 'dir'>>,
+        at: number,
+    ): TaskRecord {
+        const current = this.getTask(id);
+        if (!current) {
+            throw new Error(`Task ${id} does not exist.`);
+        }
+        this.run(
+            'UPDATE core_task SET status = ?, thread_id = ?, dir = ?, updated_at = ? WHERE id = ?',
+            patch.status ?? current.status,
+            patch.threadId === undefined ? current.threadId : patch.threadId,
+            patch.dir ?? current.dir,
+            at,
+            id,
+        );
+        return this.getTask(id)!;
+    }
+
+    /**
+     * {@inheritDoc CoreStore.getTask}
+     */
+    getTask(id: string): TaskRecord | null {
+        const row = this.get('SELECT * FROM core_task WHERE id = ?', id);
+        return row ? toTask(row) : null;
+    }
+
+    /**
+     * {@inheritDoc CoreStore.listTasks}
+     */
+    listTasks(limit: number): TaskRecord[] {
+        return this.all('SELECT * FROM core_task ORDER BY updated_at DESC LIMIT ?', limit).map(
+            toTask,
+        );
+    }
+
+    /**
+     * {@inheritDoc CoreStore.startTaskTurn}
+     *
+     * 实现：在同一事务里取当前最大轮次加 1。
+     */
+    startTaskTurn(taskId: string, input: string, at: number): TaskTurnRecord {
+        return this.transaction(() => {
+            const next = this.get(
+                'SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM core_task_turn WHERE task_id = ?',
+                taskId,
+            )!;
+            const seq = Number(next.seq);
+            this.run(
+                `
+                    INSERT INTO core_task_turn (task_id, seq, input, status, started_at)
+                    VALUES (?, ?, ?, 'running', ?)
+                `,
+                taskId,
+                seq,
+                input,
+                at,
+            );
+            return this.getTaskTurn(taskId, seq)!;
+        });
+    }
+
+    /**
+     * {@inheritDoc CoreStore.finishTaskTurn}
+     *
+     * 实现：只更新仍为 `running` 的一轮，没有更新到任何行就抛错。
+     */
+    finishTaskTurn(
+        taskId: string,
+        seq: number,
+        finish: TaskTurnFinish,
+        at: number,
+    ): TaskTurnRecord {
+        const result = this.run(
+            `
+                UPDATE core_task_turn
+                SET status = ?, ended_at = ?, final_text = ?, report = ?, deliverables = ?,
+                    error = ?, tokens_in = ?, tokens_out = ?
+                WHERE task_id = ? AND seq = ? AND status = 'running'
+            `,
+            finish.status,
+            at,
+            finish.finalText,
+            finish.report ? JSON.stringify(finish.report) : null,
+            JSON.stringify(finish.deliverables),
+            finish.error ? JSON.stringify(finish.error) : null,
+            finish.tokensIn,
+            finish.tokensOut,
+            taskId,
+            seq,
+        );
+        if (result.changes === 0) {
+            throw new Error(`Turn ${seq} of task ${taskId} is not running.`);
+        }
+        return this.getTaskTurn(taskId, seq)!;
+    }
+
+    /**
+     * {@inheritDoc CoreStore.listTaskTurns}
+     */
+    listTaskTurns(taskId: string): TaskTurnRecord[] {
+        return this.all('SELECT * FROM core_task_turn WHERE task_id = ? ORDER BY seq', taskId).map(
+            toTaskTurn,
+        );
+    }
+
+    /**
+     * {@inheritDoc CoreStore.appendTaskItem}
+     *
+     * 实现：在同一事务里取当前最大序号加 1。
+     */
+    appendTaskItem(input: NewTaskItem): TaskItemRecord {
+        return this.transaction(() => {
+            const next = this.get(
+                'SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM core_task_item WHERE task_id = ?',
+                input.taskId,
+            )!;
+            const seq = Number(next.seq);
+            this.run(
+                `
+                    INSERT INTO core_task_item (task_id, seq, turn_seq, at, kind, text)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                `,
+                input.taskId,
+                seq,
+                input.turnSeq,
+                input.at,
+                input.kind,
+                input.text,
+            );
+            return { ...input, seq };
+        });
+    }
+
+    /**
+     * {@inheritDoc CoreStore.listTaskItems}
+     */
+    listTaskItems(taskId: string, limit: number): TaskItemRecord[] {
+        const rows = this.all(
+            'SELECT * FROM core_task_item WHERE task_id = ? ORDER BY seq DESC LIMIT ?',
+            taskId,
+            limit,
+        );
+        return rows.reverse().map((row) => ({
+            taskId: String(row.task_id),
+            seq: Number(row.seq),
+            turnSeq: Number(row.turn_seq),
+            at: Number(row.at),
+            kind: String(row.kind),
+            text: String(row.text),
+        }));
+    }
+
+    /**
+     * 读取任务的一轮。
+     *
+     * @param taskId - 任务编号。
+     * @param seq - 第几轮。
+     * @returns 这一轮；不存在时为 null。
+     */
+    private getTaskTurn(taskId: string, seq: number): TaskTurnRecord | null {
+        const row = this.get(
+            'SELECT * FROM core_task_turn WHERE task_id = ? AND seq = ?',
+            taskId,
+            seq,
+        );
+        return row ? toTaskTurn(row) : null;
+    }
+
+    /**
+     * 把 `core_event` 的一行转成事件记录，附件换成文件记录。
+     *
+     * @param row - 查询结果行。
+     * @returns 事件记录。
+     */
+    private eventFrom(row: Row): CoreEventRecord {
+        const fileIds = parseJson<string[]>(row.attachments) ?? [];
+        return {
+            id: String(row.id),
+            ts: Number(row.ts),
+            source: String(row.source) as CoreEventRecord['source'],
+            channel: String(row.channel),
+            kind: String(row.kind) as CoreEventRecord['kind'],
+            text: String(row.text),
+            attachments: fileIds
+                .map((fileId) => this.getFile(fileId))
+                .filter((file): file is FileRecord => file !== null),
+            dedupeKey: nullableString(row.dedupe_key),
+            claimedRunId: nullableString(row.claimed_run_id),
+            claimedAt: nullableNumber(row.claimed_at),
+        };
     }
 
     /**
@@ -878,11 +1256,15 @@ export class SqliteCoreStore implements CoreStore {
         if (!row) {
             return null;
         }
+        const fileId = nullableString(row.file_id);
         return {
             id: String(row.id),
             runId: String(row.run_id),
             channel: String(row.channel),
+            kind: String(row.kind) as OutboundRecord['kind'],
             text: String(row.text),
+            title: nullableString(row.title),
+            file: fileId ? this.getFile(fileId) : null,
             status: String(row.status) as OutboundRecord['status'],
             createdAt: Number(row.created_at),
             deliveredAt: nullableNumber(row.delivered_at),
@@ -995,26 +1377,6 @@ export class SqliteCoreStore implements CoreStore {
 }
 
 /**
- * 把 `core_event` 的一行转成事件记录。
- *
- * @param row - 查询结果行。
- * @returns 事件记录。
- */
-function toEvent(row: Row): CoreEventRecord {
-    return {
-        id: String(row.id),
-        ts: Number(row.ts),
-        source: String(row.source) as CoreEventRecord['source'],
-        channel: String(row.channel),
-        kind: String(row.kind) as CoreEventRecord['kind'],
-        text: String(row.text),
-        dedupeKey: nullableString(row.dedupe_key),
-        claimedRunId: nullableString(row.claimed_run_id),
-        claimedAt: nullableNumber(row.claimed_at),
-    };
-}
-
-/**
  * 把一行转成对话记录段落。
  *
  * @param row - `core_transcript_segment` 的一行。
@@ -1047,13 +1409,87 @@ function toTranscriptEntry(row: Row): TranscriptEntry {
 }
 
 /**
- * 判断一条事件是不是需要被运行读取的、某个人发来的消息。
+ * 判断一条事件是不是需要被运行读取的消息：某个人发来的消息，或者任务通知。
  *
  * @param event - 事件的来源和种类。
- * @returns 来源为 `person` 且种类为 `message` 时为 true。
+ * @returns 种类为 `message`、来源为 `person` 或 `task` 时为 true。
  */
-function isPersonMessage(event: Pick<NewEvent, 'source' | 'kind'>): boolean {
-    return event.source === 'person' && event.kind === 'message';
+function needsClaim(event: Pick<NewEvent, 'source' | 'kind'>): boolean {
+    return event.kind === 'message' && (event.source === 'person' || event.source === 'task');
+}
+
+/**
+ * 把 `core_file` 的一行转成文件记录。
+ *
+ * @param row - 查询结果行。
+ * @returns 文件记录。
+ */
+function toFile(row: Row): FileRecord {
+    return {
+        id: String(row.id),
+        sha256: String(row.sha256),
+        name: String(row.name),
+        mime: String(row.mime),
+        size: Number(row.size),
+        source: String(row.source) as FileRecord['source'],
+        createdAt: Number(row.created_at),
+    };
+}
+
+/**
+ * 把 `core_task` 的一行转成任务。
+ *
+ * @param row - 查询结果行。
+ * @returns 任务。
+ */
+function toTask(row: Row): TaskRecord {
+    return {
+        id: String(row.id),
+        channel: String(row.channel),
+        title: String(row.title),
+        brief: String(row.brief),
+        runner: String(row.runner),
+        threadId: nullableString(row.thread_id),
+        status: String(row.status) as TaskRecord['status'],
+        dir: String(row.dir),
+        createdByRunId: String(row.created_by_run_id),
+        createdAt: Number(row.created_at),
+        updatedAt: Number(row.updated_at),
+    };
+}
+
+/**
+ * 把 `core_task_turn` 的一行转成任务的一轮。
+ *
+ * @param row - 查询结果行。
+ * @returns 任务的一轮。
+ */
+function toTaskTurn(row: Row): TaskTurnRecord {
+    return {
+        taskId: String(row.task_id),
+        seq: Number(row.seq),
+        input: String(row.input),
+        status: String(row.status) as TaskTurnRecord['status'],
+        startedAt: Number(row.started_at),
+        endedAt: nullableNumber(row.ended_at),
+        finalText: nullableString(row.final_text),
+        report: parseJson<TaskReport>(row.report),
+        deliverables: parseJson<TaskDeliverable[]>(row.deliverables) ?? [],
+        error: parseJson<RunError>(row.error),
+        tokensIn: Number(row.tokens_in),
+        tokensOut: Number(row.tokens_out),
+    };
+}
+
+/**
+ * 生成短编号，模型和人都容易引用。
+ *
+ * @param prefix - 前缀，例如 `f_`、`t_`。
+ * @param length - 十六进制部分的长度。
+ * @returns 例如 `f_3a9c51d2`。
+ */
+function shortId(prefix: string, length: number): string {
+    return `${prefix}${randomUUID().replaceAll('-', '').slice(0, length)}`;
 }
 
 /**

@@ -3,6 +3,8 @@
  */
 import {
     ModelInvocationError,
+    type ContentPart,
+    type MessageContent,
     type ModelMessage,
     type ModelPort,
     type ModelRequest,
@@ -20,6 +22,13 @@ export interface OpenAiChatOptions {
     readonly apiKey?: string;
     /** 单次请求的超时（毫秒），包括等待和读取响应。 */
     readonly timeoutMs: number;
+    /**
+     * 把消息里的图片换成可以发给模型的地址（通常是 data URL）。省略时图片换成一行说明文字。
+     *
+     * @param part - 图片部分。
+     * @returns 图片地址。
+     */
+    readonly imageUrl?: (part: Extract<ContentPart, { type: 'image' }>) => Promise<string>;
     /** 替换 `fetch`，用于测试。 */
     readonly fetch?: typeof fetch;
 }
@@ -60,7 +69,9 @@ export class OpenAiChatModel implements ModelPort {
         const timeout = AbortSignal.timeout(this.options.timeoutMs);
         const body = {
             model: this.model,
-            messages: request.messages.map(toWireMessage),
+            messages: await Promise.all(
+                request.messages.map((message) => toWireMessage(message, this.options.imageUrl)),
+            ),
             ...(request.tools.length > 0
                 ? {
                       tools: request.tools.map((tool) => ({
@@ -126,9 +137,14 @@ export class OpenAiChatModel implements ModelPort {
  * 把 core 的消息转成 Chat Completions 的消息格式。
  *
  * @param message - core 的消息。
- * @returns 协议格式的消息；助手消息带 `tool_calls`，工具结果带 `tool_call_id`。
+ * @param imageUrl - 把图片换成地址；省略时图片换成说明文字。
+ * @returns 协议格式的消息；助手消息带 `tool_calls`，工具结果带 `tool_call_id`，图片写成
+ *   `image_url` 部分。
  */
-function toWireMessage(message: ModelMessage): Record<string, unknown> {
+async function toWireMessage(
+    message: ModelMessage,
+    imageUrl: OpenAiChatOptions['imageUrl'],
+): Promise<Record<string, unknown>> {
     switch (message.role) {
         case 'assistant':
             return {
@@ -145,10 +161,43 @@ function toWireMessage(message: ModelMessage): Record<string, unknown> {
                     : {}),
             };
         case 'tool':
-            return { role: 'tool', tool_call_id: message.toolCallId, content: message.content };
+            return {
+                role: 'tool',
+                tool_call_id: message.toolCallId,
+                content: await toWireContent(message.content, imageUrl),
+            };
+        case 'user':
+            return { role: 'user', content: await toWireContent(message.content, imageUrl) };
         default:
             return { role: message.role, content: message.content };
     }
+}
+
+/**
+ * 把消息内容转成协议格式。
+ *
+ * @param content - 纯文字，或文字和图片混排。
+ * @param imageUrl - 把图片换成地址；省略时图片换成说明文字。
+ * @returns 纯文字原样返回；混排时返回 `text` 和 `image_url` 部分组成的数组。
+ */
+async function toWireContent(
+    content: MessageContent,
+    imageUrl: OpenAiChatOptions['imageUrl'],
+): Promise<unknown> {
+    if (typeof content === 'string') {
+        return content;
+    }
+    return Promise.all(
+        content.map(async (part) => {
+            if (part.type === 'text') {
+                return { type: 'text', text: part.text };
+            }
+            if (!imageUrl) {
+                return { type: 'text', text: `[图片 ${part.fileId}，当前模型客户端不能发送图片]` };
+            }
+            return { type: 'image_url', image_url: { url: await imageUrl(part) } };
+        }),
+    );
 }
 
 /**

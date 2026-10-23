@@ -195,4 +195,82 @@ describe('OpenAI-compatible chat model', () => {
         expect(result.stage).toBe('request');
         expect(result.message).toMatch(/^无法连接模型服务：.*ECONNREFUSED/);
     });
+
+    it('sends image parts as image_url entries and keeps the surrounding text', async () => {
+        let received: any;
+        const baseUrl = await serve((body, _req, res) => {
+            received = body;
+            res.setHeader('content-type', 'application/json');
+            res.end(
+                JSON.stringify({
+                    choices: [{ message: { content: '看到了' }, finish_reason: 'stop' }],
+                    usage: { prompt_tokens: 300, completion_tokens: 3 },
+                }),
+            );
+        });
+        const model = new OpenAiChatModel({
+            baseUrl,
+            model: 'vision-model',
+            timeoutMs: 5000,
+            imageUrl: async (part) => `data:${part.mime};base64,${part.fileId}`,
+        });
+
+        await model.complete(
+            {
+                messages: [
+                    {
+                        role: 'user',
+                        content: [
+                            { type: 'text', text: '[10:00] 看图' },
+                            { type: 'image', fileId: 'f_11111111', mime: 'image/png' },
+                        ],
+                    },
+                    {
+                        role: 'assistant',
+                        content: null,
+                        toolCalls: [{ id: 'c1', name: 'read', arguments: '{"file":"a.jpg"}' }],
+                    },
+                    {
+                        role: 'tool',
+                        toolCallId: 'c1',
+                        content: [
+                            { type: 'text', text: '图片 f_22222222' },
+                            { type: 'image', fileId: 'f_22222222', mime: 'image/jpeg' },
+                        ],
+                    },
+                ],
+                tools: [],
+            },
+            new AbortController().signal,
+        );
+
+        expect(received.messages).toEqual([
+            {
+                role: 'user',
+                content: [
+                    { type: 'text', text: '[10:00] 看图' },
+                    { type: 'image_url', image_url: { url: 'data:image/png;base64,f_11111111' } },
+                ],
+            },
+            {
+                role: 'assistant',
+                content: null,
+                tool_calls: [
+                    {
+                        id: 'c1',
+                        type: 'function',
+                        function: { name: 'read', arguments: '{"file":"a.jpg"}' },
+                    },
+                ],
+            },
+            {
+                role: 'tool',
+                tool_call_id: 'c1',
+                content: [
+                    { type: 'text', text: '图片 f_22222222' },
+                    { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,f_22222222' } },
+                ],
+            },
+        ]);
+    });
 });

@@ -11,8 +11,43 @@ import type { ModelMessage, ModelToolSpec } from '../model.js';
  *
  * - `person`：渠道上和它说话的人发来的消息。
  * - `system`：外循环自己产生的事件，例如"本轮未完成"的提示。
+ * - `task`：派出去的任务的通知：一轮完成、失败、中断，或者有问题要问。它像收到的消息一样
+ *   唤醒一次运行，但交给模型时用系统说明包起来，不算对方说的话。
  */
-export type EventSource = 'person' | 'system';
+export type EventSource = 'person' | 'system' | 'task';
+
+/**
+ * 文件进入文件库的途径。
+ *
+ * - `upload`：对方在渠道上发来的。
+ * - `workspace`：智能体从工作区发出或查看的。
+ * - `task`：派出去的任务交付的。
+ */
+export type FileSource = 'upload' | 'workspace' | 'task';
+
+/**
+ * 文件库里的一个文件。内容按 SHA-256 存放，相同内容只存一份；同一份内容可以有多条记录，
+ * 各自带名字。对话记录、发送记录和任务交付都只引用文件编号。
+ */
+export interface FileRecord {
+    /** 文件编号，形如 `f_3a9c51d2`，模型用它引用文件。 */
+    readonly id: string;
+    /** 内容的 SHA-256 十六进制哈希。 */
+    readonly sha256: string;
+    /** 文件名，不含目录。 */
+    readonly name: string;
+    /** 按文件头判断的类型，例如 `image/png`；判断不出时按扩展名，再不行是 `application/octet-stream`。 */
+    readonly mime: string;
+    /** 字节数。 */
+    readonly size: number;
+    /** 进入文件库的途径。 */
+    readonly source: FileSource;
+    /** 登记时间。 */
+    readonly createdAt: number;
+}
+
+/** 登记一个文件时需要提供的字段；编号由存储分配。 */
+export type NewFile = Omit<FileRecord, 'id' | 'createdAt'>;
 
 /**
  * 入站事件的种类。
@@ -37,11 +72,13 @@ export interface CoreEventRecord {
     readonly kind: EventKind;
     /** 事件正文。 */
     readonly text: string;
+    /** 消息带的附件，按发来的顺序排列；没有附件时为空数组。 */
+    readonly attachments: readonly FileRecord[];
     /** 去重键；同一个键只会受理一次。没有去重需求时为 null。 */
     readonly dedupeKey: string | null;
     /**
-     * 读取这条消息的运行编号。收到的消息在被某次运行交给模型之前为 null，即"未读"；
-     * 其他事件始终为 null。
+     * 读取这条消息的运行编号。收到的消息和任务通知在被某次运行交给模型之前为 null，即
+     * "未读"；其他事件始终为 null。
      */
     readonly claimedRunId: string | null;
     /** 收到的消息被交给模型的时间；未读时为 null。其他事件为受理时间。 */
@@ -58,6 +95,8 @@ export interface NewEvent {
     readonly kind: EventKind;
     /** 事件正文。 */
     readonly text: string;
+    /** 附件的文件编号，文件必须已经在文件库里；省略表示没有附件。 */
+    readonly attachments?: readonly string[];
     /** 去重键；省略或为 null 表示不去重。 */
     readonly dedupeKey?: string | null;
 }
@@ -337,6 +376,28 @@ export interface RunContext {
  */
 export type OutboundStatus = 'intent' | 'delivered';
 
+/**
+ * 发出的消息的种类。
+ *
+ * - `text`：文字，可以是 Markdown，包括代码块。
+ * - `image`：一张图片，`text` 是可选的说明。
+ * - `file`：一个文件，`text` 是可选的说明。
+ * - `html`：内嵌显示的 HTML 卡片，`text` 是 HTML 源码，`title` 是标题。
+ */
+export type OutboundKind = 'text' | 'image' | 'file' | 'html';
+
+/** 要发出的一条消息的内容，见 {@link OutboundRecord}。 */
+export interface OutboundDraft {
+    /** 种类。 */
+    readonly kind: OutboundKind;
+    /** 正文：文字、图片或文件的说明、HTML 源码；图片和文件没有说明时为空字符串。 */
+    readonly text: string;
+    /** HTML 卡片的标题；其他种类为 null。 */
+    readonly title?: string | null;
+    /** 图片和文件在文件库里的编号；其他种类为 null。 */
+    readonly fileId?: string | null;
+}
+
 /** 智能体发出的一条消息。 */
 export interface OutboundRecord {
     /** 发送记录编号。 */
@@ -345,8 +406,14 @@ export interface OutboundRecord {
     readonly runId: string;
     /** 发往的渠道。 */
     readonly channel: string;
-    /** 消息正文。 */
+    /** 种类。 */
+    readonly kind: OutboundKind;
+    /** 正文，含义随种类不同，见 {@link OutboundDraft.text}。 */
     readonly text: string;
+    /** HTML 卡片的标题；其他种类为 null。 */
+    readonly title: string | null;
+    /** 图片和文件；其他种类为 null。 */
+    readonly file: FileRecord | null;
     /** 送达状态。 */
     readonly status: OutboundStatus;
     /** 决定发出的时间。 */
@@ -354,6 +421,142 @@ export interface OutboundRecord {
     /** 确认送达的时间；未送达时为 null。 */
     readonly deliveredAt: number | null;
 }
+
+/**
+ * 派出去的任务的状态。
+ *
+ * - `running`：有一轮正在进行。
+ * - `idle`：上一轮已经完成，可以追问或返工。
+ * - `failed`：上一轮失败，仍可以追问重试。
+ * - `stopped`：上一轮被停止。
+ * - `interrupted`：服务重启，上一轮没有做完；追问时会恢复线程继续。
+ */
+export type TaskStatus = 'running' | 'idle' | 'failed' | 'stopped' | 'interrupted';
+
+/** 派给执行者（目前是 Codex）的一个任务，可以有多轮。 */
+export interface TaskRecord {
+    /** 任务编号，形如 `t_4f2a91`。 */
+    readonly id: string;
+    /** 派出任务的对话，通知发回这里。 */
+    readonly channel: string;
+    /** 简短标题。 */
+    readonly title: string;
+    /** 第一轮的任务说明。 */
+    readonly brief: string;
+    /** 执行者，目前只有 `codex`。 */
+    readonly runner: string;
+    /** 执行者那边的线程编号；还没开始时为 null。 */
+    readonly threadId: string | null;
+    /** 当前状态。 */
+    readonly status: TaskStatus;
+    /** 任务目录的绝对路径，交付的成品在其中的 `outputs/`。 */
+    readonly dir: string;
+    /** 派出任务的运行编号。 */
+    readonly createdByRunId: string;
+    /** 创建时间。 */
+    readonly createdAt: number;
+    /** 最后变化的时间。 */
+    readonly updatedAt: number;
+}
+
+/** 任务最终回答里的结构化报告，由 `outputSchema` 约束。 */
+export interface TaskReport {
+    /** 做了什么。 */
+    readonly summary: string;
+    /** `outputs/` 里的成品及用途。 */
+    readonly deliverables: readonly { readonly path: string; readonly description: string }[];
+    /** 自己做过的检查。 */
+    readonly checks: readonly string[];
+    /** 没做完、没核实或需要对方决定的事。 */
+    readonly unresolved: readonly string[];
+}
+
+/** 宿主核实过的一个交付物。 */
+export interface TaskDeliverable {
+    /** 相对任务目录的路径。 */
+    readonly path: string;
+    /** 用途；报告里没有提到的文件为空字符串。 */
+    readonly description: string;
+    /** 登记进文件库的文件；文件有问题时为 null。 */
+    readonly file: FileRecord | null;
+    /** 问题，例如“报告里提到但文件不存在”“报告没有提到”；没有问题时为 null。 */
+    readonly problem: string | null;
+}
+
+/**
+ * 任务一轮的状态。
+ *
+ * - `running`：进行中。
+ * - `completed`：完成。
+ * - `failed`：执行者报告失败。
+ * - `interrupted`：被停止或服务重启。
+ */
+export type TaskTurnStatus = 'running' | 'completed' | 'failed' | 'interrupted';
+
+/** 任务的一轮：一次开始或追问，到执行者给出最终回答为止。 */
+export interface TaskTurnRecord {
+    /** 所属任务编号。 */
+    readonly taskId: string;
+    /** 第几轮，从 1 开始。 */
+    readonly seq: number;
+    /** 这一轮交给执行者的内容。 */
+    readonly input: string;
+    /** 状态。 */
+    readonly status: TaskTurnStatus;
+    /** 开始时间。 */
+    readonly startedAt: number;
+    /** 结束时间；进行中时为 null。 */
+    readonly endedAt: number | null;
+    /** 执行者的最终回答原文；没有时为 null。 */
+    readonly finalText: string | null;
+    /** 解析出的结构化报告；回答不是合法报告时为 null。 */
+    readonly report: TaskReport | null;
+    /** 宿主核实过的交付物。 */
+    readonly deliverables: readonly TaskDeliverable[];
+    /** 失败或中断的原因；没有时为 null。 */
+    readonly error: RunError | null;
+    /** 这一轮的输入 tokens。 */
+    readonly tokensIn: number;
+    /** 这一轮的输出 tokens。 */
+    readonly tokensOut: number;
+}
+
+/** 结束任务一轮时写入的结果。 */
+export interface TaskTurnFinish {
+    /** 最终状态，不能是 `running`。 */
+    readonly status: Exclude<TaskTurnStatus, 'running'>;
+    /** 最终回答原文。 */
+    readonly finalText: string | null;
+    /** 结构化报告。 */
+    readonly report: TaskReport | null;
+    /** 核实过的交付物。 */
+    readonly deliverables: readonly TaskDeliverable[];
+    /** 失败或中断的原因。 */
+    readonly error: RunError | null;
+    /** 输入 tokens。 */
+    readonly tokensIn: number;
+    /** 输出 tokens。 */
+    readonly tokensOut: number;
+}
+
+/** 任务过程中的一条进展，供网页查看：执行者的说明、执行的命令、改动的文件等。 */
+export interface TaskItemRecord {
+    /** 所属任务编号。 */
+    readonly taskId: string;
+    /** 在任务内的序号，从 1 开始。 */
+    readonly seq: number;
+    /** 属于第几轮。 */
+    readonly turnSeq: number;
+    /** 发生时间。 */
+    readonly at: number;
+    /** 种类，例如 `message`、`command`、`file_change`、`search`、`error`。 */
+    readonly kind: string;
+    /** 显示的文字，已经截断。 */
+    readonly text: string;
+}
+
+/** 追加一条任务进展时需要提供的字段；序号由存储分配。 */
+export type NewTaskItem = Omit<TaskItemRecord, 'seq'>;
 
 /** 智能体记下的一条笔记。 */
 export interface NoteRecord {
@@ -594,14 +797,138 @@ export interface CoreStore {
     /**
      * 记录一条待送达的消息，状态为 `intent`。
      *
-     * @param input - `runId` 是发出它的运行，`channel` 是目标渠道，`text` 是正文。
+     * @param input - `runId` 是发出它的运行，`channel` 是目标渠道，其余是消息内容；省略
+     *   `kind` 时是文字。
      * @param at - 决定发出的时间。
      * @returns 新建的发送记录。
      */
     createOutbound(
-        input: { readonly runId: string; readonly channel: string; readonly text: string },
+        input: {
+            readonly runId: string;
+            readonly channel: string;
+            readonly text: string;
+        } & Partial<Omit<OutboundDraft, 'text'>>,
         at: number,
     ): OutboundRecord;
+
+    /**
+     * 登记一个文件。内容由文件库写到磁盘，这里只记元数据。
+     *
+     * @param input - 哈希、名字、类型、大小和来源。
+     * @param at - 登记时间。
+     * @returns 新建的文件记录。
+     */
+    saveFile(input: NewFile, at: number): FileRecord;
+
+    /**
+     * 按编号读取文件记录。
+     *
+     * @param id - 文件编号。
+     * @returns 文件记录；不存在时为 null。
+     */
+    getFile(id: string): FileRecord | null;
+
+    /**
+     * 按内容和名字查找已经登记的文件。
+     *
+     * @param sha256 - 内容哈希。
+     * @param name - 文件名。
+     * @returns 最早登记的那条记录；没有时为 null。
+     */
+    findFile(sha256: string, name: string): FileRecord | null;
+
+    /**
+     * 创建一个任务，状态为 `running`。
+     *
+     * @param input - 对话、标题、说明、执行者、目录和派出它的运行。
+     * @param at - 创建时间。
+     * @returns 新建的任务。
+     */
+    createTask(
+        input: Pick<
+            TaskRecord,
+            'channel' | 'title' | 'brief' | 'runner' | 'dir' | 'createdByRunId'
+        >,
+        at: number,
+    ): TaskRecord;
+
+    /**
+     * 更新任务的状态、线程编号或目录。
+     *
+     * @param id - 任务编号。
+     * @param patch - 要改的字段。
+     * @param at - 更新时间。
+     * @returns 更新后的任务。
+     * @throws 任务不存在时抛出。
+     */
+    updateTask(
+        id: string,
+        patch: Partial<Pick<TaskRecord, 'status' | 'threadId' | 'dir'>>,
+        at: number,
+    ): TaskRecord;
+
+    /**
+     * 按编号读取任务。
+     *
+     * @param id - 任务编号。
+     * @returns 任务；不存在时为 null。
+     */
+    getTask(id: string): TaskRecord | null;
+
+    /**
+     * 读取最近的任务，最近变化的在前。
+     *
+     * @param limit - 最多返回的条数。
+     * @returns 任务。
+     */
+    listTasks(limit: number): TaskRecord[];
+
+    /**
+     * 开始任务的新一轮。
+     *
+     * @param taskId - 任务编号。
+     * @param input - 这一轮交给执行者的内容。
+     * @param at - 开始时间。
+     * @returns 新的一轮，序号自动递增。
+     */
+    startTaskTurn(taskId: string, input: string, at: number): TaskTurnRecord;
+
+    /**
+     * 结束任务的一轮。
+     *
+     * @param taskId - 任务编号。
+     * @param seq - 第几轮。
+     * @param finish - 结果。
+     * @param at - 结束时间。
+     * @returns 结束后的这一轮。
+     * @throws 这一轮不存在或已经结束时抛出。
+     */
+    finishTaskTurn(taskId: string, seq: number, finish: TaskTurnFinish, at: number): TaskTurnRecord;
+
+    /**
+     * 读取任务的全部轮次。
+     *
+     * @param taskId - 任务编号。
+     * @returns 按序号排列的轮次。
+     */
+    listTaskTurns(taskId: string): TaskTurnRecord[];
+
+    /**
+     * 追加一条任务进展，序号自动递增。
+     *
+     * @param input - 进展内容。
+     * @returns 带序号的进展。
+     */
+    appendTaskItem(input: NewTaskItem): TaskItemRecord;
+
+    /**
+     * 读取任务最近的进展。
+     *
+     * @param taskId - 任务编号。
+     * @param limit - 最多返回的条数。
+     * @returns 最新的 `limit` 条，按序号从旧到新排列。
+     */
+    listTaskItems(taskId: string, limit: number): TaskItemRecord[];
 
     /**
      * 把一条消息标记为已送达；重复确认保留第一次的时间。

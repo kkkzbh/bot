@@ -1,13 +1,21 @@
 /**
  * 主智能体循环：一次运行内"调用模型 → 执行工具 → 再调用模型"的过程。
  */
+import type { FileLibrary } from '../files.js';
 import {
+    contentText,
     ModelInvocationError,
     type ModelMessage,
     type ModelPort,
     type ModelResponse,
 } from '../model.js';
-import type { CoreStore, OutboundRecord, RunError, RunRecord } from '../store/types.js';
+import type {
+    CoreStore,
+    OutboundDraft,
+    OutboundRecord,
+    RunError,
+    RunRecord,
+} from '../store/types.js';
 import type { ToolRegistry } from '../tools/registry.js';
 import { localDate } from './context.js';
 import type { AgentLimits } from './limits.js';
@@ -36,8 +44,12 @@ export interface AgentLoopDeps {
     readonly timezone: string;
     /** 取当前时间（毫秒）。 */
     readonly now: () => number;
+    /** 和这个人对话时的工作区目录。 */
+    readonly workspace: string;
+    /** 文件库。 */
+    readonly files: FileLibrary;
     /** 向运行所属渠道发出一条消息，返回发送记录；运行已失效时抛出。 */
-    readonly say: (run: RunRecord, text: string) => Promise<OutboundRecord>;
+    readonly say: (run: RunRecord, draft: OutboundDraft) => Promise<OutboundRecord>;
     /**
      * 把一条追加到上下文的消息写进对话记录。上下文里追加的每条消息都要经过这里，下一次
      * 运行才能原样看到。
@@ -98,7 +110,7 @@ export async function runAgentLoop(
     };
 
     /** 以当前运行的身份发出一条消息。 */
-    const say = (text: string): Promise<OutboundRecord> => deps.say(run, text);
+    const say = (draft: OutboundDraft): Promise<OutboundRecord> => deps.say(run, draft);
 
     for (let step = 0; step < deps.limits.maxSteps; step += 1) {
         if (signal.aborted) {
@@ -185,7 +197,14 @@ export async function runAgentLoop(
         let endTurn = false;
         for (const call of response.toolCalls) {
             const toolStartedAt = deps.now();
-            const result = await deps.tools.invoke(call, { run, signal, now: deps.now, say });
+            const result = await deps.tools.invoke(call, {
+                run,
+                signal,
+                now: deps.now,
+                workspace: deps.workspace,
+                files: deps.files,
+                say,
+            });
             deps.store.appendRunStep({
                 runId: run.id,
                 kind: 'tool',
@@ -203,7 +222,14 @@ export async function runAgentLoop(
                     ? { code: result.error.code, message: result.error.message }
                     : null,
             });
-            record({ role: 'tool', toolCallId: call.id, content: result.content });
+            record({
+                role: 'tool',
+                toolCallId: call.id,
+                content:
+                    result.images.length > 0
+                        ? [{ type: 'text', text: result.content }, ...result.images]
+                        : result.content,
+            });
             endTurn ||= result.endTurn;
         }
         if (signal.aborted) {
@@ -249,7 +275,7 @@ function steer(
     for (const message of incoming) {
         record(message);
     }
-    const texts = incoming.map((message) => message.content ?? '');
+    const texts = incoming.map((message) => contentText(message.content));
     deps.store.appendRunStep({
         runId: input.run.id,
         kind: 'steer',
