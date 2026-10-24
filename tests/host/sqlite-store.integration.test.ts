@@ -44,7 +44,7 @@ describe('sqlite core store', () => {
         const raw = new DatabaseSync(path);
         expect(
             (raw.prepare('PRAGMA user_version').get() as { user_version: number }).user_version,
-        ).toBe(2);
+        ).toBe(3);
         raw.close();
     });
 

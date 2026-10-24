@@ -4,6 +4,13 @@
  * 这是 core 对宿主暴露的唯一入口；宿主只需要提供存储、模型和渠道。
  */
 import {
+    summarizeActivity,
+    type ActivityDetail,
+    type ActivityLink,
+    type ActivitySummary,
+    type TaskTurnLinks,
+} from './activities.js';
+import {
     buildSystemSections,
     digestSections,
     localDate,
@@ -44,6 +51,7 @@ import type {
     TaskItemRecord,
     TaskRecord,
     TaskTurnRecord,
+    TaskTurnRef,
     TranscriptEntry,
     TranscriptSegment,
 } from './store/types.js';
@@ -172,7 +180,7 @@ export class AgentRuntime {
             files: options.files,
             runner: options.taskRunner ?? null,
             now: this.now,
-            notify: (channel, text) => this.receiveTaskNotice(channel, text),
+            notify: (channel, text, ref) => this.receiveTaskNotice(channel, text, ref),
             emit: (task, item) => this.emit({ type: 'task', task, item: item ?? null }),
             logError: (message, error) => this.logError(message, error),
         });
@@ -247,7 +255,7 @@ export class AgentRuntime {
      */
     task(id: string): {
         readonly task: TaskRecord;
-        readonly turns: TaskTurnRecord[];
+        readonly turns: (TaskTurnRecord & TaskTurnLinks)[];
         readonly items: TaskItemRecord[];
     } | null {
         const task = this.store.getTask(id);
@@ -256,7 +264,10 @@ export class AgentRuntime {
         }
         return {
             task,
-            turns: this.store.listTaskTurns(id),
+            turns: this.store.listTaskTurns(id).map((turn) => ({
+                ...turn,
+                ...this.turnLinks(turn),
+            })),
             items: this.store.listTaskItems(id, 500),
         };
     }
@@ -313,14 +324,84 @@ export class AgentRuntime {
     }
 
     /**
-     * 分页读取运行，最新的在前。
+     * 分页读取活动，最近有运行的在前。
      *
      * @param limit - 每页条数。
-     * @param before - 上一页最后一次运行的编号；省略时从最新开始。
-     * @returns 本页的运行。
+     * @param before - 上一页最后一个活动的编号；省略时从最新开始。
+     * @returns 本页活动的概要。
      */
-    runs(limit: number, before?: string): RunRecord[] {
-        return this.store.listRuns(limit, before);
+    activities(limit: number, before?: string): ActivitySummary[] {
+        return this.store
+            .listActivities(limit, before)
+            .map((first) =>
+                summarizeActivity(
+                    this.store.listActivityRuns(first.id),
+                    this.store.listActivityTaskTurns(first.id),
+                    this.store.getEvent(first.triggerEventId)?.text ?? null,
+                ),
+            );
+    }
+
+    /**
+     * 读取一个活动：每次运行的步骤和上下文，以及其间派出和处理的任务轮次。
+     *
+     * @param id - 活动编号，也可以是活动里任意一次运行的编号。
+     * @returns 活动详情；运行不存在时为 null。
+     */
+    activity(id: string): ActivityDetail | null {
+        const run = this.store.getRun(id);
+        if (!run) {
+            return null;
+        }
+        const runs = this.store.listActivityRuns(run.activityId);
+        const turns = this.store.listActivityTaskTurns(run.activityId);
+        const title = this.store.getEvent(runs[0]!.triggerEventId)?.text ?? null;
+        return {
+            summary: summarizeActivity(runs, turns, title),
+            runs: runs.map((item) => ({
+                run: item,
+                trigger: this.store.getEvent(item.triggerEventId),
+                steps: this.store.listRunSteps(item.id),
+                context: this.runContext(item.id),
+            })),
+            turns: turns.flatMap((turn) => {
+                const task = this.store.getTask(turn.taskId);
+                return task ? [{ task, turn, ...this.turnLinks(turn) }] : [];
+            }),
+        };
+    }
+
+    /**
+     * 任务一轮的发起者和通知的处理者。
+     *
+     * @param turn - 任务的一轮。
+     * @returns 两者所在的运行和活动。
+     */
+    private turnLinks(turn: TaskTurnRecord): TaskTurnLinks {
+        const notice = this.store.findTaskNotice({ taskId: turn.taskId, turn: turn.seq });
+        return {
+            startedIn: this.activityLink(turn.runId),
+            handledBy: this.activityLink(notice?.claimedRunId ?? null),
+        };
+    }
+
+    /**
+     * 指向一次运行及其活动的链接。
+     *
+     * @param runId - 运行编号。
+     * @returns 链接；运行不存在时为 null。
+     */
+    private activityLink(runId: string | null): ActivityLink | null {
+        const run = runId ? this.store.getRun(runId) : null;
+        if (!run) {
+            return null;
+        }
+        const first = run.activityId === run.id ? run : this.store.getRun(run.activityId);
+        return {
+            activityId: run.activityId,
+            runId: run.id,
+            title: first ? (this.store.getEvent(first.triggerEventId)?.text ?? null) : null,
+        };
     }
 
     /**
@@ -488,6 +569,7 @@ export class AgentRuntime {
                 triggerEventId: batch.at(-1)!.id,
                 model: this.options.model.model,
                 contextDigest: digestSections(sections),
+                activityId: this.activityFor(batch),
             },
             this.now(),
         );
@@ -817,15 +899,40 @@ export class AgentRuntime {
      *
      * @param channel - 派出任务的对话。
      * @param text - 通知正文。
+     * @param ref - 通知对应的任务和轮次。
      */
-    private receiveTaskNotice(channel: string, text: string): void {
+    private receiveTaskNotice(channel: string, text: string, ref: TaskTurnRef): void {
         const { event } = this.store.appendEvent(
-            { source: 'task', channel, kind: 'message', text },
+            { source: 'task', channel, kind: 'message', text, task: ref },
             this.now(),
         );
         this.emit({ type: 'event', event });
         this.store.flush();
         this.scheduler.notify();
+    }
+
+    /**
+     * 一次运行归属的活动。读到的消息里有对方发来的，就自成一个新活动；只有任务通知时，
+     * 归到第一条通知那一轮任务的发起者所在的活动。
+     *
+     * @param batch - 这次运行读取的未读消息。
+     * @returns 活动编号；自成一个新活动时为 null。
+     */
+    private activityFor(batch: readonly CoreEventRecord[]): string | null {
+        if (batch.some((event) => event.source !== 'task')) {
+            return null;
+        }
+        for (const event of batch) {
+            const ref = event.task;
+            const turn = ref
+                ? this.store.listTaskTurns(ref.taskId).find((item) => item.seq === ref.turn)
+                : undefined;
+            const starter = turn?.runId ? this.store.getRun(turn.runId) : null;
+            if (starter) {
+                return starter.activityId;
+            }
+        }
+        return null;
     }
 
     /**

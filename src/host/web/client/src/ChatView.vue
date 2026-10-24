@@ -5,27 +5,48 @@
  * 还没有对话时，问候语和两行高的输入框一起居中，模型名显示在输入框里；有对话后输入框
  * 收成一行固定在底部，模型名移到输入框下方。自己的消息放在右侧的气泡里，智能体的回复
  * 直接排在正文栏里：文字按 Markdown 显示，图片和文件显示成缩略图和文件卡片，HTML 卡片在
- * 沙箱里显示。任务通知是给智能体看的，这里只显示一行，可以展开。
+ * 沙箱里显示。派出的任务和任务每一轮的结束显示成一行任务条，点击打开任务页；任务通知的
+ * 原文是给智能体看的，不在这里显示。
  *
  * 可以附带图片和文件：点回形针选择、粘贴或拖进输入框，选中后立即上传，发送时带上文件编号。
  *
  * 运行期间可以继续发消息：还没被模型读到的消息显示为未读，模型会在当前这批工具执行完后
  * 读到它们，或者在下一轮读到。
  */
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ArrowUp, LoaderCircle, Paperclip, Square, X } from '@lucide/vue';
-import { api, formatBytes, formatTime, type ConversationItem, type FileRecord } from './api';
+import {
+    api,
+    firstLine,
+    formatBytes,
+    formatTime,
+    type ConversationItem,
+    type FileRecord,
+    type TaskRecord,
+} from './api';
 import FileAttachments from './FileAttachments.vue';
 import HtmlCard from './HtmlCard.vue';
 import MarkdownText from './MarkdownText.vue';
 import SparkMark from './SparkMark.vue';
+import TaskChip from './TaskChip.vue';
 
 /**
  * - `items`：对话项，按到达顺序排列。
+ * - `tasks`：最近的任务，派出的时刻在对话里显示一条任务条。
  * - `running`：是否有运行在进行，为 true 时显示"正在处理"。
  * - `model`：主智能体使用的模型名，显示在输入框里；未加载时为空字符串。
  */
-const props = defineProps<{ items: ConversationItem[]; running: boolean; model: string }>();
+const props = defineProps<{
+    items: ConversationItem[];
+    tasks: TaskRecord[];
+    running: boolean;
+    model: string;
+}>();
+
+/** 对话里显示的一项：对话项，或派出任务的任务条。 */
+type Entry =
+    | { readonly type: 'item'; readonly key: string; readonly item: ConversationItem }
+    | { readonly type: 'dispatch'; readonly key: string; readonly task: TaskRecord };
 /** `sent`：消息被服务受理后触发，带上新事件，让父组件立即显示，不必等推送。 */
 const emit = defineEmits<{ sent: [item: ConversationItem] }>();
 
@@ -62,11 +83,53 @@ const input = ref<HTMLTextAreaElement | null>(null);
 const picker = ref<HTMLInputElement | null>(null);
 /** 已经发出确认请求的发送记录编号，避免重复确认。 */
 const acked = new Set<string>();
-/** 展开了的任务通知。 */
-const expanded = ref(new Set<string>());
 
 /** 是否还没有对话。 */
 const fresh = computed(() => props.items.length === 0);
+
+/** 任务按编号索引，任务条用来显示标题和状态。 */
+const taskById = computed(() => new Map(props.tasks.map((task) => [task.id, task])));
+
+/**
+ * 对话加上派出任务的任务条：这段对话渠道里、在已加载的最早一项之后派出的任务，按派出时间插在
+ * 对话项之间。
+ */
+const entries = computed<Entry[]>(() => {
+    const first = props.items[0];
+    const channel = first?.type === 'event' ? first.event.channel : first?.outbound.channel;
+    const dispatched = props.tasks
+        .filter((task) => task.channel === channel && task.createdAt >= (first?.ts ?? 0))
+        .sort((left, right) => left.createdAt - right.createdAt);
+    const result: Entry[] = [];
+    let next = 0;
+    for (const item of props.items) {
+        while (next < dispatched.length && dispatched[next]!.createdAt <= item.ts) {
+            const task = dispatched[next++]!;
+            result.push({ type: 'dispatch', key: `d:${task.id}`, task });
+        }
+        result.push({
+            type: 'item',
+            key: item.type === 'event' ? `e:${item.event.id}` : `o:${item.outbound.id}`,
+            item,
+        });
+    }
+    for (const task of dispatched.slice(next)) {
+        result.push({ type: 'dispatch', key: `d:${task.id}`, task });
+    }
+    return result;
+});
+
+/**
+ * 任务通知第一行里任务标题之后的部分，例如 `第 1 轮完成，用时 2 分 30 秒`。
+ *
+ * @param text - 通知原文，第一行形如 `任务 t_4f2a91「标题」第 1 轮完成，用时 2 分 30 秒。`。
+ * @returns 去掉句号的结果说明；格式不符时返回第一行。
+ */
+function noticeResult(text: string): string {
+    const line = firstLine(text);
+    const end = line.indexOf('」');
+    return (end >= 0 ? line.slice(end + 1) : line).replace(/[。：:].*$/, '');
+}
 
 /** 是否还有附件在上传。 */
 const uploading = computed(() => pending.value.some((item) => !item.file && !item.error));
@@ -112,22 +175,39 @@ async function scrollToEnd(): Promise<void> {
     list.value?.scrollTo({ top: list.value.scrollHeight });
 }
 
-/** 离底部多近时，图片和卡片加载完会继续贴着底部（像素）。 */
+/** 离底部多近时，内容变高后会继续贴着底部（像素）。 */
 const STICK_DISTANCE = 600;
+/** 上次滚动后是否在底部附近。 */
+let nearBottom = true;
 
-/**
- * 图片或 HTML 卡片加载完后高度变了：如果原本就在底部附近，继续滚到底部；看历史消息时不动。
- */
-function onMediaLoad(): void {
+/** 滚动时记下是否在底部附近。 */
+function onScroll(): void {
     const element = list.value;
-    if (!element) {
-        return;
-    }
-    const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
-    if (distance < STICK_DISTANCE) {
-        element.scrollTo({ top: element.scrollHeight });
+    if (element) {
+        nearBottom =
+            element.scrollHeight - element.scrollTop - element.clientHeight < STICK_DISTANCE;
     }
 }
+
+/**
+ * 对话内容变高时（图片加载完、HTML 卡片按内容调整高度）：如果原本就在底部附近，继续滚到
+ * 底部；看历史消息时不动。卡片的高度在加载之后才由卡片里的页面报告，所以监听尺寸变化，而不
+ * 是加载事件。
+ */
+const resizeObserver = new ResizeObserver(() => {
+    if (nearBottom) {
+        list.value?.scrollTo({ top: list.value.scrollHeight });
+    }
+});
+/** 对话内容元素，监听它的尺寸变化。 */
+const thread = ref<HTMLElement | null>(null);
+
+onMounted(() => {
+    if (thread.value) {
+        resizeObserver.observe(thread.value);
+    }
+});
+onBeforeUnmount(() => resizeObserver.disconnect());
 
 /**
  * 对页面已经显示、但还没确认送达的消息回传确认。确认失败时移出已确认集合，下次再试。
@@ -293,21 +373,6 @@ function isUnread(item: ConversationItem): boolean {
 }
 
 /**
- * 切换任务通知的展开状态。
- *
- * @param id - 事件编号。
- */
-function toggleNotice(id: string): void {
-    const next = new Set(expanded.value);
-    if (next.has(id)) {
-        next.delete(id);
-    } else {
-        next.add(id);
-    }
-    expanded.value = next;
-}
-
-/**
  * Enter 发送，Shift+Enter 换行；输入法正在组字时按 Enter 不发送。运行期间按 Esc 停止
  * 当前运行。
  *
@@ -328,78 +393,77 @@ function onKeydown(event: KeyboardEvent): void {
 
 <template>
     <section class="chat" :class="{ fresh }">
-        <div ref="list" class="messages" aria-live="polite" @load.capture="onMediaLoad">
-            <div class="thread">
+        <div ref="list" class="messages" aria-live="polite" @scroll.passive="onScroll">
+            <div ref="thread" class="thread">
                 <div v-if="fresh" class="welcome">
                     <SparkMark />
                     <h1>{{ greeting }}</h1>
                 </div>
-                <template
-                    v-for="item in items"
-                    :key="item.type === 'event' ? `e:${item.event.id}` : `o:${item.outbound.id}`"
-                >
-                    <div
-                        v-if="item.type === 'event' && item.event.source === 'task'"
-                        class="task-notice"
+                <template v-for="entry in entries" :key="entry.key">
+                    <div v-if="entry.type === 'dispatch'" class="task-notice">
+                        <TaskChip :task-id="entry.task.id" :task="entry.task" prefix="派出任务" />
+                    </div>
+                    <template
+                        v-for="item in entry.type === 'item' ? [entry.item] : []"
+                        :key="entry.key"
                     >
-                        <button
-                            type="button"
-                            class="fold"
-                            :aria-expanded="expanded.has(item.event.id)"
-                            @click="toggleNotice(item.event.id)"
+                        <div v-if="item.type === 'event' && item.event.task" class="task-notice">
+                            <TaskChip
+                                :task-id="item.event.task.taskId"
+                                :task="taskById.get(item.event.task.taskId) ?? null"
+                                :label="noticeResult(item.event.text)"
+                                hide-status
+                            />
+                        </div>
+                        <p
+                            v-else-if="item.type === 'event' && item.event.kind !== 'message'"
+                            class="notice"
+                            :class="item.event.kind"
                         >
-                            {{ item.event.text.split('\n')[0] }}
-                        </button>
-                        <p v-if="expanded.has(item.event.id)" class="task-notice-body">
                             {{ item.event.text }}
                         </p>
-                    </div>
-                    <p
-                        v-else-if="item.type === 'event' && item.event.kind !== 'message'"
-                        class="notice"
-                        :class="item.event.kind"
-                    >
-                        {{ item.event.text }}
-                    </p>
-                    <div
-                        v-else-if="item.type === 'event'"
-                        class="message mine"
-                        :class="{ unread: isUnread(item) }"
-                    >
-                        <div class="mine-body">
-                            <FileAttachments
-                                v-if="item.event.attachments.length > 0"
-                                :files="item.event.attachments"
-                            />
-                            <div v-if="item.event.text" class="bubble">{{ item.event.text }}</div>
+                        <div
+                            v-else-if="item.type === 'event'"
+                            class="message mine"
+                            :class="{ unread: isUnread(item) }"
+                        >
+                            <div class="mine-body">
+                                <FileAttachments
+                                    v-if="item.event.attachments.length > 0"
+                                    :files="item.event.attachments"
+                                />
+                                <div v-if="item.event.text" class="bubble">
+                                    {{ item.event.text }}
+                                </div>
+                            </div>
+                            <time>
+                                {{
+                                    isUnread(item)
+                                        ? `未读 · ${formatTime(item.ts)}`
+                                        : formatTime(item.ts)
+                                }}
+                            </time>
                         </div>
-                        <time>
-                            {{
-                                isUnread(item)
-                                    ? `未读 · ${formatTime(item.ts)}`
-                                    : formatTime(item.ts)
-                            }}
-                        </time>
-                    </div>
-                    <div v-else class="message theirs" :data-kind="item.outbound.kind">
-                        <div class="bubble">
-                            <MarkdownText
-                                v-if="item.outbound.kind === 'text'"
-                                :text="item.outbound.text"
-                            />
-                            <HtmlCard
-                                v-else-if="item.outbound.kind === 'html'"
-                                :title="item.outbound.title ?? 'HTML'"
-                                :html="item.outbound.text"
-                            />
-                            <FileAttachments
-                                v-else-if="item.outbound.file"
-                                :files="[item.outbound.file]"
-                                :caption="item.outbound.text"
-                            />
+                        <div v-else class="message theirs" :data-kind="item.outbound.kind">
+                            <div class="bubble">
+                                <MarkdownText
+                                    v-if="item.outbound.kind === 'text'"
+                                    :text="item.outbound.text"
+                                />
+                                <HtmlCard
+                                    v-else-if="item.outbound.kind === 'html'"
+                                    :title="item.outbound.title ?? 'HTML'"
+                                    :html="item.outbound.text"
+                                />
+                                <FileAttachments
+                                    v-else-if="item.outbound.file"
+                                    :files="[item.outbound.file]"
+                                    :caption="item.outbound.text"
+                                />
+                            </div>
+                            <time>{{ formatTime(item.ts) }}</time>
                         </div>
-                        <time>{{ formatTime(item.ts) }}</time>
-                    </div>
+                    </template>
                 </template>
                 <p v-if="running" class="thinking">
                     <SparkMark />

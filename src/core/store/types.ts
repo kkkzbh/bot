@@ -83,6 +83,16 @@ export interface CoreEventRecord {
     readonly claimedRunId: string | null;
     /** 收到的消息被交给模型的时间；未读时为 null。其他事件为受理时间。 */
     readonly claimedAt: number | null;
+    /** 任务通知对应的任务和轮次；其他事件为 null。 */
+    readonly task: TaskTurnRef | null;
+}
+
+/** 指向任务的某一轮。 */
+export interface TaskTurnRef {
+    /** 任务编号。 */
+    readonly taskId: string;
+    /** 第几轮。 */
+    readonly turn: number;
 }
 
 /** 写入一条新事件时需要提供的字段。 */
@@ -99,6 +109,8 @@ export interface NewEvent {
     readonly attachments?: readonly string[];
     /** 去重键；省略或为 null 表示不去重。 */
     readonly dedupeKey?: string | null;
+    /** 任务通知对应的任务和轮次；省略表示不是任务通知。 */
+    readonly task?: TaskTurnRef | null;
 }
 
 /**
@@ -133,10 +145,18 @@ export interface RunError {
     readonly providerCode?: string;
 }
 
-/** 一次运行：从触发它的事件开始，到模型与工具循环结束为止。 */
+/**
+ * 一次运行：从触发它的事件开始，到模型与工具循环结束为止。
+ *
+ * 运行归属于一个活动：一件事从对方开口到办完，可能包括派出任务、任务完成后被唤醒检查
+ * 交付物等好几次运行。对方发来消息开始的运行自成一个活动，活动编号就是它自己的编号；只因
+ * 任务通知唤醒的运行，归到发起那一轮任务的运行所在的活动。
+ */
 export interface RunRecord {
     /** 运行编号。 */
     readonly id: string;
+    /** 所属活动的编号，即这个活动第一次运行的编号。 */
+    readonly activityId: string;
     /** 所在车道。 */
     readonly lane: RunLane;
     /** 运行所属渠道，发出的消息也回到这个渠道。 */
@@ -177,6 +197,8 @@ export interface NewRun {
     readonly model: string;
     /** 系统提示词摘要，见 {@link RunRecord.contextDigest}。 */
     readonly contextDigest: string | null;
+    /** 归属的活动，见 {@link RunRecord.activityId}；省略或为 null 时自成一个活动。 */
+    readonly activityId?: string | null;
 }
 
 /** 结束一次运行时写入的结果。 */
@@ -499,6 +521,8 @@ export interface TaskTurnRecord {
     readonly taskId: string;
     /** 第几轮，从 1 开始。 */
     readonly seq: number;
+    /** 发起这一轮的运行编号：第一轮是派出任务的运行，之后是调用 `task_send` 的运行。 */
+    readonly runId: string | null;
     /** 这一轮交给执行者的内容。 */
     readonly input: string;
     /** 状态。 */
@@ -710,6 +734,39 @@ export interface CoreStore {
     listActiveRuns(): RunRecord[];
 
     /**
+     * 分页读取活动，最近有运行的在前。每个活动用它的第一次运行表示。
+     *
+     * @param limit - 每页条数。
+     * @param before - 上一页最后一个活动的编号；省略时从最新开始。
+     * @returns 本页活动的第一次运行。
+     */
+    listActivities(limit: number, before?: string): RunRecord[];
+
+    /**
+     * 读取一个活动的全部运行。
+     *
+     * @param activityId - 活动编号。
+     * @returns 按开始先后排列的运行。
+     */
+    listActivityRuns(activityId: string): RunRecord[];
+
+    /**
+     * 读取和一个活动有关的任务轮次：由活动里的运行发起的，以及通知由活动里的运行处理的。
+     *
+     * @param activityId - 活动编号。
+     * @returns 按开始先后排列的轮次。
+     */
+    listActivityTaskTurns(activityId: string): TaskTurnRecord[];
+
+    /**
+     * 读取任务某一轮结束时写的通知。
+     *
+     * @param ref - 任务和轮次。
+     * @returns 通知事件；还没有通知时为 null。
+     */
+    findTaskNotice(ref: TaskTurnRef): CoreEventRecord | null;
+
+    /**
      * 分页读取运行，最新的在前。
      *
      * @param limit - 每页条数。
@@ -886,12 +943,14 @@ export interface CoreStore {
     /**
      * 开始任务的新一轮。
      *
-     * @param taskId - 任务编号。
-     * @param input - 这一轮交给执行者的内容。
+     * @param input - `taskId` 是任务编号，`input` 是这一轮交给执行者的内容，`runId` 是发起它的运行。
      * @param at - 开始时间。
      * @returns 新的一轮，序号自动递增。
      */
-    startTaskTurn(taskId: string, input: string, at: number): TaskTurnRecord;
+    startTaskTurn(
+        input: { readonly taskId: string; readonly input: string; readonly runId: string | null },
+        at: number,
+    ): TaskTurnRecord;
 
     /**
      * 结束任务的一轮。

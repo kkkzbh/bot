@@ -3,12 +3,15 @@
  * 任务页：派给 Codex 的任务列表，以及一个任务的详情。
  *
  * 详情包括每一轮交给它的内容、结果、核实过的交付物、没做完的事，以及过程中的进展（说明、
- * 执行的命令、改动的文件）。进行中的任务实时更新，可以停止当前一轮。
+ * 执行的命令、改动的文件）。每一轮都链到发起它的活动和处理结果的活动。进行中的任务实时
+ * 更新，可以停止当前一轮。
  */
 import { computed, ref, watch } from 'vue';
 import { Square } from '@lucide/vue';
 import {
+    activityHref,
     api,
+    firstLine,
     formatTime,
     TASK_ITEM_LABELS,
     TASK_STATUS_LABELS,
@@ -16,6 +19,7 @@ import {
     type FileRecord,
     type TaskDetail,
     type TaskItemRecord,
+    type ActivityLink,
     type TaskRecord,
     type TaskTurnRecord,
 } from './api';
@@ -105,6 +109,26 @@ function duration(turn: TaskTurnRecord): string {
  */
 function deliveredFiles(turn: TaskTurnRecord): FileRecord[] {
     return turn.deliverables.flatMap((item) => (item.file ? [item.file] : []));
+}
+
+/**
+ * 一轮里有问题、没能登记的交付物，例如报告里提到但文件不存在。
+ *
+ * @param turn - 一轮。
+ * @returns 有问题的交付物。
+ */
+function problems(turn: TaskTurnRecord): TaskTurnRecord['deliverables'] {
+    return turn.deliverables.filter((item) => !item.file && item.problem);
+}
+
+/**
+ * 活动链接的显示文本。
+ *
+ * @param link - 活动链接。
+ * @returns 活动第一次运行的触发消息的第一行。
+ */
+function linkTitle(link: ActivityLink): string {
+    return firstLine(link.title) || '活动';
 }
 
 /** 按轮次分组的进展。 */
@@ -212,6 +236,19 @@ watch(
                             </template>
                         </span>
                     </div>
+                    <p v-if="turn.startedIn || turn.handledBy" class="task-turn-links">
+                        <a v-if="turn.startedIn" :href="activityHref(turn.startedIn.activityId)"
+                            >发起：「{{ linkTitle(turn.startedIn) }}」</a
+                        >
+                        <a
+                            v-if="
+                                turn.handledBy &&
+                                turn.handledBy.activityId !== turn.startedIn?.activityId
+                            "
+                            :href="activityHref(turn.handledBy.activityId)"
+                            >处理结果：「{{ linkTitle(turn.handledBy) }}」</a
+                        >
+                    </p>
                     <div class="step-block">
                         <h4>交给它的内容</h4>
                         <p class="step-text">{{ turn.input }}</p>
@@ -224,14 +261,14 @@ watch(
                         <h4>交付物</h4>
                         <FileAttachments :files="deliveredFiles(turn)" />
                     </div>
-                    <ul v-if="turn.deliverables.some((item) => item.problem)" class="task-problems">
-                        <li
-                            v-for="item in turn.deliverables.filter((d) => d.problem)"
-                            :key="item.path"
-                        >
-                            {{ item.path }}：{{ item.problem }}
-                        </li>
-                    </ul>
+                    <div v-if="problems(turn).length > 0" class="step-block task-problems">
+                        <h4>没能登记的交付物</h4>
+                        <ul>
+                            <li v-for="item in problems(turn)" :key="item.path">
+                                {{ item.path }}：{{ item.problem }}
+                            </li>
+                        </ul>
+                    </div>
                     <div v-if="turn.report?.unresolved.length" class="step-block">
                         <h4>没做完或需要决定的</h4>
                         <p class="step-text">{{ turn.report.unresolved.join('\n') }}</p>

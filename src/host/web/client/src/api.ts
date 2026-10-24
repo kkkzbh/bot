@@ -3,6 +3,15 @@
  *
  * 数据类型直接复用 core 的定义，前后端不会各写一份。
  */
+import type {
+    ActivityDetail,
+    ActivityLink,
+    ActivityRun,
+    ActivityStatus,
+    ActivitySummary,
+    ActivityTaskTurn,
+    TaskTurnLinks,
+} from '../../../../core/activities.js';
 import type { AgentLimits } from '../../../../core/agent/limits.js';
 import type { ModelMessage } from '../../../../core/model.js';
 import type {
@@ -22,6 +31,12 @@ import type {
 } from '../../../../core/store/types.js';
 
 export type {
+    ActivityDetail,
+    ActivityLink,
+    ActivityRun,
+    ActivityStatus,
+    ActivitySummary,
+    ActivityTaskTurn,
     ConversationItem,
     FileRecord,
     ModelMessage,
@@ -41,28 +56,10 @@ export type {
 export interface TaskDetail {
     /** 任务。 */
     readonly task: TaskRecord;
-    /** 每一轮，按序号排列。 */
-    readonly turns: TaskTurnRecord[];
+    /** 每一轮，按序号排列，带上发起者和通知的处理者。 */
+    readonly turns: (TaskTurnRecord & TaskTurnLinks)[];
     /** 最近的进展，从旧到新。 */
     readonly items: TaskItemRecord[];
-}
-
-/** 运行列表中的一项。 */
-export interface RunSummary extends RunRecord {
-    /** 触发这次运行的消息正文；事件不存在时为 null。 */
-    readonly triggerText: string | null;
-}
-
-/** 一次运行的详情。 */
-export interface RunDetail {
-    /** 运行记录。 */
-    readonly run: RunRecord;
-    /** 按序号排列的步骤。 */
-    readonly steps: RunStepRecord[];
-    /** 运行加载的上下文；运行在加载上下文之前就失败时为 null。 */
-    readonly context: RunContext | null;
-    /** 触发这次运行的消息正文；事件不存在时为 null。 */
-    readonly triggerText: string | null;
 }
 
 /** 服务状态，显示在页面顶栏。 */
@@ -163,13 +160,13 @@ export const api = {
     ack: (outboundId: string) => post<unknown>(`/outbound/${encodeURIComponent(outboundId)}/ack`),
     /** 停止当前运行；`interrupted` 表示是否有运行被停止。 */
     interrupt: () => post<{ interrupted: boolean }>('/interrupt'),
-    /** 读取一页运行，每页 50 条；`before` 是上一页最后一次运行的编号。 */
-    runs: (before?: string) =>
-        request<{ runs: RunSummary[] }>(
-            `/runs?limit=50${before ? `&before=${encodeURIComponent(before)}` : ''}`,
+    /** 读取一页活动，每页 50 条；`before` 是上一页最后一个活动的编号。 */
+    activities: (before?: string) =>
+        request<{ activities: ActivitySummary[] }>(
+            `/activities?limit=50${before ? `&before=${encodeURIComponent(before)}` : ''}`,
         ),
-    /** 读取一次运行的详情。 */
-    run: (id: string) => request<RunDetail>(`/runs/${encodeURIComponent(id)}`),
+    /** 读取一个活动的详情；编号也可以是活动里任意一次运行的编号。 */
+    activity: (id: string) => request<ActivityDetail>(`/activities/${encodeURIComponent(id)}`),
 };
 
 /**
@@ -259,6 +256,87 @@ export const RUN_STATUS_LABELS: Record<RunRecord['status'], string> = {
     failed: '失败',
     interrupted: '中断',
 };
+
+/** 活动状态的显示名称。 */
+export const ACTIVITY_STATUS_LABELS: Record<ActivityStatus, string> = {
+    ...RUN_STATUS_LABELS,
+    waiting: '等待任务',
+};
+
+/**
+ * 时长的显示文本。
+ *
+ * @param ms - 毫秒。
+ * @returns 一分钟内显示秒（不到 10 秒保留一位小数），更长显示几分几秒，例如 `4.2 秒`、`2 分 30 秒`。
+ */
+export function formatDuration(ms: number): string {
+    const seconds = ms / 1000;
+    if (seconds < 10) {
+        return `${seconds.toFixed(1)} 秒`;
+    }
+    if (seconds < 60) {
+        return `${Math.round(seconds)} 秒`;
+    }
+    const whole = Math.round(seconds);
+    return `${Math.floor(whole / 60)} 分 ${whole % 60} 秒`;
+}
+
+/**
+ * 取出一段文字的第一行，用作标题。
+ *
+ * @param text - 文字；为 null 时返回空字符串。
+ * @returns 第一行，去掉首尾空白。
+ */
+export function firstLine(text: string | null): string {
+    return (text ?? '').split('\n')[0]!.trim();
+}
+
+/** 任务一轮结束时的说法。 */
+const TURN_RESULT_LABELS: Record<TaskTurnRecord['status'], string> = {
+    running: '进行中',
+    completed: '完成',
+    failed: '失败',
+    interrupted: '中断',
+};
+
+/**
+ * 任务一轮的一句话说明。
+ *
+ * @param turn - 一轮。
+ * @returns `label` 例如 `第 1 轮完成`；`detail` 例如 `用时 2 分 30 秒 · 2 个文件`，进行中时为空字符串。
+ */
+export function describeTurn(turn: TaskTurnRecord): { label: string; detail: string } {
+    const label = `第 ${turn.seq} 轮${TURN_RESULT_LABELS[turn.status]}`;
+    if (turn.endedAt === null) {
+        return { label, detail: '' };
+    }
+    const files = turn.deliverables.filter((item) => item.file).length;
+    const parts = [`用时 ${formatDuration(turn.endedAt - turn.startedAt)}`];
+    if (turn.status === 'completed') {
+        parts.push(files > 0 ? `${files} 个文件` : '没有文件');
+    }
+    return { label, detail: parts.join(' · ') };
+}
+
+/**
+ * 地址栏 hash 里打开某个活动的链接。
+ *
+ * @param id - 活动编号。
+ * @returns 例如 `#activity/<编号>`。
+ */
+export function activityHref(id: string): string {
+    return `#activity/${encodeURIComponent(id)}`;
+}
+
+/**
+ * 地址栏 hash 里打开某个任务的链接。
+ *
+ * @param id - 任务编号。
+ * @returns 例如 `#tasks/t_4f2a91`。
+ */
+export function taskHref(id: string): string {
+    return `#tasks/${encodeURIComponent(id)}`;
+}
 
 /** 步骤种类的显示名称。 */
 export const STEP_KIND_LABELS: Record<RunStepRecord['kind'], string> = {

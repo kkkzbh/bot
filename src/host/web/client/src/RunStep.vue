@@ -5,19 +5,38 @@
  * 模型步骤显示输出文本、每个工具调用及其参数，以及截断提示；工具步骤显示返回结果；补发
  * 步骤显示代为发出的文本；插话步骤显示插入的新消息；压缩步骤显示摘要。没有详情的步骤（模型调用失败）只显示
  * 一行摘要。
- * 模型步骤还可以展开查看这次调用的完整输入。
+ * 模型步骤还可以展开查看这次调用的完整输入。任务工具的结果另外显示成任务条，`read` 看过的
+ * 图片显示缩略图。
  */
 import { computed, ref } from 'vue';
 import {
+    fileUrl,
     STEP_KIND_LABELS,
     type RecordedToolCall,
     type RunContext,
     type RunStepRecord,
+    type TaskRecord,
 } from './api';
 import ModelInput from './ModelInput.vue';
+import TaskChip from './TaskChip.vue';
 
-/** `step`：要显示的步骤；`context`：所在运行的上下文，运行在加载上下文之前就失败时为 null。 */
-const props = defineProps<{ step: RunStepRecord; context: RunContext | null }>();
+/**
+ * - `step`：要显示的步骤。
+ * - `context`：所在运行的上下文，运行在加载上下文之前就失败时为 null。
+ * - `tasks`：活动里提到的任务，键是任务编号，用来显示任务条的标题和状态。
+ */
+const props = defineProps<{
+    step: RunStepRecord;
+    context: RunContext | null;
+    tasks: ReadonlyMap<string, TaskRecord>;
+}>();
+
+/** 任务工具在任务条上的动作。 */
+const TASK_TOOL_PREFIXES: Record<string, string> = {
+    task_start: '派出任务',
+    task_send: '追问任务',
+    task_stop: '停止任务',
+};
 
 /** 内置工具参数的显示名称；不在表里的参数直接显示参数名。 */
 const ARGUMENT_LABELS: Record<string, string> = {
@@ -74,6 +93,25 @@ const inputSummary = computed(() => {
 /** 工具步骤的详情；不是工具步骤或没有详情时为 null。 */
 const tool = computed(() => {
     return props.step.detail?.kind === 'tool' ? props.step.detail : null;
+});
+
+/**
+ * 任务工具步骤提到的任务编号，取自工具结果（`已派出任务 t_4f2a91「…」` 等）；不是任务工具
+ * 或工具出错时为 null。
+ */
+const taskId = computed(() => {
+    if (!tool.value || !props.step.name || !(props.step.name in TASK_TOOL_PREFIXES)) {
+        return null;
+    }
+    return /\bt_[0-9a-f]{6,}\b/.exec(tool.value.result)?.[0] ?? null;
+});
+
+/** `read` 看过的图片的文件编号，取自工具结果 `图片 f_3a9c51d2，…`；不是看图片时为 null。 */
+const imageId = computed(() => {
+    if (!tool.value || props.step.name !== 'read') {
+        return null;
+    }
+    return /^图片 (f_[0-9a-f]+)，/.exec(tool.value.result)?.[1] ?? null;
 });
 
 /** 压缩步骤的详情；不是压缩步骤或没有详情时为 null。 */
@@ -211,7 +249,16 @@ function formatItem(item: unknown): string {
             <p v-if="!model.text && model.toolCalls.length === 0" class="step-text muted">无输出</p>
         </template>
 
-        <p v-else-if="tool" class="step-text">{{ tool.result }}</p>
+        <template v-else-if="tool">
+            <TaskChip
+                v-if="taskId"
+                :task-id="taskId"
+                :task="tasks.get(taskId) ?? null"
+                :prefix="TASK_TOOL_PREFIXES[step.name!]"
+            />
+            <img v-if="imageId" class="step-image" :src="fileUrl(imageId)" alt="" loading="lazy" />
+            <p class="step-text" :class="{ muted: taskId }">{{ tool.result }}</p>
+        </template>
 
         <template v-else-if="steer">
             <p class="step-text muted">运行期间对方发来的新消息，插进本轮交给模型。</p>

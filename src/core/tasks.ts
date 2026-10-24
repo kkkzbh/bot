@@ -18,6 +18,7 @@ import type {
     TaskRecord,
     TaskReport,
     TaskTurnRecord,
+    TaskTurnRef,
 } from './store/types.js';
 
 /** 放交付成品的子目录。 */
@@ -162,8 +163,9 @@ export interface TaskManagerDeps {
      *
      * @param channel - 对话。
      * @param text - 通知正文。
+     * @param ref - 通知对应的任务和轮次。
      */
-    readonly notify: (channel: string, text: string) => void;
+    readonly notify: (channel: string, text: string, ref: TaskTurnRef) => void;
     /**
      * 推送任务的变化给界面。
      *
@@ -248,7 +250,10 @@ export class TaskManager implements TaskEventSink {
             input.brief,
             ...(listed.length > 0 ? ['', '交给你的文件：', ...listed] : []),
         ].join('\n');
-        this.deps.store.startTaskTurn(task.id, input.brief, now);
+        this.deps.store.startTaskTurn(
+            { taskId: task.id, input: input.brief, runId: input.runId },
+            now,
+        );
         try {
             const { threadId } = await runner.start(task, { text, images });
             const started = this.deps.store.updateTask(task.id, { threadId }, this.deps.now());
@@ -271,18 +276,23 @@ export class TaskManager implements TaskEventSink {
      *
      * @param taskId - 任务编号。
      * @param message - 消息。
+     * @param runId - 发消息的运行；开始新一轮时记为这一轮的发起者。
      * @returns `steered` 或 `started`，以及任务。
      * @throws 任务不存在、没有执行者或执行者无法继续时抛出。
      */
     async send(
         taskId: string,
         message: string,
+        runId: string,
     ): Promise<{ readonly mode: 'steered' | 'started'; readonly task: TaskRecord }> {
         const runner = this.requireRunner();
         const task = this.requireTask(taskId);
         const wasRunning = task.status === 'running';
         if (!wasRunning) {
-            this.deps.store.startTaskTurn(task.id, message, this.deps.now());
+            this.deps.store.startTaskTurn(
+                { taskId: task.id, input: message, runId },
+                this.deps.now(),
+            );
         }
         try {
             const mode = await runner.continue(task, { text: message, images: [] });
@@ -442,7 +452,10 @@ export class TaskManager implements TaskEventSink {
                     : 'stopped';
         const next = this.deps.store.updateTask(task.id, { status }, now);
         this.deps.emit(next);
-        this.deps.notify(task.channel, notificationText(next, finished));
+        this.deps.notify(task.channel, notificationText(next, finished), {
+            taskId: task.id,
+            turn: finished.seq,
+        });
     }
 
     /**

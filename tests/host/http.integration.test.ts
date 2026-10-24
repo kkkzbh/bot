@@ -110,10 +110,13 @@ describe('qqbot-core HTTP API', () => {
             ),
         ).toEqual(['你好', '你好呀:delivered']);
 
-        const { runs } = await (await fetch(`${base}/api/agent/v1/runs`)).json();
-        expect(runs).toMatchObject([{ status: 'completed', triggerText: '你好' }]);
-        const detail = await (await fetch(`${base}/api/agent/v1/runs/${runs[0].id}`)).json();
-        expect(detail.steps.map((step: any) => step.kind)).toEqual(['model', 'tool']);
+        const { activities } = await (await fetch(`${base}/api/agent/v1/activities`)).json();
+        expect(activities).toMatchObject([{ status: 'completed', title: '你好', runs: 1 }]);
+        const detail = await (
+            await fetch(`${base}/api/agent/v1/activities/${activities[0].id}`)
+        ).json();
+        expect(detail.runs[0].trigger.text).toBe('你好');
+        expect(detail.runs[0].steps.map((step: any) => step.kind)).toEqual(['model', 'tool']);
     });
 
     it.each([
@@ -143,8 +146,8 @@ describe('qqbot-core HTTP API', () => {
         await runtime.idle();
 
         expect(await stopped.json()).toEqual({ interrupted: true });
-        const runs = await (await fetch(`${base}/api/agent/v1/runs`)).json();
-        expect(runs.runs[0]).toMatchObject({ status: 'interrupted' });
+        const { activities } = await (await fetch(`${base}/api/agent/v1/activities`)).json();
+        expect(activities[0]).toMatchObject({ status: 'interrupted' });
     });
 
     it('rejects an empty message', async () => {

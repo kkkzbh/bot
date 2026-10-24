@@ -33,6 +33,7 @@ import type {
     TaskReport,
     TaskTurnFinish,
     TaskTurnRecord,
+    TaskTurnRef,
     PromptSection,
     RunError,
     RunFinish,
@@ -70,6 +71,12 @@ type Row = Record<string, SQLInputValue>;
  *   - `core_event.attachments`：消息附件的文件编号（JSON 数组）。
  *   - `core_outbound.kind`、`title`、`file_id`：发出的消息的种类、HTML 卡片标题和文件。
  *   - `core_task`、`core_task_turn`、`core_task_item`：派出去的任务、每一轮和过程中的进展。
+ * - 第 3 条（2026-10-23）：把派出任务和任务完成后被唤醒的运行归到同一个活动。
+ *   - `core_run.activity_id`：所属活动；为空时就是运行自己的编号。
+ *   - `core_task_turn.run_id`：发起这一轮的运行。
+ *   - `core_event.task_id`、`task_turn`：任务通知对应的任务和轮次。
+ *   - 已有数据按任务的创建者补上第一轮的发起者，按通知开头的“任务 t_xxx「…」第 N 轮”补上
+ *     通知的任务和轮次，再把只由通知触发的运行归到发起那一轮的活动。
  */
 const MIGRATIONS: readonly string[] = [
     `
@@ -245,6 +252,34 @@ const MIGRATIONS: readonly string[] = [
         PRIMARY KEY (task_id, seq)
     );
     `,
+    `
+    ALTER TABLE core_run ADD COLUMN activity_id TEXT;
+    CREATE INDEX core_run_activity ON core_run (activity_id, seq);
+
+    ALTER TABLE core_task_turn ADD COLUMN run_id TEXT REFERENCES core_run (id);
+    CREATE INDEX core_task_turn_run ON core_task_turn (run_id);
+    UPDATE core_task_turn
+    SET run_id = (SELECT created_by_run_id FROM core_task WHERE core_task.id = core_task_turn.task_id)
+    WHERE seq = 1;
+
+    ALTER TABLE core_event ADD COLUMN task_id TEXT;
+    ALTER TABLE core_event ADD COLUMN task_turn INTEGER;
+    CREATE INDEX core_event_task ON core_event (task_id, task_turn) WHERE task_id IS NOT NULL;
+    UPDATE core_event
+    SET task_id = substr(text, 4, 8),
+        task_turn = CAST(substr(text, instr(text, '」第 ') + 3) AS INTEGER)
+    WHERE source = 'task' AND substr(text, 1, 5) = '任务 t_' AND instr(text, '」第 ') > 0;
+
+    UPDATE core_run
+    SET activity_id = (
+        SELECT starter.id
+        FROM core_event e
+        JOIN core_task_turn t ON t.task_id = e.task_id AND t.seq = e.task_turn
+        JOIN core_run starter ON starter.id = t.run_id
+        WHERE e.id = core_run.trigger_event_id
+    )
+    WHERE trigger_event_id IN (SELECT id FROM core_event WHERE task_id IS NOT NULL);
+    `,
 ];
 
 /** 批量提交的默认最长等待时间（毫秒）。 */
@@ -377,9 +412,9 @@ export class SqliteCoreStore implements CoreStore {
                 `
                     INSERT INTO core_event (
                         id, feed_seq, ts, source, channel, kind, text, attachments, dedupe_key,
-                        claimed_at
+                        claimed_at, task_id, task_turn
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 `,
                 id,
                 feedSeq,
@@ -391,6 +426,8 @@ export class SqliteCoreStore implements CoreStore {
                 JSON.stringify(attachments),
                 dedupeKey,
                 needsClaim(input) ? null : at,
+                input.task?.taskId ?? null,
+                input.task?.turn ?? null,
             );
             return { event: this.getEvent(id)!, created: true };
         });
@@ -490,11 +527,13 @@ export class SqliteCoreStore implements CoreStore {
         this.run(
             `
                 INSERT INTO core_run (
-                    id, lane, channel, trigger_event_id, status, started_at, model, context_digest
+                    id, activity_id, lane, channel, trigger_event_id, status, started_at, model,
+                    context_digest
                 )
-                VALUES (?, ?, ?, ?, 'running', ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?)
             `,
             id,
+            input.activityId ?? id,
             input.lane,
             input.channel,
             input.triggerEventId,
@@ -558,6 +597,96 @@ export class SqliteCoreStore implements CoreStore {
      */
     listActiveRuns(): RunRecord[] {
         return this.all("SELECT * FROM core_run WHERE status = 'running' ORDER BY seq").map(toRun);
+    }
+
+    /**
+     * {@inheritDoc CoreStore.listActivities}
+     *
+     * 实现：活动的第一次运行满足 `activity_id = id`（迁移前的运行 `activity_id` 为空）；
+     * 按活动里最后一次运行的自增列 `seq` 排序和翻页。
+     */
+    listActivities(limit: number, before?: string): RunRecord[] {
+        const latest = `
+            SELECT COALESCE(activity_id, id) AS activity, MAX(seq) AS last_seq
+            FROM core_run
+            GROUP BY COALESCE(activity_id, id)
+        `;
+        const rows = before
+            ? this.all(
+                  `
+                      WITH latest AS (${latest})
+                      SELECT core_run.* FROM latest
+                      JOIN core_run ON core_run.id = latest.activity
+                      WHERE latest.last_seq < (SELECT last_seq FROM latest WHERE activity = ?)
+                      ORDER BY latest.last_seq DESC
+                      LIMIT ?
+                  `,
+                  before,
+                  limit,
+              )
+            : this.all(
+                  `
+                      WITH latest AS (${latest})
+                      SELECT core_run.* FROM latest
+                      JOIN core_run ON core_run.id = latest.activity
+                      ORDER BY latest.last_seq DESC
+                      LIMIT ?
+                  `,
+                  limit,
+              );
+        return rows.map(toRun);
+    }
+
+    /**
+     * {@inheritDoc CoreStore.listActivityRuns}
+     */
+    listActivityRuns(activityId: string): RunRecord[] {
+        return this.all(
+            'SELECT * FROM core_run WHERE COALESCE(activity_id, id) = ? ORDER BY seq',
+            activityId,
+        ).map(toRun);
+    }
+
+    /**
+     * {@inheritDoc CoreStore.listActivityTaskTurns}
+     */
+    listActivityTaskTurns(activityId: string): TaskTurnRecord[] {
+        const rows = this.all(
+            `
+                SELECT t.* FROM core_task_turn t
+                WHERE t.run_id IN (
+                    SELECT id FROM core_run WHERE COALESCE(activity_id, id) = ?
+                )
+                OR EXISTS (
+                    SELECT 1 FROM core_event e
+                    JOIN core_run r ON r.id = e.claimed_run_id
+                    WHERE e.task_id = t.task_id
+                        AND e.task_turn = t.seq
+                        AND COALESCE(r.activity_id, r.id) = ?
+                )
+                ORDER BY t.started_at, t.task_id, t.seq
+            `,
+            activityId,
+            activityId,
+        );
+        return rows.map(toTaskTurn);
+    }
+
+    /**
+     * {@inheritDoc CoreStore.findTaskNotice}
+     */
+    findTaskNotice(ref: TaskTurnRef): CoreEventRecord | null {
+        const row = this.get(
+            `
+                SELECT * FROM core_event
+                WHERE task_id = ? AND task_turn = ?
+                ORDER BY feed_seq
+                LIMIT 1
+            `,
+            ref.taskId,
+            ref.turn,
+        );
+        return row ? this.eventFrom(row) : null;
     }
 
     /**
@@ -952,24 +1081,28 @@ export class SqliteCoreStore implements CoreStore {
      *
      * 实现：在同一事务里取当前最大轮次加 1。
      */
-    startTaskTurn(taskId: string, input: string, at: number): TaskTurnRecord {
+    startTaskTurn(
+        input: { readonly taskId: string; readonly input: string; readonly runId: string | null },
+        at: number,
+    ): TaskTurnRecord {
         return this.transaction(() => {
             const next = this.get(
                 'SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM core_task_turn WHERE task_id = ?',
-                taskId,
+                input.taskId,
             )!;
             const seq = Number(next.seq);
             this.run(
                 `
-                    INSERT INTO core_task_turn (task_id, seq, input, status, started_at)
-                    VALUES (?, ?, ?, 'running', ?)
+                    INSERT INTO core_task_turn (task_id, seq, run_id, input, status, started_at)
+                    VALUES (?, ?, ?, ?, 'running', ?)
                 `,
-                taskId,
+                input.taskId,
                 seq,
-                input,
+                input.runId,
+                input.input,
                 at,
             );
-            return this.getTaskTurn(taskId, seq)!;
+            return this.getTaskTurn(input.taskId, seq)!;
         });
     }
 
@@ -1101,6 +1234,10 @@ export class SqliteCoreStore implements CoreStore {
             dedupeKey: nullableString(row.dedupe_key),
             claimedRunId: nullableString(row.claimed_run_id),
             claimedAt: nullableNumber(row.claimed_at),
+            task:
+                row.task_id === null || row.task_id === undefined
+                    ? null
+                    : { taskId: String(row.task_id), turn: Number(row.task_turn) },
         };
     }
 
@@ -1468,6 +1605,7 @@ function toTaskTurn(row: Row): TaskTurnRecord {
     return {
         taskId: String(row.task_id),
         seq: Number(row.seq),
+        runId: nullableString(row.run_id),
         input: String(row.input),
         status: String(row.status) as TaskTurnRecord['status'],
         startedAt: Number(row.started_at),
@@ -1501,6 +1639,7 @@ function shortId(prefix: string, length: number): string {
 function toRun(row: Row): RunRecord {
     return {
         id: String(row.id),
+        activityId: nullableString(row.activity_id) ?? String(row.id),
         lane: String(row.lane) as RunRecord['lane'],
         channel: String(row.channel),
         triggerEventId: String(row.trigger_event_id),

@@ -11,8 +11,9 @@
  * - `GET /files/:id`：读取文件库里的文件；`?download=1` 时作为附件下载。
  * - `POST /outbound/:id/ack`：页面确认一条消息已经显示。
  * - `POST /interrupt`：停止当前运行，返回 `{ interrupted }` 表示是否有运行被停止。
- * - `GET /runs?limit=&before=`：运行列表，带触发消息的正文。
- * - `GET /runs/:id`：一次运行及其步骤。
+ * - `GET /activities?limit=&before=`：活动列表，最近有运行的在前。
+ * - `GET /activities/:id`：一个活动的每次运行、步骤和其间的任务轮次；`:id` 也可以是活动里
+ *   任意一次运行的编号。
  * - `GET /tasks`：最近的任务。
  * - `GET /tasks/:id`：一个任务、它的每一轮和最近的进展。
  * - `POST /tasks/:id/stop`：停止任务当前的一轮。
@@ -241,27 +242,22 @@ export function createHttpServer(options: HttpServerOptions): Server {
             sendJson(res, 200, { outbound });
             return;
         }
-        if (method === 'GET' && route === '/runs') {
+        if (method === 'GET' && route === '/activities') {
             const limit = boundedInt(url.searchParams.get('limit'), 50, 200);
-            const runs = runtime
-                .runs(limit, url.searchParams.get('before') ?? undefined)
-                .map((run) => ({
-                    ...run,
-                    triggerText: runtime.event(run.triggerEventId)?.text ?? null,
-                }));
-            sendJson(res, 200, { runs });
+            const activities = runtime.activities(
+                limit,
+                url.searchParams.get('before') ?? undefined,
+            );
+            sendJson(res, 200, { activities });
             return;
         }
-        const runDetail = /^\/runs\/([^/]+)$/.exec(route);
-        if (method === 'GET' && runDetail) {
-            const detail = runtime.run(decodeURIComponent(runDetail[1]!));
+        const activityDetail = /^\/activities\/([^/]+)$/.exec(route);
+        if (method === 'GET' && activityDetail) {
+            const detail = runtime.activity(decodeURIComponent(activityDetail[1]!));
             if (!detail) {
-                throw new HttpError(404, 'not_found', '运行记录不存在');
+                throw new HttpError(404, 'not_found', '活动不存在');
             }
-            sendJson(res, 200, {
-                ...detail,
-                triggerText: runtime.event(detail.run.triggerEventId)?.text ?? null,
-            });
+            sendJson(res, 200, detail);
             return;
         }
         if (method === 'GET' && route === '/stream') {

@@ -2,8 +2,8 @@
 /**
  * 根组件：左侧边栏（对话和任务入口、最近活动、今日用量和连接状态）加对话页、活动页和任务页。
  *
- * 在侧栏点一条最近活动就打开这次运行的活动页，地址栏 hash 记下运行编号，刷新和前进后退
- * 都能回到同一次运行；任务页同样用 hash 记下任务编号。宽屏上侧栏可以完全收起，只在页面左上角留一个展开按钮，收起状态
+ * 在侧栏点一条最近活动就打开这个活动的活动页，地址栏 hash 记下活动编号，刷新和前进后退
+ * 都能回到同一个活动；任务页同样用 hash 记下任务编号。宽屏上侧栏可以完全收起，只在页面左上角留一个展开按钮，收起状态
  * 记在本机；窄屏上侧栏默认隐藏，点菜单按钮从左侧滑出。
  *
  * 持有对话、进行中的运行和服务状态，通过实时推送保持更新；每次连上推送都重新拉取一遍，
@@ -15,23 +15,25 @@ import ActivityView from './ActivityView.vue';
 import ChatView from './ChatView.vue';
 import TasksView from './TasksView.vue';
 import {
+    activityHref,
     api,
+    firstLine,
     formatTokens,
     subscribe,
+    type ActivitySummary,
     type ConversationItem,
     type RunRecord,
-    type RunSummary,
     type Status,
     type TaskItemRecord,
     type TaskRecord,
 } from './api';
 
 /**
- * 从地址栏 hash 读出要看的运行。
+ * 从地址栏 hash 读出要看的活动。
  *
- * @returns `#activity/<运行编号>` 时为运行编号；其他 hash 是对话页，返回 null。
+ * @returns `#activity/<活动编号>` 时为活动编号；其他 hash 是对话页，返回 null。
  */
-function runFromHash(): string | null {
+function activityFromHash(): string | null {
     const match = /^#activity\/(.+)$/.exec(location.hash);
     return match ? decodeURIComponent(match[1]!) : null;
 }
@@ -49,20 +51,22 @@ function taskFromHash(): { open: boolean; id: string | null } {
         : { open: false, id: null };
 }
 
-/** 活动页显示的运行编号；为 null 时不在活动页。 */
-const activeRun = ref<string | null>(runFromHash());
+/** 活动页显示的活动编号；为 null 时不在活动页。 */
+const activeActivity = ref<string | null>(activityFromHash());
 /** 是否在任务页，以及看的是哪个任务。 */
 const taskRoute = ref(taskFromHash());
 /** 地址栏 hash 变化时同步当前页面，支持浏览器前进后退和直接改地址。 */
 const onHashChange = () => {
-    activeRun.value = runFromHash();
+    activeActivity.value = activityFromHash();
     taskRoute.value = taskFromHash();
 };
-/** 收到的任务变化，按到达顺序追加，交给任务页。 */
+/** 收到的任务变化，按到达顺序追加，交给任务页和活动页。 */
 const taskUpdates = ref<{ task: TaskRecord; item: TaskItemRecord | null }[]>([]);
+/** 最近的任务，交给对话页显示任务条。 */
+const tasks = ref<TaskRecord[]>([]);
 /** 当前页面：对话、活动或任务。 */
 const page = computed(() =>
-    taskRoute.value.open ? 'tasks' : activeRun.value ? 'activity' : 'chat',
+    taskRoute.value.open ? 'tasks' : activeActivity.value ? 'activity' : 'chat',
 );
 /** 对话项，按到达顺序排列。 */
 const items = ref<ConversationItem[]>([]);
@@ -76,10 +80,10 @@ const status = ref<Status | null>(null);
 const connected = ref(true);
 /** 加载失败的说明；没有错误时为空字符串。 */
 const loadError = ref('');
-/** 侧栏的最近活动，最新的在前，按页向更早加载。 */
-const recentRuns = ref<RunSummary[]>([]);
-/** 是否可能还有更早的运行可以加载。 */
-const hasMoreRuns = ref(false);
+/** 侧栏的最近活动，最近有运行的在前，按页向更早加载。 */
+const recentActivities = ref<ActivitySummary[]>([]);
+/** 是否可能还有更早的活动可以加载。 */
+const hasMoreActivities = ref(false);
 
 /** 侧栏收起状态在本机存储里的键。 */
 const COLLAPSED_KEY = 'qqbot-agent:sidebar-collapsed';
@@ -195,7 +199,8 @@ function isOlder(incoming: ConversationItem, existing: ConversationItem): boolea
 }
 
 /**
- * 根据运行状态更新进行中的运行集合。
+ * 根据运行状态更新进行中的运行集合。刷新时只知道哪些活动在进行，集合里放的是活动编号，
+ * 所以运行结束时同时移除运行编号和活动编号。
  *
  * @param run - 开始或结束的运行。
  */
@@ -205,24 +210,38 @@ function trackRun(run: RunRecord): void {
         running.add(run.id);
     } else {
         running.delete(run.id);
+        running.delete(run.activityId);
     }
     runningRuns.value = running;
 }
 
-/** 重新拉取对话、进行中的运行和服务状态；失败时在顶部显示原因。 */
+/**
+ * 插入或替换一个任务，最近变化的排在前面。
+ *
+ * @param task - 变化后的任务。
+ */
+function upsertTask(task: TaskRecord): void {
+    tasks.value = [task, ...tasks.value.filter((existing) => existing.id !== task.id)];
+}
+
+/** 重新拉取对话、最近活动、任务和服务状态；失败时在顶部显示原因。 */
 async function resync(): Promise<void> {
     try {
-        const [conversation, runs, nextStatus] = await Promise.all([
+        const [conversation, activities, recentTasks, nextStatus] = await Promise.all([
             api.conversation(),
-            api.runs(),
+            api.activities(),
+            api.tasks(),
             api.status(),
         ]);
         items.value = conversation.items;
-        recentRuns.value = runs.runs;
-        hasMoreRuns.value = runs.runs.length === 50;
+        recentActivities.value = activities.activities;
+        hasMoreActivities.value = activities.activities.length === 50;
         runningRuns.value = new Set(
-            runs.runs.filter((run) => run.status === 'running').map((run) => run.id),
+            activities.activities
+                .filter((activity) => activity.status === 'running')
+                .map((activity) => activity.id),
         );
+        tasks.value = recentTasks.tasks;
         status.value = nextStatus;
         loadError.value = '';
     } catch (error) {
@@ -231,52 +250,57 @@ async function resync(): Promise<void> {
 }
 
 /**
- * 用运行变化更新侧栏的最近活动：已有就合并；没有就拉取第一页，把还没有的几条（带上触发
- * 消息）插到最前面，已经加载的更早记录保留不动。
- *
- * @param run - 开始或结束的运行。
+ * 运行开始或结束、任务状态变化后刷新侧栏的最近活动：重新拉取第一页放在最前面，已经加载的
+ * 更早记录去掉重复后保留在后面。
  */
-function mergeRecent(run: RunRecord): void {
-    const index = recentRuns.value.findIndex((existing) => existing.id === run.id);
-    if (index >= 0) {
-        recentRuns.value.splice(index, 1, { ...recentRuns.value[index]!, ...run });
-        return;
-    }
+function refreshRecent(): void {
     void api
-        .runs()
+        .activities()
         .then((page) => {
-            const known = new Set(recentRuns.value.map((existing) => existing.id));
-            const added = page.runs.filter((candidate) => !known.has(candidate.id));
-            recentRuns.value = [...added, ...recentRuns.value];
+            const fresh = new Set(page.activities.map((activity) => activity.id));
+            recentActivities.value = [
+                ...page.activities,
+                ...recentActivities.value.filter((activity) => !fresh.has(activity.id)),
+            ];
         })
         .catch(() => {});
 }
 
 /** 在最近活动末尾加载更早的一页；失败时在顶部显示原因。 */
-async function loadMoreRuns(): Promise<void> {
-    const last = recentRuns.value.at(-1);
+async function loadMoreActivities(): Promise<void> {
+    const last = recentActivities.value.at(-1);
     if (!last) {
         return;
     }
     try {
-        const page = await api.runs(last.id);
-        recentRuns.value = [...recentRuns.value, ...page.runs];
-        hasMoreRuns.value = page.runs.length === 50;
+        const page = await api.activities(last.id);
+        recentActivities.value = [...recentActivities.value, ...page.activities];
+        hasMoreActivities.value = page.activities.length === 50;
     } catch (error) {
         loadError.value = (error as Error).message;
     }
 }
 
 /**
- * 打开对话页或某次运行的活动页，记进地址栏 hash 和浏览器历史，窄屏上同时收回侧栏。
+ * 侧栏一条活动的状态标记：最后一次运行留下了没发出的文字时标为未发出。
  *
- * @param runId - 运行编号；为 null 时打开对话页。
+ * @param activity - 活动。
+ * @returns 用于样式的状态。
  */
-function show(runId: string | null): void {
-    activeRun.value = runId;
+function recentStatus(activity: ActivitySummary): string {
+    return activity.unsent ? 'unsent' : activity.status;
+}
+
+/**
+ * 打开对话页或某个活动的活动页，记进地址栏 hash 和浏览器历史，窄屏上同时收回侧栏。
+ *
+ * @param activityId - 活动编号；为 null 时打开对话页。
+ */
+function show(activityId: string | null): void {
+    activeActivity.value = activityId;
     taskRoute.value = { open: false, id: null };
     drawerOpen.value = false;
-    location.hash = runId ? `activity/${encodeURIComponent(runId)}` : '';
+    location.hash = activityId ? activityHref(activityId).slice(1) : '';
 }
 
 /**
@@ -285,7 +309,7 @@ function show(runId: string | null): void {
  * @param taskId - 任务编号；为 null 时打开任务列表。
  */
 function showTasks(taskId: string | null): void {
-    activeRun.value = null;
+    activeActivity.value = null;
     taskRoute.value = { open: true, id: taskId };
     drawerOpen.value = false;
     location.hash = taskId ? `tasks/${encodeURIComponent(taskId)}` : 'tasks';
@@ -301,7 +325,7 @@ onMounted(() => {
         (update) => {
             if (update.type === 'run') {
                 trackRun(update.run);
-                mergeRecent(update.run);
+                refreshRecent();
                 runUpdates.value = [...runUpdates.value, update.run];
                 if (update.run.status !== 'running') {
                     void api
@@ -312,10 +336,14 @@ onMounted(() => {
                         .catch(() => {});
                 }
             } else if (update.type === 'task') {
+                upsertTask(update.task);
                 taskUpdates.value = [
                     ...taskUpdates.value,
                     { task: update.task, item: update.item },
                 ];
+                if (!update.item) {
+                    refreshRecent();
+                }
             } else {
                 upsertItem(update.item);
             }
@@ -377,25 +405,29 @@ onBeforeUnmount(() => {
                         <span>任务</span>
                     </button>
                 </nav>
-                <section v-if="recentRuns.length > 0" class="recents" aria-label="最近活动">
+                <section v-if="recentActivities.length > 0" class="recents" aria-label="最近活动">
                     <h2>最近活动</h2>
                     <button
-                        v-for="run in recentRuns"
-                        :key="run.id"
+                        v-for="activity in recentActivities"
+                        :key="activity.id"
                         type="button"
                         class="recent"
-                        :class="{ active: page === 'activity' && run.id === activeRun }"
-                        :title="run.triggerText ?? '没有触发消息'"
-                        @click="show(run.id)"
+                        :class="{
+                            active: page === 'activity' && activity.id === activeActivity,
+                        }"
+                        :title="activity.title ?? '没有触发消息'"
+                        @click="show(activity.id)"
                     >
-                        <span class="recent-mark" :data-status="run.status" />
-                        <span class="recent-text">{{ run.triggerText ?? '没有触发消息' }}</span>
+                        <span class="recent-mark" :data-status="recentStatus(activity)" />
+                        <span class="recent-text">{{
+                            firstLine(activity.title) || '没有触发消息'
+                        }}</span>
                     </button>
                     <button
-                        v-if="hasMoreRuns"
+                        v-if="hasMoreActivities"
                         type="button"
                         class="recent more"
-                        @click="loadMoreRuns"
+                        @click="loadMoreActivities"
                     >
                         加载更早的记录
                     </button>
@@ -460,14 +492,16 @@ onBeforeUnmount(() => {
             <ChatView
                 v-show="page === 'chat'"
                 :items="items"
+                :tasks="tasks"
                 :running="runningRuns.size > 0"
                 :model="status?.model ?? ''"
                 @sent="upsertItem"
             />
             <ActivityView
-                v-if="page === 'activity' && activeRun"
-                :run-id="activeRun"
-                :updates="runUpdates"
+                v-if="page === 'activity' && activeActivity"
+                :activity-id="activeActivity"
+                :run-updates="runUpdates"
+                :task-updates="taskUpdates"
             />
             <TasksView
                 v-if="page === 'tasks'"

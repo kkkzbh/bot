@@ -237,6 +237,16 @@ button {
     background: var(--danger);
     opacity: 1;
 }
+.recent-mark[data-status='waiting'] {
+    border-color: var(--accent);
+    border-style: dashed;
+    opacity: 1;
+}
+.recent-mark[data-status='interrupted'],
+.recent-mark[data-status='unsent'] {
+    border-color: var(--warn);
+    opacity: 1;
+}
 .recent.more {
     color: var(--text-muted);
     font-size: 13px;
@@ -656,6 +666,10 @@ button {
     color: var(--accent-strong);
     background: var(--accent-soft);
 }
+.status[data-status='waiting'] {
+    color: var(--accent-strong);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
 .status[data-status='interrupted'],
 .status[data-status='unsent'] {
     color: var(--warn);
@@ -675,11 +689,6 @@ button {
     margin: 0 0 12px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-}
-.trigger-rest {
-    margin: -4px 0 14px;
-    color: var(--text-secondary);
-    font-size: 13px;
 }
 .run-detail header dl {
     display: flex;
@@ -1229,22 +1238,108 @@ a.file-name:hover {
 .task-notice {
     align-self: center;
     max-width: 100%;
-    font-size: 12px;
+    animation: rise 0.28s var(--ease-out) both;
 }
-.task-notice .fold {
-    padding: 3px 12px;
+
+/* 任务条：对话页、活动页里提到任务的地方。 */
+
+.task-chip {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    max-width: 100%;
+    padding: 4px 12px;
+    border: 1px solid var(--border);
     border-radius: 999px;
-    background: var(--hover);
-    font-size: 12px;
-}
-.task-notice-body {
-    margin: 6px 0 0;
-    padding: 10px 14px;
-    border-radius: 10px;
     background: var(--surface-muted);
     color: var(--text-secondary);
-    white-space: pre-wrap;
+    font-size: 12px;
+    line-height: 18px;
+    text-decoration: none;
+    transition:
+        background 0.15s ease,
+        color 0.15s ease;
+}
+.task-chip:hover {
+    background: var(--hover);
+    color: var(--text);
+}
+.task-chip-icon {
+    flex: none;
+    color: var(--text-muted);
+}
+.task-chip-text {
+    min-width: 0;
     overflow-wrap: anywhere;
+}
+.task-chip-title {
+    color: var(--text);
+}
+.task-chip-detail {
+    color: var(--text-muted);
+}
+.step .task-chip {
+    margin-top: 8px;
+}
+
+/* 活动页：一个活动里的每次运行和其间的任务节点。 */
+
+.activity-run + .activity-run,
+.activity-turn + .activity-run {
+    margin-top: 20px;
+}
+.activity-run-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px;
+}
+.activity-run-head h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.activity-run-meta {
+    margin: 2px 0 10px;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.activity-turn {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin: 20px 0 0;
+    padding: 0 0 0 14px;
+    border-left: 2px dashed var(--border-strong);
+    font-size: 12px;
+}
+.activity-turn[data-status='running'] {
+    border-left-color: var(--accent);
+}
+.activity-turn[data-status='failed'] {
+    border-left-color: var(--danger);
+}
+.activity-turn-link {
+    color: var(--text-muted);
+}
+.activity-turn-link:hover {
+    color: var(--text);
+}
+.step-image {
+    display: block;
+    max-width: min(100%, 320px);
+    max-height: 240px;
+    margin-top: 8px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    object-fit: contain;
+    background: var(--surface-muted);
 }
 
 /* 输入框里的附件。 */
@@ -1400,11 +1495,26 @@ a.file-name:hover {
     opacity: 0.5;
     cursor: default;
 }
-.task-problems {
-    margin: 8px 0 0;
+.task-problems ul {
+    margin: 4px 0 0;
     padding-left: 1.2em;
     color: var(--warn);
     font-size: 13px;
+    overflow-wrap: anywhere;
+}
+.task-turn-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: 6px 0 0;
+    font-size: 12px;
+}
+.task-turn-links a {
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+.task-turn-links a:hover {
+    color: var(--text);
 }
 .task-items {
     margin-top: 10px;

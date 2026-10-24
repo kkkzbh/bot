@@ -236,3 +236,103 @@ describe('task delegation', () => {
         expect(store.listTasks(5)).toEqual([]);
     });
 });
+
+/** 一轮任务正常完成、没有交付物的结果。 */
+const DONE = {
+    status: 'completed' as const,
+    finalText: report([]),
+    error: null,
+    tokensIn: 0,
+    tokensOut: 0,
+};
+
+describe('activities', () => {
+    it('puts the run woken by a finished task into the activity that dispatched it', async () => {
+        const { runtime, runner, task, model, store, channel } = await startTask();
+        const [dispatching] = store.listRuns(1);
+
+        expect(runtime.activities(10)).toMatchObject([
+            { id: dispatching!.id, title: '帮我写周报', status: 'waiting', runs: 1 },
+        ]);
+
+        model.respond(say('周报好了'));
+        runner.sink!.turnFinished(task.id, DONE);
+        await vi.waitFor(() => expect(channel.delivered.at(-1)?.text).toBe('周报好了'));
+        await runtime.idle();
+
+        const [woken] = store.listRuns(1);
+        expect(woken!.activityId).toBe(dispatching!.id);
+        expect(runtime.activities(10)).toMatchObject([
+            { id: dispatching!.id, status: 'completed', runs: 2 },
+        ]);
+        const detail = runtime.activity(woken!.id)!;
+        expect(detail.runs.map((run) => [run.run.id, run.trigger?.source])).toEqual([
+            [dispatching!.id, 'person'],
+            [woken!.id, 'task'],
+        ]);
+        expect(detail.runs[1]!.trigger!.task).toEqual({ taskId: task.id, turn: 1 });
+        expect(detail.turns).toMatchObject([
+            {
+                task: { id: task.id },
+                turn: { seq: 1, status: 'completed' },
+                startedIn: { activityId: dispatching!.id, runId: dispatching!.id },
+                handledBy: { activityId: dispatching!.id, runId: woken!.id },
+            },
+        ]);
+    });
+
+    it('keeps a message sent while a task runs in its own activity', async () => {
+        const { runtime, runner, task, model, store, channel } = await startTask();
+        const [dispatching] = store.listRuns(1);
+        model.respond(say('还在写'));
+        personSays(runtime, '在吗');
+        await runtime.idle();
+        const [chat] = store.listRuns(1);
+
+        model.respond(say('周报好了'));
+        runner.sink!.turnFinished(task.id, DONE);
+        await vi.waitFor(() => expect(channel.delivered.at(-1)?.text).toBe('周报好了'));
+        await runtime.idle();
+
+        expect(chat!.activityId).toBe(chat!.id);
+        expect(runtime.activities(10).map((activity) => [activity.title, activity.runs])).toEqual([
+            ['帮我写周报', 2],
+            ['在吗', 1],
+        ]);
+        expect(runtime.activity(chat!.id)!.turns).toEqual([]);
+        expect(store.listRuns(1)[0]!.activityId).toBe(dispatching!.id);
+    });
+
+    it('files a follow-up turn under the conversation that asked for it', async () => {
+        const { runtime, runner, task, model, store, channel } = await startTask();
+        const [dispatching] = store.listRuns(1);
+        model.respond(say('周报好了'));
+        runner.sink!.turnFinished(task.id, DONE);
+        await vi.waitFor(() => expect(channel.delivered.at(-1)?.text).toBe('周报好了'));
+        await runtime.idle();
+        model.respond(
+            reply(toolCall('task_send', { task_id: task.id, message: '再加一节下周计划' })),
+            say('让它补了'),
+        );
+        personSays(runtime, '再加一节下周计划');
+        await runtime.idle();
+        const [followUp] = store.listRuns(1);
+
+        model.respond(say('补好了'));
+        runner.sink!.turnFinished(task.id, DONE);
+        await vi.waitFor(() => expect(channel.delivered.at(-1)?.text).toBe('补好了'));
+        await runtime.idle();
+
+        expect(store.listRuns(1)[0]!.activityId).toBe(followUp!.id);
+        const detail = runtime.activity(followUp!.id)!;
+        expect(detail.runs).toHaveLength(2);
+        expect(detail.turns).toMatchObject([
+            {
+                turn: { seq: 2 },
+                startedIn: { activityId: followUp!.id },
+                handledBy: { activityId: followUp!.id },
+            },
+        ]);
+        expect(runtime.activity(dispatching!.id)!.turns.map((item) => item.turn.seq)).toEqual([1]);
+    });
+});

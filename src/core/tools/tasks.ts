@@ -56,8 +56,8 @@ export function taskTools(tasks: TaskManager): AgentTool<any>[] {
                 task_id: z.string().trim().min(1).max(40).describe('任务编号，例如 t_4f2a91'),
                 message: z.string().trim().min(1).max(20_000).describe('要交给它的话'),
             }),
-            async execute({ task_id, message }) {
-                const { mode, task } = await tasks.send(task_id, message);
+            async execute({ task_id, message }, context) {
+                const { mode, task } = await tasks.send(task_id, message, context.run.id);
                 return {
                     content:
                         mode === 'steered'
