@@ -27,6 +27,7 @@ import type {
     TaskDeliverable,
     TaskItemRecord,
     TaskRecord,
+    TaskRunnerConfig,
     TaskTurnRecord,
 } from '../../../../core/store/types.js';
 
@@ -49,6 +50,7 @@ export type {
     TaskDeliverable,
     TaskItemRecord,
     TaskRecord,
+    TaskRunnerConfig,
     TaskTurnRecord,
 };
 
@@ -227,6 +229,33 @@ export const TASK_STATUS_LABELS: Record<TaskRecord['status'], string> = {
     stopped: '已停止',
     interrupted: '中断',
 };
+
+/** 执行者思考程度的显示名称；不在表里的直接显示原值。 */
+export const EFFORT_LABELS: Record<string, string> = {
+    none: '不思考',
+    minimal: '最低',
+    low: '低',
+    medium: '中',
+    high: '高',
+    xhigh: '很高',
+};
+
+/** 执行者沙箱的显示名称；不在表里的直接显示原值。 */
+export const SANDBOX_LABELS: Record<string, string> = {
+    'danger-full-access': '不限制',
+    'workspace-write': '只能写任务目录',
+    'read-only': '只读',
+};
+
+/**
+ * 执行者配置的一句话说明。
+ *
+ * @param config - 执行者配置。
+ * @returns 例如 `gpt-6-luna · 思考程度高`。
+ */
+export function describeConfig(config: TaskRunnerConfig): string {
+    return `${config.model} · 思考程度${EFFORT_LABELS[config.effort] ?? config.effort}`;
+}
 
 /** 任务一轮的状态的显示名称。 */
 export const TURN_STATUS_LABELS: Record<TaskTurnRecord['status'], string> = {

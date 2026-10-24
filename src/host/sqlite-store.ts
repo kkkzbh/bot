@@ -34,6 +34,7 @@ import type {
     TaskTurnFinish,
     TaskTurnRecord,
     TaskTurnRef,
+    TaskRunnerConfig,
     PromptSection,
     RunError,
     RunFinish,
@@ -77,6 +78,8 @@ type Row = Record<string, SQLInputValue>;
  *   - `core_event.task_id`、`task_turn`：任务通知对应的任务和轮次。
  *   - 已有数据按任务的创建者补上第一轮的发起者，按通知开头的“任务 t_xxx「…」第 N 轮”补上
  *     通知的任务和轮次，再把只由通知触发的运行归到发起那一轮的活动。
+ * - 第 4 条（2026-10-24）：`core_task_turn.config`，执行者这一轮用的模型、思考程度和沙箱（JSON）。
+ *   之前的轮次没有记录，保持为空。
  */
 const MIGRATIONS: readonly string[] = [
     `
@@ -280,7 +283,21 @@ const MIGRATIONS: readonly string[] = [
     )
     WHERE trigger_event_id IN (SELECT id FROM core_event WHERE task_id IS NOT NULL);
     `,
+    `
+    ALTER TABLE core_task_turn ADD COLUMN config TEXT;
+    `,
 ];
+
+/** 读取任务时的列：任务本身，加上最近一轮的执行者配置。 */
+const TASK_COLUMNS = `
+    core_task.*,
+    (
+        SELECT t.config FROM core_task_turn t
+        WHERE t.task_id = core_task.id
+        ORDER BY t.seq DESC
+        LIMIT 1
+    ) AS config
+`;
 
 /** 批量提交的默认最长等待时间（毫秒）。 */
 const DEFAULT_COMMIT_DELAY_MS = 50;
@@ -1063,7 +1080,7 @@ export class SqliteCoreStore implements CoreStore {
      * {@inheritDoc CoreStore.getTask}
      */
     getTask(id: string): TaskRecord | null {
-        const row = this.get('SELECT * FROM core_task WHERE id = ?', id);
+        const row = this.get(`SELECT ${TASK_COLUMNS} FROM core_task WHERE id = ?`, id);
         return row ? toTask(row) : null;
     }
 
@@ -1071,9 +1088,10 @@ export class SqliteCoreStore implements CoreStore {
      * {@inheritDoc CoreStore.listTasks}
      */
     listTasks(limit: number): TaskRecord[] {
-        return this.all('SELECT * FROM core_task ORDER BY updated_at DESC LIMIT ?', limit).map(
-            toTask,
-        );
+        return this.all(
+            `SELECT ${TASK_COLUMNS} FROM core_task ORDER BY updated_at DESC LIMIT ?`,
+            limit,
+        ).map(toTask);
     }
 
     /**
@@ -1082,7 +1100,12 @@ export class SqliteCoreStore implements CoreStore {
      * 实现：在同一事务里取当前最大轮次加 1。
      */
     startTaskTurn(
-        input: { readonly taskId: string; readonly input: string; readonly runId: string | null },
+        input: {
+            readonly taskId: string;
+            readonly input: string;
+            readonly runId: string | null;
+            readonly config: TaskRunnerConfig | null;
+        },
         at: number,
     ): TaskTurnRecord {
         return this.transaction(() => {
@@ -1093,13 +1116,16 @@ export class SqliteCoreStore implements CoreStore {
             const seq = Number(next.seq);
             this.run(
                 `
-                    INSERT INTO core_task_turn (task_id, seq, run_id, input, status, started_at)
-                    VALUES (?, ?, ?, ?, 'running', ?)
+                    INSERT INTO core_task_turn (
+                        task_id, seq, run_id, input, config, status, started_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, 'running', ?)
                 `,
                 input.taskId,
                 seq,
                 input.runId,
                 input.input,
+                input.config ? JSON.stringify(input.config) : null,
                 at,
             );
             return this.getTaskTurn(input.taskId, seq)!;
@@ -1586,6 +1612,7 @@ function toTask(row: Row): TaskRecord {
         title: String(row.title),
         brief: String(row.brief),
         runner: String(row.runner),
+        config: parseJson<TaskRunnerConfig>(row.config),
         threadId: nullableString(row.thread_id),
         status: String(row.status) as TaskRecord['status'],
         dir: String(row.dir),
@@ -1607,6 +1634,7 @@ function toTaskTurn(row: Row): TaskTurnRecord {
         seq: Number(row.seq),
         runId: nullableString(row.run_id),
         input: String(row.input),
+        config: parseJson<TaskRunnerConfig>(row.config),
         status: String(row.status) as TaskTurnRecord['status'],
         startedAt: Number(row.started_at),
         endedAt: nullableNumber(row.ended_at),

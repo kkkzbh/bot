@@ -14,7 +14,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
-import type { RunError, TaskRecord } from '../../core/store/types.js';
+import type { RunError, TaskRecord, TaskRunnerConfig } from '../../core/store/types.js';
 import {
     TASK_REPORT_SCHEMA,
     type TaskEventSink,
@@ -104,6 +104,8 @@ interface PendingRequest {
 export class CodexTaskRunner implements TaskRunner {
     /** 执行者名称。 */
     readonly name = 'codex';
+    /** 模型、思考程度和沙箱，取自配置。 */
+    readonly config: TaskRunnerConfig;
     /** 外循环的进展接口。 */
     private sink: TaskEventSink | null = null;
     /** app-server 子进程；没有启动时为 null。 */
@@ -122,7 +124,9 @@ export class CodexTaskRunner implements TaskRunner {
     /**
      * @param options - 可执行文件、模型、推理强度、环境变量和日志。
      */
-    constructor(private readonly options: CodexRunnerOptions) {}
+    constructor(private readonly options: CodexRunnerOptions) {
+        this.config = { model: options.model, effort: options.effort, sandbox: options.sandbox };
+    }
 
     /** {@inheritDoc TaskRunner.attach} */
     attach(sink: TaskEventSink): void {

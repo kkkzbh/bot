@@ -14,6 +14,8 @@ import { ScriptedModel, createRuntime, personSays, reply, say, toolCall } from '
 /** 记录调用、由用例决定结果的执行者。 */
 class FakeRunner implements TaskRunner {
     readonly name = 'fake';
+    /** 用例检查记在每一轮上的配置。 */
+    config = { model: 'fake-model', effort: 'high', sandbox: 'workspace-write' };
     /** 外循环的进展接口。 */
     sink: TaskEventSink | null = null;
     /** 每次开始的任务和输入。 */
@@ -79,6 +81,7 @@ describe('task delegation', () => {
             title: '周报',
             status: 'running',
             runner: 'fake',
+            config: { model: 'fake-model', effort: 'high', sandbox: 'workspace-write' },
             threadId: `thread-${task.id}`,
             dir: join(workspace, 'tasks', task.id),
         });
@@ -164,6 +167,7 @@ describe('task delegation', () => {
 
     it('starts a new turn when the agent follows up on a finished task, and steers a running one', async () => {
         const { runtime, runner, task, model, store, channel } = await startTask();
+        runner.config = { ...runner.config, effort: 'xhigh' };
         model.respond(
             reply(toolCall('task_send', { task_id: task.id, message: '再加一节下周计划' })),
             say('让它补了'),
@@ -184,7 +188,14 @@ describe('task delegation', () => {
             [1, 'completed', '写本周周报，Markdown，中文。'],
             [2, 'running', '再加一节下周计划'],
         ]);
-        expect(store.getTask(task.id)!.status).toBe('running');
+        expect(store.listTaskTurns(task.id).map((turn) => turn.config?.effort)).toEqual([
+            'high',
+            'xhigh',
+        ]);
+        expect(store.getTask(task.id)!).toMatchObject({
+            status: 'running',
+            config: { effort: 'xhigh' },
+        });
         expect(runner.continues.map((call) => call.input.text)).toEqual(['再加一节下周计划']);
     });
 

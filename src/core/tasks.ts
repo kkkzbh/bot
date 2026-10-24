@@ -16,6 +16,7 @@ import type {
     TaskDeliverable,
     TaskItemRecord,
     TaskRecord,
+    TaskRunnerConfig,
     TaskReport,
     TaskTurnRecord,
     TaskTurnRef,
@@ -111,6 +112,8 @@ export interface TaskEventSink {
 export interface TaskRunner {
     /** 执行者名称，记在任务上，例如 `codex`。 */
     readonly name: string;
+    /** 当前的模型、思考程度和沙箱，每一轮开始时记在这一轮上。 */
+    readonly config: TaskRunnerConfig;
 
     /**
      * 接上外循环的进展接口。运行时创建后调用一次。
@@ -251,7 +254,7 @@ export class TaskManager implements TaskEventSink {
             ...(listed.length > 0 ? ['', '交给你的文件：', ...listed] : []),
         ].join('\n');
         this.deps.store.startTaskTurn(
-            { taskId: task.id, input: input.brief, runId: input.runId },
+            { taskId: task.id, input: input.brief, runId: input.runId, config: runner.config },
             now,
         );
         try {
@@ -290,7 +293,7 @@ export class TaskManager implements TaskEventSink {
         const wasRunning = task.status === 'running';
         if (!wasRunning) {
             this.deps.store.startTaskTurn(
-                { taskId: task.id, input: message, runId },
+                { taskId: task.id, input: message, runId, config: runner.config },
                 this.deps.now(),
             );
         }

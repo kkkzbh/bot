@@ -1461,12 +1461,22 @@ a.file-name:hover {
 .task-row:hover {
     background: var(--hover);
 }
-.task-row-title {
+.task-row-main {
+    display: flex;
     flex: 1;
+    flex-direction: column;
+    gap: 2px;
     min-width: 0;
+}
+.task-row-title,
+.task-row-config {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+.task-row-config {
+    font-size: 12px;
+    color: var(--text-muted);
 }
 .task-row-time {
     flex: none;

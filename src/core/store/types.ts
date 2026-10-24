@@ -467,6 +467,8 @@ export interface TaskRecord {
     readonly brief: string;
     /** 执行者，目前只有 `codex`。 */
     readonly runner: string;
+    /** 最近一轮用的执行者配置；还没有一轮或这一轮没有记录时为 null。 */
+    readonly config: TaskRunnerConfig | null;
     /** 执行者那边的线程编号；还没开始时为 null。 */
     readonly threadId: string | null;
     /** 当前状态。 */
@@ -479,6 +481,16 @@ export interface TaskRecord {
     readonly createdAt: number;
     /** 最后变化的时间。 */
     readonly updatedAt: number;
+}
+
+/** 执行者做一轮任务时用的配置，每一轮开始时记下，两轮之间可能因为改了配置而不同。 */
+export interface TaskRunnerConfig {
+    /** 模型名。 */
+    readonly model: string;
+    /** 思考程度（推理强度），例如 `high`。 */
+    readonly effort: string;
+    /** 执行命令的沙箱，例如 `danger-full-access`。 */
+    readonly sandbox: string;
 }
 
 /** 任务最终回答里的结构化报告，由 `outputSchema` 约束。 */
@@ -525,6 +537,8 @@ export interface TaskTurnRecord {
     readonly runId: string | null;
     /** 这一轮交给执行者的内容。 */
     readonly input: string;
+    /** 这一轮用的执行者配置；记录配置之前的轮次为 null。 */
+    readonly config: TaskRunnerConfig | null;
     /** 状态。 */
     readonly status: TaskTurnStatus;
     /** 开始时间。 */
@@ -943,12 +957,18 @@ export interface CoreStore {
     /**
      * 开始任务的新一轮。
      *
-     * @param input - `taskId` 是任务编号，`input` 是这一轮交给执行者的内容，`runId` 是发起它的运行。
+     * @param input - `taskId` 是任务编号，`input` 是这一轮交给执行者的内容，`runId` 是发起它的运行，
+     *   `config` 是执行者这一轮用的配置。
      * @param at - 开始时间。
      * @returns 新的一轮，序号自动递增。
      */
     startTaskTurn(
-        input: { readonly taskId: string; readonly input: string; readonly runId: string | null },
+        input: {
+            readonly taskId: string;
+            readonly input: string;
+            readonly runId: string | null;
+            readonly config: TaskRunnerConfig | null;
+        },
         at: number,
     ): TaskTurnRecord;
 

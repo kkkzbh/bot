@@ -475,6 +475,8 @@ function writtenNotes(message: ModelMessage): string[] {
 class RecordingTaskRunner implements TaskRunner {
     /** 执行者名称。 */
     readonly name = 'eval';
+    /** 评测不运行任务，配置只是占位。 */
+    readonly config = { model: 'eval', effort: 'none', sandbox: 'none' };
 
     /** 不需要报告进展。 */
     attach(_sink: TaskEventSink): void {}

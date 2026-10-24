@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
- * 任务页：派给 Codex 的任务列表，以及一个任务的详情。
+ * 任务页：派给 Codex 的任务列表，以及一个任务的详情。列表和详情都显示执行者最近一轮用的模型和
+ * 思考程度；某一轮的配置和最近一轮不同时，在那一轮上单独标出。
  *
  * 详情包括每一轮交给它的内容、结果、核实过的交付物、没做完的事，以及过程中的进展（说明、
  * 执行的命令、改动的文件）。每一轮都链到发起它的活动和处理结果的活动。进行中的任务实时
@@ -11,8 +12,12 @@ import { Square } from '@lucide/vue';
 import {
     activityHref,
     api,
+    describeConfig,
+    EFFORT_LABELS,
     firstLine,
+    formatDuration,
     formatTime,
+    SANDBOX_LABELS,
     TASK_ITEM_LABELS,
     TASK_STATUS_LABELS,
     TURN_STATUS_LABELS,
@@ -131,6 +136,33 @@ function linkTitle(link: ActivityLink): string {
     return firstLine(link.title) || '活动';
 }
 
+/**
+ * 一轮的配置和任务当前的配置不同时的说明，例如两轮之间换了模型。
+ *
+ * @param turn - 一轮。
+ * @returns 例如 `gpt-6-luna · 思考程度高`；相同或没有记录时为空字符串。
+ */
+function turnConfig(turn: TaskTurnRecord): string {
+    const current = detail.value?.task.config;
+    if (!turn.config || !current) {
+        return '';
+    }
+    const text = describeConfig(turn.config);
+    return text === describeConfig(current) ? '' : text;
+}
+
+/** 显示中的任务各轮合计的用时和 tokens；还有一轮在进行时不算用时。 */
+const totals = computed(() => {
+    const turns = detail.value?.turns ?? [];
+    return {
+        durationMs: turns.some((turn) => turn.endedAt === null)
+            ? null
+            : turns.reduce((sum, turn) => sum + (turn.endedAt! - turn.startedAt), 0),
+        tokensIn: turns.reduce((sum, turn) => sum + turn.tokensIn, 0),
+        tokensOut: turns.reduce((sum, turn) => sum + turn.tokensOut, 0),
+    };
+});
+
 /** 按轮次分组的进展。 */
 const itemsByTurn = computed(() => {
     const groups = new Map<number, TaskItemRecord[]>();
@@ -205,9 +237,46 @@ watch(
                         <dt>执行者</dt>
                         <dd>{{ detail.task.runner }}</dd>
                     </div>
+                    <template v-if="detail.task.config">
+                        <div>
+                            <dt>模型</dt>
+                            <dd>{{ detail.task.config.model }}</dd>
+                        </div>
+                        <div>
+                            <dt>思考程度</dt>
+                            <dd>
+                                {{
+                                    EFFORT_LABELS[detail.task.config.effort] ??
+                                    detail.task.config.effort
+                                }}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt>沙箱</dt>
+                            <dd>
+                                {{
+                                    SANDBOX_LABELS[detail.task.config.sandbox] ??
+                                    detail.task.config.sandbox
+                                }}
+                            </dd>
+                        </div>
+                    </template>
                     <div>
                         <dt>创建</dt>
                         <dd>{{ formatTime(detail.task.createdAt) }}</dd>
+                    </div>
+                    <div v-if="totals.durationMs !== null">
+                        <dt>共用时</dt>
+                        <dd>
+                            {{ formatDuration(totals.durationMs)
+                            }}<template v-if="detail.turns.length > 1"
+                                >，{{ detail.turns.length }} 轮</template
+                            >
+                        </dd>
+                    </div>
+                    <div v-if="totals.tokensIn + totals.tokensOut > 0">
+                        <dt>Tokens</dt>
+                        <dd>输入 {{ totals.tokensIn }}，输出 {{ totals.tokensOut }}</dd>
                     </div>
                 </dl>
                 <button
@@ -234,6 +303,7 @@ watch(
                             <template v-if="turn.tokensIn + turn.tokensOut > 0">
                                 · 输入 {{ turn.tokensIn }} · 输出 {{ turn.tokensOut }} tokens
                             </template>
+                            <template v-if="turnConfig(turn)"> · {{ turnConfig(turn) }}</template>
                         </span>
                     </div>
                     <p v-if="turn.startedIn || turn.handledBy" class="task-turn-links">
@@ -308,7 +378,15 @@ watch(
                         <span class="status" :data-status="task.status">{{
                             TASK_STATUS_LABELS[task.status]
                         }}</span>
-                        <span class="task-row-title">{{ task.title }}</span>
+                        <span class="task-row-main">
+                            <span class="task-row-title">{{ task.title }}</span>
+                            <span class="task-row-config"
+                                >{{ task.runner
+                                }}<template v-if="task.config">
+                                    · {{ describeConfig(task.config) }}</template
+                                ></span
+                            >
+                        </span>
                         <span class="task-row-time">{{ formatTime(task.updatedAt) }}</span>
                     </button>
                 </li>
